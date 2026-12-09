@@ -1,0 +1,270 @@
+import type { MediaItem, MediaSearchFilters, MediaType } from './types';
+
+export const ALLOWED_MEDIA_EXTENSIONS: Record<MediaType, string[]> = {
+  presentation: ['.pptx', '.ppt'],
+  image: ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg'],
+  video: ['.mp4', '.webm', '.mov', '.m4v', '.ogv'],
+  audio: ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'],
+};
+
+export const ALL_ALLOWED_EXTENSIONS = new Set<string>(
+  Object.values(ALLOWED_MEDIA_EXTENSIONS).flat()
+);
+
+export const MAX_MEDIA_FILE_BYTES = 500 * 1024 * 1024; // 500 MB per media file
+
+export function getExtensionLower(filename: string): string {
+  const clean = (filename || '').trim().split('?')[0];
+  const dot = clean.lastIndexOf('.');
+  return dot >= 0 ? clean.slice(dot).toLowerCase() : '';
+}
+
+export function classifyMediaType(filename: string, mimeType = ''): MediaType | null {
+  const ext = getExtensionLower(filename);
+  for (const [type, exts] of Object.entries(ALLOWED_MEDIA_EXTENSIONS) as Array<[MediaType, string[]]>) {
+    if (exts.includes(ext)) return type;
+  }
+  const lowerMime = (mimeType || '').toLowerCase();
+  if (lowerMime.includes('presentation') || lowerMime.includes('powerpoint')) return 'presentation';
+  if (lowerMime.startsWith('image/')) {
+    if (lowerMime.includes('svg') || lowerMime.includes('png') || lowerMime.includes('jpeg') || lowerMime.includes('webp') || lowerMime.includes('gif')) {
+      return 'image';
+    }
+  }
+  if (lowerMime.startsWith('video/')) return 'video';
+  if (lowerMime.startsWith('audio/')) return 'audio';
+  return null;
+}
+
+export function inferCanonicalMimeType(ext: string, providedMime = ''): string {
+  const e = ext.toLowerCase();
+  const map: Record<string, string> = {
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.ppt': 'application/vnd.ms-powerpoint',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml',
+    '.mp4': 'video/mp4',
+    '.m4v': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mov': 'video/quicktime',
+    '.ogv': 'video/ogg',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.m4a': 'audio/mp4',
+    '.aac': 'audio/aac',
+    '.ogg': 'audio/ogg',
+    '.flac': 'audio/flac',
+    '.opus': 'audio/opus',
+  };
+  return map[e] || providedMime || 'application/octet-stream';
+}
+
+export function validateMediaUploadCandidate(input: {
+  filename: string;
+  mimeType?: string;
+  sizeBytes: number;
+}): { ok: true; mediaType: MediaType; ext: string; mimeType: string } | { ok: false; errorAr: string; errorEn: string } {
+  if (!input.filename || !input.filename.trim()) {
+    return {
+      ok: false,
+      errorAr: 'اسم الملف غير صالح.',
+      errorEn: 'Invalid filename.',
+    };
+  }
+  if (input.sizeBytes <= 0) {
+    return {
+      ok: false,
+      errorAr: `الملف "${input.filename}" فارغ أو تالف.`,
+      errorEn: `File "${input.filename}" is empty or corrupted.`,
+    };
+  }
+  if (input.sizeBytes > MAX_MEDIA_FILE_BYTES) {
+    return {
+      ok: false,
+      errorAr: `الملف "${input.filename}" يتجاوز الحد الأقصى المسموح (500 ميجابايت).`,
+      errorEn: `File "${input.filename}" exceeds the 500 MB upload limit.`,
+    };
+  }
+  const ext = getExtensionLower(input.filename);
+  const mediaType = classifyMediaType(input.filename, input.mimeType);
+  if (!mediaType || (ext && !ALL_ALLOWED_EXTENSIONS.has(ext))) {
+    return {
+      ok: false,
+      errorAr: `صيغة الملف "${input.filename}" غير مدعومة. الصيغ المدعومة: PPTX/PPT، JPG/PNG/WEBP/GIF/SVG، MP4/WEBM/MOV، MP3/WAV/M4A/AAC/OGG/FLAC.`,
+      errorEn: `Unsupported file format for "${input.filename}". Supported: PPTX/PPT, JPG/PNG/WEBP/GIF/SVG, MP4/WEBM/MOV, MP3/WAV/M4A/AAC/OGG/FLAC.`,
+    };
+  }
+  return {
+    ok: true,
+    mediaType,
+    ext: ext || (mediaType === 'image' ? '.png' : mediaType === 'video' ? '.mp4' : mediaType === 'audio' ? '.mp3' : '.pptx'),
+    mimeType: inferCanonicalMimeType(ext, input.mimeType),
+  };
+}
+
+/**
+ * Strip active scripts, foreignObject, and inline event handlers from uploaded SVGs
+ * so SVG graphics display safely without XSS risks.
+ */
+export function sanitizeSvgContent(svgRaw: string): string {
+  if (!svgRaw || !/<svg[\s>]/i.test(svgRaw)) {
+    throw new Error('Invalid SVG document: missing <svg> root element.');
+  }
+  return svgRaw
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/<(iframe|object|embed|applet|meta)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(iframe|object|embed|applet|meta)[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|xlink:href)\s*=\s*(['"])\s*javascript:[^'"]*\2/gi, '$1="#"');
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let idx = 0;
+  let val = bytes;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
+}
+
+export function formatDurationClock(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return '0:00';
+  const sec = Math.floor(totalSeconds);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * Convert SubRip (.srt) subtitles into WebVTT (.vtt) format for HTML5 <track>.
+ */
+export function convertSrtToVtt(srtText: string): string {
+  const normalized = (srtText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+  if (/^WEBVTT/i.test(normalized)) {
+    return normalized;
+  }
+  const converted = normalized
+    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
+    .replace(/^\d+\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return `WEBVTT\n\n${converted}\n`;
+}
+
+export function filterMediaItems(items: MediaItem[], filters: MediaSearchFilters, nowMs = Date.now()): MediaItem[] {
+  const q = (filters.q || '').trim().toLowerCase();
+  let out = items.filter((item) => {
+    if (filters.mediaType && filters.mediaType !== 'all' && item.media_type !== filters.mediaType) {
+      return false;
+    }
+    if (filters.folderId === 'unfiled') {
+      if (item.folder_id !== null) return false;
+    } else if (typeof filters.folderId === 'number') {
+      if (item.folder_id !== filters.folderId) return false;
+    }
+    if (filters.category && filters.category !== 'all' && item.category !== filters.category) {
+      return false;
+    }
+    if (filters.favoriteOnly && !item.is_favorite) {
+      return false;
+    }
+    if (filters.recentOnly && !item.last_opened_at) {
+      return false;
+    }
+    if (filters.sizeRange && filters.sizeRange !== 'all') {
+      const mb = item.file_size / (1024 * 1024);
+      if (filters.sizeRange === 'small' && mb >= 1) return false;
+      if (filters.sizeRange === 'medium' && (mb < 1 || mb > 25)) return false;
+      if (filters.sizeRange === 'large' && mb <= 25) return false;
+    }
+    if (filters.dateRange && filters.dateRange !== 'all') {
+      const created = Date.parse(item.created_at.replace(' ', 'T') + (item.created_at.includes('Z') ? '' : 'Z'));
+      if (!Number.isNaN(created)) {
+        const diffDays = (nowMs - created) / (1000 * 60 * 60 * 24);
+        if (filters.dateRange === 'today' && diffDays > 1.2) return false;
+        if (filters.dateRange === '7d' && diffDays > 7) return false;
+        if (filters.dateRange === '30d' && diffDays > 30) return false;
+      }
+    }
+    if (q) {
+      const slideText = (item.pptx_deck?.slides || []).map((s) => `${s.title} ${s.plainText} ${s.notesText}`).join(' ');
+      const haystack = [
+        item.title,
+        item.original_filename,
+        item.media_type,
+        item.file_ext,
+        item.category,
+        item.description,
+        item.artist || '',
+        item.folder_name || '',
+        ...item.tags,
+        slideText,
+      ]
+        .join(' ')
+        .toLowerCase();
+      const tokens = q.split(/\s+/).filter(Boolean);
+      for (const tok of tokens) {
+        if (!haystack.includes(tok)) return false;
+      }
+    }
+    return true;
+  });
+
+  const sort = filters.sort || 'newest';
+  out = [...out].sort((a, b) => {
+    if (sort === 'oldest') return a.created_at.localeCompare(b.created_at);
+    if (sort === 'name') return a.title.localeCompare(b.title);
+    if (sort === 'size') return b.file_size - a.file_size;
+    if (sort === 'recent_opened') {
+      const aTime = a.last_opened_at || '';
+      const bTime = b.last_opened_at || '';
+      return bTime.localeCompare(aTime) || b.created_at.localeCompare(a.created_at);
+    }
+    return b.created_at.localeCompare(a.created_at);
+  });
+
+  return out;
+}
+
+/**
+ * Decodes Multer/Busboy HTTP header filenames that were parsed as Latin-1
+ * back into clean UTF-8 (preserving Arabic, Coptic, and accented characters).
+ */
+export function decodeUploadedFilename(raw: string): string {
+  const input = (raw || '').trim();
+  if (!input) return 'untitled';
+  let hasHighByte = false;
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (code > 0xff) {
+      return input; // Already Unicode
+    }
+    if (code >= 0x80) {
+      hasHighByte = true;
+    }
+  }
+  if (!hasHighByte) return input;
+  try {
+    const bytes = new Uint8Array(input.length);
+    for (let i = 0; i < input.length; i++) {
+      bytes[i] = input.charCodeAt(i);
+    }
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return decoded || input;
+  } catch {
+    return input;
+  }
+}
+

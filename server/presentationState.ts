@@ -1,0 +1,1735 @@
+import crypto from 'node:crypto';
+import type { WebSocket } from 'ws';
+import { getDb } from './db';
+import {
+  getChapterVerses,
+  getVersesRange,
+  resolveBibleReference,
+  searchBible,
+} from './bibleService';
+import { getHymnById, listHymns, recordHymnUse } from './hymnService';
+import { getMediaById } from './mediaService';
+import { extractHymnFromPageUrl, importUniversalResultToLibrary } from './universalHymnFinder';
+import { DEFAULT_PRESENTATION_THEME, applyThemePreset } from '../src/shared/presentationThemes';
+import {
+  applyTransitionPreset,
+  clampTransitionDurationMs,
+  normalizeTransitionType,
+} from '../src/shared/slideTransitions';
+import type { IntentClassificationOutput } from './intentService';
+import type {
+  AiRequestStatus,
+  BibleTranslationCode,
+  BibleVerse,
+  DisplayConfig,
+  Hymn,
+  MediaItem,
+  PendingSuggestion,
+  PresentationSlide,
+  PresentationState,
+  PresentationTheme,
+  PreviewDeckState,
+  ProviderStatusInfo,
+  SecondaryOutputState,
+  ServicePlaylistItem,
+  SlideTransitionOverride,
+  ThemePresetId,
+  TransitionPresetId,
+  UILanguage,
+  UniversalHymnResult,
+  UniversalSearchResponse,
+} from '../src/shared/types';
+
+function generatePairingCode(): string {
+  return String(crypto.randomInt(100000, 999999));
+}
+
+const DEFAULT_THEME: PresentationTheme = {
+  ...DEFAULT_PRESENTATION_THEME,
+};
+
+const DEFAULT_DISPLAY_CONFIG: DisplayConfig = {
+  multiDisplayMode: 'mirror',
+  primaryDisplayLabel: '',
+  secondaryDisplayLabel: '',
+  rememberDisplays: true,
+};
+
+const state: PresentationState = {
+  syncVersion: 1,
+  updatedAt: new Date().toISOString(),
+  isPresenting: true,
+  isBlackScreen: false,
+  isBlankScreen: false,
+  isFrozen: false,
+  isMicListening: false,
+  autoDisplayAI: false, // NEVER unexpectedly interrupt a sermon unless explicitly enabled!
+  currentSlideIndex: 0,
+  slides: [
+    {
+      id: 'welcome-slide',
+      itemType: 'custom',
+      title: 'Church AI Presenter',
+      subtitle: 'ترنيمة وآية — عرض ذكي للكنيسة',
+      body: '«كَلِمَتُكَ سِرَاجٌ لِرِجْلِي وَنُورٌ لِسَبِيلِي»\nمزمور ١١٩ : ١٠٥',
+      secondaryBody: 'Your word is a lamp to my feet, and a light for my path. — Psalm 119:105',
+      direction: 'rtl',
+      reference: 'مزمور ١١٩:١٠٥ · SVD / WEB',
+    },
+  ],
+  activeTitle: 'Church AI Presenter',
+  activeItemType: 'custom',
+  videoControl: {
+    playing: false,
+    currentTimeSec: 0,
+    durationSec: 0,
+    volume: 1,
+    muted: false,
+    loop: false,
+    commandSeq: 0,
+  },
+  preview: null,
+  secondaryOutput: null,
+  displayConfig: { ...DEFAULT_DISPLAY_CONFIG },
+  servicePlaylist: [],
+  theme: { ...DEFAULT_THEME },
+  pairingCode: generatePairingCode(),
+  connectedProjectors: 0,
+  connectedRemotes: [],
+  pendingSuggestions: [],
+  lastTranscript: '',
+};
+
+const recentTranscripts: string[] = [];
+let lastUniversalSearch: UniversalSearchResponse | null = null;
+let activeUniversalResult: UniversalHymnResult | null = null;
+
+interface SocketMeta {
+  ws: WebSocket;
+  role: 'operator' | 'projector' | 'remote';
+  remoteId?: string;
+  deviceName?: string;
+}
+
+const sockets = new Set<SocketMeta>();
+
+export function getSetting(key: string, fallback = ''): string {
+  const db = getDb();
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
+    | { value: string }
+    | undefined;
+  return row ? row.value : fallback;
+}
+
+export function getAllSettings(): Record<string, string> {
+  const db = getDb();
+  const rows = db.prepare('SELECT key, value FROM app_settings').all() as Array<{
+    key: string;
+    value: string;
+  }>;
+  const out: Record<string, string> = {};
+  for (const r of rows) out[r.key] = r.value;
+  return out;
+}
+
+function persistTheme(theme: PresentationTheme) {
+  try {
+    const db = getDb();
+    db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)').run(
+      'projector_theme_json',
+      JSON.stringify(theme)
+    );
+  } catch {
+    // ignore if db unavailable during unit tests without db init
+  }
+}
+
+function persistPlaylistCues(cues: ServicePlaylistItem[]) {
+  try {
+    const db = getDb();
+    db.exec('DELETE FROM service_playlist_cues;');
+    const stmt = db.prepare(
+      'INSERT INTO service_playlist_cues (id, sort_order, cue_json) VALUES (?, ?, ?)'
+    );
+    cues.forEach((cue, idx) => {
+      stmt.run(cue.id, idx, JSON.stringify(cue));
+    });
+  } catch {
+    // ignore
+  }
+}
+
+function loadPlaylistCues(): ServicePlaylistItem[] {
+  try {
+    const db = getDb();
+    const rows = db
+      .prepare('SELECT cue_json FROM service_playlist_cues ORDER BY sort_order ASC')
+      .all() as Array<{ cue_json: string }>;
+    return rows
+      .map((r) => {
+        try {
+          return JSON.parse(r.cue_json) as ServicePlaylistItem;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is ServicePlaylistItem => x !== null);
+  } catch {
+    return [];
+  }
+}
+
+export function updateSettings(updates: Record<string, string | boolean | number>) {
+  const db = getDb();
+  const stmt = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
+  for (const [k, v] of Object.entries(updates)) {
+    stmt.run(k, String(v));
+  }
+  if (typeof updates.auto_display !== 'undefined') {
+    state.autoDisplayAI = String(updates.auto_display) === 'true';
+  }
+  if (typeof updates.projector_bg === 'string') {
+    state.theme.backgroundImage = updates.projector_bg;
+  }
+  if (typeof updates.projector_font_size !== 'undefined') {
+    state.theme.fontSize = Number(updates.projector_font_size) || 48;
+  }
+  if (typeof updates.projector_text_color === 'string') {
+    state.theme.textColor = updates.projector_text_color;
+  }
+  if (typeof updates.projector_fade_ms !== 'undefined') {
+    state.theme.fadeDurationMs = Number(updates.projector_fade_ms) || 350;
+  }
+  persistTheme(state.theme);
+  broadcastState();
+  return getAllSettings();
+}
+
+export function loadPersistedThemeOnBoot() {
+  state.autoDisplayAI = getSetting('auto_display', 'false') === 'true';
+  const themeJsonRaw = getSetting('projector_theme_json', '');
+  if (themeJsonRaw) {
+    try {
+      const parsed = JSON.parse(themeJsonRaw) as Partial<PresentationTheme>;
+      state.theme = { ...DEFAULT_THEME, ...parsed };
+    } catch {
+      state.theme = { ...DEFAULT_THEME };
+    }
+  } else {
+    state.theme = {
+      ...DEFAULT_THEME,
+      backgroundImage: getSetting('projector_bg', DEFAULT_THEME.backgroundImage),
+      fontSize: Number(getSetting('projector_font_size', String(DEFAULT_THEME.fontSize))) || DEFAULT_THEME.fontSize,
+      textColor: getSetting('projector_text_color', DEFAULT_THEME.textColor),
+      fadeDurationMs: Number(getSetting('projector_fade_ms', String(DEFAULT_THEME.fadeDurationMs))) || DEFAULT_THEME.fadeDurationMs,
+    };
+  }
+  state.servicePlaylist = loadPlaylistCues();
+  const displayRaw = getSetting('display_config_json', '');
+  if (displayRaw) {
+    try {
+      const parsed = JSON.parse(displayRaw) as Partial<DisplayConfig>;
+      state.displayConfig = { ...DEFAULT_DISPLAY_CONFIG, ...parsed };
+    } catch {
+      state.displayConfig = { ...DEFAULT_DISPLAY_CONFIG };
+    }
+  }
+}
+
+export function getState(): PresentationState {
+  return {
+    ...state,
+    connectedProjectors: Array.from(sockets).filter((s) => s.role === 'projector').length,
+    connectedRemotes: Array.from(sockets)
+      .filter((s) => s.role === 'remote')
+      .map((s) => ({
+        id: s.remoteId || 'remote',
+        deviceName: s.deviceName || 'Mobile Remote',
+        connectedAt: new Date().toISOString(),
+      })),
+  };
+}
+
+export function broadcastState() {
+  state.syncVersion += 1;
+  state.updatedAt = new Date().toISOString();
+  const snapshot = getState();
+  const payload = JSON.stringify({ type: 'state:sync', state: snapshot });
+  for (const client of sockets) {
+    if (client.ws.readyState === 1) {
+      client.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastProjectorCommand(
+  command: 'fullscreen' | 'exit_fullscreen' | 'close',
+  payload?: unknown
+) {
+  const msg = JSON.stringify({ type: 'projector:command', command, payload });
+  for (const client of sockets) {
+    if (client.ws.readyState === 1 && client.role === 'projector') {
+      client.ws.send(msg);
+    }
+  }
+}
+
+export function broadcastSearchProviderStatus(provider: ProviderStatusInfo) {
+  const payload = JSON.stringify({ type: 'search:status', provider });
+  for (const client of sockets) {
+    if (client.ws.readyState === 1 && client.role === 'operator') {
+      client.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastSearchComplete(response: UniversalSearchResponse) {
+  const payload = JSON.stringify({ type: 'search:complete', response });
+  for (const client of sockets) {
+    if (client.ws.readyState === 1 && client.role === 'operator') {
+      client.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastAiStatus(aiStatus: AiRequestStatus) {
+  const payload = JSON.stringify({ type: 'ai:status', aiStatus });
+  for (const client of sockets) {
+    if (client.ws.readyState === 1 && client.role === 'operator') {
+      client.ws.send(payload);
+    }
+  }
+}
+
+export function setLastUniversalSearch(response: UniversalSearchResponse) {
+  lastUniversalSearch = response;
+  broadcastSearchComplete(response);
+}
+
+export function getLastUniversalSearch(): UniversalSearchResponse | null {
+  return lastUniversalSearch;
+}
+
+export function setActiveUniversalResult(item: UniversalHymnResult | null) {
+  activeUniversalResult = item;
+}
+
+export function getActiveUniversalResult(): UniversalHymnResult | null {
+  return activeUniversalResult;
+}
+
+export function registerSocket(
+  ws: WebSocket,
+  role: 'operator' | 'projector' | 'remote',
+  deviceName?: string
+): SocketMeta {
+  const meta: SocketMeta = {
+    ws,
+    role,
+    remoteId: role === 'remote' ? crypto.randomUUID().slice(0, 8) : undefined,
+    deviceName: deviceName || 'Mobile Remote',
+  };
+  sockets.add(meta);
+  ws.send(JSON.stringify({ type: 'state:sync', state: getState() }));
+  broadcastState();
+  return meta;
+}
+
+export function unregisterSocket(meta: SocketMeta) {
+  sockets.delete(meta);
+  broadcastState();
+}
+
+export function verifyPairingCode(code: string): boolean {
+  return String(code || '').trim() === state.pairingCode;
+}
+
+export function regeneratePairingCode(): string {
+  state.pairingCode = generatePairingCode();
+  broadcastState();
+  return state.pairingCode;
+}
+
+export function buildBibleSlides(
+  verses: BibleVerse[],
+  translation: BibleTranslationCode,
+  groupSize = 1
+): PresentationSlide[] {
+  if (verses.length === 0) return [];
+  const slides: PresentationSlide[] = [];
+  const dir = translation === 'SVD' ? 'rtl' : 'ltr';
+
+  for (let i = 0; i < verses.length; i += groupSize) {
+    const chunk = verses.slice(i, i + groupSize);
+    const first = chunk[0];
+    const last = chunk[chunk.length - 1];
+    const bookLabel = translation === 'SVD' ? first.book_name_ar || first.book_code : first.book_name_en || first.book_code;
+    const verseRange = first.verse === last.verse ? `${first.verse}` : `${first.verse}-${last.verse}`;
+    const ref = `${bookLabel} ${first.chapter}:${verseRange}`;
+
+    slides.push({
+      id: `bible-${translation}-${first.book_code}-${first.chapter}-${first.verse}-${last.verse}`,
+      itemType: 'bible',
+      title: ref,
+      subtitle: translation === 'SVD' ? 'الكتاب المقدس — فانديك (SVD)' : 'World English Bible (WEB)',
+      body: chunk.map((v) => (chunk.length > 1 ? `(${v.verse}) ${v.text}` : v.text)).join('\n'),
+      direction: dir,
+      reference: `${ref} · ${translation}`,
+    });
+  }
+  return slides;
+}
+
+export function buildHymnSlides(hymn: Hymn): PresentationSlide[] {
+  const dir = hymn.language === 'en' ? 'ltr' : 'rtl';
+  return (hymn.slides || []).map((s, idx) => ({
+    id: `hymn-${hymn.id}-${s.id || idx}-${Date.now().toString(36)}`,
+    itemType: 'hymn',
+    hymnId: hymn.id,
+    title: hymn.title,
+    subtitle: s.label,
+    body: s.text_primary,
+    secondaryBody: s.text_secondary || undefined,
+    direction: dir,
+    reference: `${hymn.title} · ${s.label}`,
+    label: s.label,
+  }));
+}
+
+export function buildMediaSlides(item: MediaItem): {
+  slides: PresentationSlide[];
+  activeItemType: PresentationState['activeItemType'];
+} {
+  if (item.media_type === 'presentation' && item.pptx_deck && item.pptx_deck.slides.length > 0) {
+    return {
+      activeItemType: 'pptx',
+      slides: item.pptx_deck.slides.map((s) => ({
+        id: `media-${item.id}-s${s.slideNumber}`,
+        itemType: 'pptx_slide' as const,
+        mediaId: item.id,
+        title: item.title,
+        subtitle: `${item.title} · ${s.slideNumber}/${item.pptx_deck!.slideCount}`,
+        body: s.plainText || s.title,
+        direction: /[\u0600-\u06FF]/.test(s.plainText) ? ('rtl' as const) : ('ltr' as const),
+        reference: `${item.title} · Slide ${s.slideNumber}/${item.pptx_deck!.slideCount}`,
+        label: s.title,
+        pptxSlide: s,
+        pptxWidthPt: item.pptx_deck!.widthPt,
+        pptxHeightPt: item.pptx_deck!.heightPt,
+      })),
+    };
+  }
+  if (item.media_type === 'image') {
+    return {
+      activeItemType: 'image',
+      slides: [
+        {
+          id: `media-img-${item.id}`,
+          itemType: 'image',
+          mediaId: item.id,
+          title: item.title,
+          subtitle: item.category || undefined,
+          body: item.description || item.title,
+          direction: /[\u0600-\u06FF]/.test(item.title) ? 'rtl' : 'ltr',
+          reference: item.title,
+          imageUrl: item.stream_url,
+          imageFit: state.theme.imageFit,
+        },
+      ],
+    };
+  }
+  if (item.media_type === 'video') {
+    return {
+      activeItemType: 'video',
+      slides: [
+        {
+          id: `media-vid-${item.id}`,
+          itemType: 'video',
+          mediaId: item.id,
+          title: item.title,
+          subtitle: item.category || undefined,
+          body: item.description || item.title,
+          direction: /[\u0600-\u06FF]/.test(item.title) ? 'rtl' : 'ltr',
+          reference: item.title,
+          imageUrl: item.thumbnail_url || undefined,
+          videoUrl: item.playable_url || item.stream_url,
+          subtitleUrl: item.subtitle_url || undefined,
+        },
+      ],
+    };
+  }
+  if (item.media_type === 'audio') {
+    return {
+      activeItemType: 'audio',
+      slides: [
+        {
+          id: `media-aud-${item.id}`,
+          itemType: 'audio',
+          mediaId: item.id,
+          title: item.title,
+          subtitle: item.artist || item.category || 'Worship Audio',
+          body: item.description || item.title,
+          secondaryBody: item.artist || undefined,
+          direction: /[\u0600-\u06FF]/.test(item.title) ? 'rtl' : 'ltr',
+          reference: item.title,
+          imageUrl: item.cover_url || undefined,
+          audioUrl: item.playable_url || item.stream_url,
+          artist: item.artist || undefined,
+        },
+      ],
+    };
+  }
+  return {
+    activeItemType: 'custom',
+    slides: [
+      {
+        id: `media-item-${item.id}`,
+        itemType: 'custom',
+        mediaId: item.id,
+        title: item.title,
+        subtitle: item.category,
+        body: item.title,
+        secondaryBody: item.description || undefined,
+        direction: /[\u0600-\u06FF]/.test(item.title) ? 'rtl' : 'ltr',
+        reference: item.original_filename,
+      },
+    ],
+  };
+}
+
+function recordPresentationHistory(
+  itemType: string,
+  title: string,
+  reference: string,
+  contentPreview: string,
+  payload: unknown,
+  sourceTrigger: string
+) {
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO presentation_history (item_type, title, reference, content_preview, payload_json, source_trigger)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(itemType, title, reference, contentPreview.slice(0, 180), JSON.stringify(payload), sourceTrigger);
+}
+
+export function presentBibleVerses(
+  verses: BibleVerse[],
+  translation: BibleTranslationCode,
+  options?: { groupSize?: number; startIndex?: number; sourceTrigger?: string }
+) {
+  if (verses.length === 0) throw new Error('No verses provided to present');
+  const slides = buildBibleSlides(verses, translation, options?.groupSize || 1);
+  const first = verses[0];
+  const last = verses[verses.length - 1];
+  state.slides = slides;
+  state.currentSlideIndex = Math.max(0, Math.min(slides.length - 1, options?.startIndex || 0));
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'bible';
+  state.activeHymnId = undefined;
+  state.activeMediaId = undefined;
+  state.activeTitle = slides[state.currentSlideIndex].title;
+  state.activeBibleContext = {
+    translation,
+    bookCode: first.book_code,
+    chapter: first.chapter,
+    verseStart: first.verse,
+    verseEnd: last.verse,
+  };
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  recordPresentationHistory(
+    'bible',
+    state.activeTitle,
+    slides[0].reference || state.activeTitle,
+    slides[0].body,
+    { translation, bookCode: first.book_code, chapter: first.chapter, verses: verses.map((v) => v.verse) },
+    options?.sourceTrigger || 'manual'
+  );
+  broadcastState();
+  return getState();
+}
+
+export function presentHymn(
+  hymn: Hymn,
+  slideIndex = 0,
+  sourceTrigger = 'manual'
+) {
+  const slides = buildHymnSlides(hymn);
+  if (slides.length === 0) throw new Error('Hymn has no slides');
+  state.slides = slides;
+  state.currentSlideIndex = Math.max(0, Math.min(slides.length - 1, slideIndex));
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'hymn';
+  state.activeHymnId = hymn.id;
+  state.activeMediaId = undefined;
+  state.activeTitle = hymn.title;
+  state.activeBibleContext = undefined;
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  recordHymnUse(hymn.id, state.currentSlideIndex, sourceTrigger);
+  recordPresentationHistory(
+    'hymn',
+    hymn.title,
+    `${hymn.language.toUpperCase()} · ${slides.length} slides`,
+    slides[state.currentSlideIndex].body,
+    { hymnId: hymn.id, slideIndex: state.currentSlideIndex },
+    sourceTrigger
+  );
+  broadcastState();
+  return getState();
+}
+
+/**
+ * Propagate live lyric/slide edits immediately to the projector if the edited hymn is currently active on LIVE or PREVIEW.
+ */
+export function refreshLiveHymnIfActive(updatedHymn: Hymn): boolean {
+  let changed = false;
+  const freshSlides = buildHymnSlides(updatedHymn);
+  if (freshSlides.length === 0) return false;
+
+  if (state.activeItemType === 'hymn' && state.activeHymnId === updatedHymn.id) {
+    state.slides = freshSlides;
+    state.currentSlideIndex = Math.max(0, Math.min(freshSlides.length - 1, state.currentSlideIndex));
+    state.activeTitle = updatedHymn.title;
+    changed = true;
+  }
+
+  if (state.preview && state.preview.activeItemType === 'hymn' && state.preview.hymnId === updatedHymn.id) {
+    state.preview = {
+      ...state.preview,
+      activeTitle: updatedHymn.title,
+      slides: freshSlides,
+      currentSlideIndex: Math.max(0, Math.min(freshSlides.length - 1, state.preview.currentSlideIndex)),
+      updatedAt: new Date().toISOString(),
+    };
+    changed = true;
+  }
+
+  if (changed) {
+    broadcastState();
+  }
+  return changed;
+}
+
+export function presentUniversalResult(
+  item: UniversalHymnResult,
+  sourceTrigger = 'universal-search'
+) {
+  if (item.localHymnId) {
+    const localHymn = getHymnById(item.localHymnId);
+    if (localHymn) {
+      activeUniversalResult = item;
+      return presentHymn(localHymn, 0, sourceTrigger);
+    }
+  }
+  const slidesSrc = item.slides || [];
+  if (slidesSrc.length === 0) {
+    throw new Error('Selected online result has no retrieved lyrics slides yet');
+  }
+  const dir = item.language === 'en' ? 'ltr' : 'rtl';
+  const slides: PresentationSlide[] = slidesSrc.map((s, idx) => ({
+    id: `univ-${item.id}-${idx}`,
+    itemType: 'hymn',
+    title: item.title,
+    subtitle: `${s.label} · ${item.providerName}`,
+    body: s.text_primary,
+    secondaryBody: s.text_secondary || undefined,
+    direction: dir,
+    reference: `${item.title} · ${item.providerName}`,
+    label: s.label,
+  }));
+
+  state.slides = slides;
+  state.currentSlideIndex = 0;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'hymn';
+  state.activeHymnId = undefined;
+  state.activeMediaId = undefined;
+  state.activeTitle = item.title;
+  state.activeBibleContext = undefined;
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+  activeUniversalResult = item;
+
+  recordPresentationHistory(
+    'hymn',
+    item.title,
+    `${item.providerName} · ${slides.length} slides`,
+    slides[0].body,
+    { providerId: item.providerId, sourceUrl: item.sourceUrl },
+    sourceTrigger
+  );
+  broadcastState();
+  return getState();
+}
+
+export function queueUniversalSuggestions(
+  transcript: string,
+  searchRes: UniversalSearchResponse,
+  reason: string
+): PendingSuggestion | undefined {
+  const candidates = searchRes.results.slice(0, 3);
+  let firstSug: PendingSuggestion | undefined;
+  candidates.reverse().forEach((item, idx) => {
+    const dir = item.language === 'en' ? 'ltr' : 'rtl';
+    const previewSlides: PresentationSlide[] =
+      item.slides && item.slides.length > 0
+        ? item.slides.map((s, sIdx) => ({
+            id: `univ-sug-${item.id}-${sIdx}`,
+            itemType: 'hymn',
+            title: item.title,
+            subtitle: `${s.label} · ${item.providerName}`,
+            body: s.text_primary,
+            secondaryBody: s.text_secondary || undefined,
+            direction: dir,
+            reference: `${item.title} · ${item.providerName}`,
+            label: s.label,
+          }))
+        : [
+            {
+              id: `univ-preview-${item.id}`,
+              itemType: 'hymn',
+              title: item.title,
+              subtitle: item.providerName,
+              body: item.snippet || item.title,
+              direction: dir,
+              reference: `${item.title} · ${item.providerName}`,
+            },
+          ];
+
+    const sug: PendingSuggestion = {
+      id: `sug-${Date.now()}-u-${idx}`,
+      transcript,
+      intent: 'HYMN_REQUEST',
+      command: 'UNIVERSAL_SEARCH',
+      confidence: item.matchScore || 0.85,
+      reason: `${reason} (${item.providerName})`,
+      referenceLabel: `${item.title} · ${item.providerName}`,
+      slides: previewSlides,
+      hymnId: item.localHymnId,
+      universalResult: item,
+      createdAt: new Date().toISOString(),
+    };
+    firstSug = sug;
+    state.pendingSuggestions = [sug, ...state.pendingSuggestions].slice(0, 6);
+  });
+  broadcastState();
+  return firstSug;
+}
+
+export function presentCustomSlide(input: {
+  title: string;
+  subtitle?: string;
+  body: string;
+  secondaryBody?: string;
+  direction?: 'rtl' | 'ltr' | 'auto';
+  sourceTrigger?: string;
+}) {
+  const dir = input.direction && input.direction !== 'auto'
+    ? input.direction
+    : /[\u0600-\u06FF]/.test(input.body)
+    ? 'rtl'
+    : 'ltr';
+
+  const slide: PresentationSlide = {
+    id: `custom-${Date.now()}`,
+    itemType: 'custom',
+    title: input.title.trim() || 'Custom Slide',
+    subtitle: input.subtitle?.trim(),
+    body: input.body.trim(),
+    secondaryBody: input.secondaryBody?.trim(),
+    direction: dir,
+    reference: input.title.trim(),
+  };
+
+  state.slides = [slide];
+  state.currentSlideIndex = 0;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'custom';
+  state.activeHymnId = undefined;
+  state.activeMediaId = undefined;
+  state.activeTitle = slide.title;
+  state.activeBibleContext = undefined;
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  recordPresentationHistory(
+    'custom',
+    slide.title,
+    slide.subtitle || 'Custom Slide',
+    slide.body,
+    slide,
+    input.sourceTrigger || 'manual'
+  );
+  broadcastState();
+  return getState();
+}
+
+export function presentMediaItem(
+  item: MediaItem,
+  slideIndex = 0,
+  sourceTrigger = 'media-center'
+) {
+  const built = buildMediaSlides(item);
+
+  state.slides = built.slides;
+  state.currentSlideIndex = Math.max(0, Math.min(built.slides.length - 1, slideIndex));
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = built.activeItemType;
+  state.activeHymnId = undefined;
+  state.activeMediaId = item.id;
+  state.activeTitle = item.title;
+  state.activeBibleContext = undefined;
+
+  if (built.activeItemType === 'video' || built.activeItemType === 'audio') {
+    state.videoControl = {
+      mediaId: item.id,
+      playing: true,
+      currentTimeSec: 0,
+      durationSec: item.duration_ms ? item.duration_ms / 1000 : 0,
+      volume: state.videoControl.volume ?? 1,
+      muted: false,
+      loop: false,
+      seekTargetSec: 0,
+      commandSeq: state.videoControl.commandSeq + 1,
+    };
+  } else {
+    state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+  }
+
+  recordPresentationHistory(
+    'media',
+    item.title,
+    `${item.media_type.toUpperCase()} · ${built.slides.length} slides`,
+    built.slides[state.currentSlideIndex]?.body || item.title,
+    { mediaId: item.id, slideIndex: state.currentSlideIndex },
+    sourceTrigger
+  );
+  broadcastState();
+  return getState();
+}
+
+// --- Preview / Stage Deck Independence ---
+
+export function previewBibleVerses(
+  verses: BibleVerse[],
+  translation: BibleTranslationCode,
+  groupSize = 1
+) {
+  if (verses.length === 0) throw new Error('No verses provided to preview');
+  const slides = buildBibleSlides(verses, translation, groupSize);
+  const first = verses[0];
+  const last = verses[verses.length - 1];
+  state.preview = {
+    activeTitle: slides[0].title,
+    activeItemType: 'bible',
+    slides,
+    currentSlideIndex: 0,
+    bibleContext: {
+      translation,
+      bookCode: first.book_code,
+      chapter: first.chapter,
+      verseStart: first.verse,
+      verseEnd: last.verse,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function previewHymn(hymn: Hymn, slideIndex = 0) {
+  const slides = buildHymnSlides(hymn);
+  if (slides.length === 0) throw new Error('Hymn has no slides');
+  state.preview = {
+    activeTitle: hymn.title,
+    activeItemType: 'hymn',
+    slides,
+    currentSlideIndex: Math.max(0, Math.min(slides.length - 1, slideIndex)),
+    hymnId: hymn.id,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function previewMediaItem(item: MediaItem, slideIndex = 0) {
+  const built = buildMediaSlides(item);
+  state.preview = {
+    activeTitle: item.title,
+    activeItemType: built.activeItemType,
+    slides: built.slides,
+    currentSlideIndex: Math.max(0, Math.min(built.slides.length - 1, slideIndex)),
+    mediaId: item.id,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function previewCustomSlide(input: {
+  title: string;
+  subtitle?: string;
+  body: string;
+  secondaryBody?: string;
+  direction?: 'rtl' | 'ltr' | 'auto';
+}) {
+  const dir = input.direction && input.direction !== 'auto'
+    ? input.direction
+    : /[\u0600-\u06FF]/.test(input.body)
+    ? 'rtl'
+    : 'ltr';
+
+  const slide: PresentationSlide = {
+    id: `custom-prev-${Date.now()}`,
+    itemType: 'custom',
+    title: input.title.trim() || 'Custom Slide',
+    subtitle: input.subtitle?.trim(),
+    body: input.body.trim(),
+    secondaryBody: input.secondaryBody?.trim(),
+    direction: dir,
+    reference: input.title.trim(),
+  };
+  state.preview = {
+    activeTitle: slide.title,
+    activeItemType: 'custom',
+    slides: [slide],
+    currentSlideIndex: 0,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function goToPreviewSlideIndex(index: number) {
+  if (!state.preview || state.preview.slides.length === 0) return getState();
+  const clamped = Math.max(0, Math.min(state.preview.slides.length - 1, index));
+  state.preview = {
+    ...state.preview,
+    currentSlideIndex: clamped,
+    activeTitle: state.preview.slides[clamped]?.title || state.preview.activeTitle,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function sendPreviewLive() {
+  if (!state.preview || state.preview.slides.length === 0) {
+    return getState();
+  }
+  const prev = state.preview;
+  state.slides = prev.slides;
+  state.currentSlideIndex = Math.max(0, Math.min(prev.slides.length - 1, prev.currentSlideIndex));
+  state.activeItemType = prev.activeItemType;
+  state.activeTitle = prev.slides[state.currentSlideIndex]?.title || prev.activeTitle;
+  state.activeHymnId = prev.hymnId;
+  state.activeMediaId = prev.mediaId;
+  state.activeBibleContext = prev.bibleContext;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+
+  if ((prev.activeItemType === 'video' || prev.activeItemType === 'audio') && prev.mediaId) {
+    const media = getMediaById(prev.mediaId);
+    state.videoControl = {
+      mediaId: prev.mediaId,
+      playing: true,
+      currentTimeSec: 0,
+      durationSec: media?.duration_ms ? media.duration_ms / 1000 : 0,
+      volume: state.videoControl.volume ?? 1,
+      muted: false,
+      loop: false,
+      seekTargetSec: 0,
+      commandSeq: state.videoControl.commandSeq + 1,
+    };
+  } else {
+    state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+  }
+
+  if (prev.hymnId) {
+    recordHymnUse(prev.hymnId, state.currentSlideIndex, 'preview-go-live');
+  }
+  recordPresentationHistory(
+    prev.activeItemType === 'hymn' || prev.activeItemType === 'bible' || prev.activeItemType === 'custom'
+      ? prev.activeItemType
+      : 'media',
+    state.activeTitle,
+    `${prev.activeItemType.toUpperCase()} · ${prev.slides.length} slides`,
+    prev.slides[state.currentSlideIndex]?.body || state.activeTitle,
+    { fromPreview: true, hymnId: prev.hymnId, mediaId: prev.mediaId },
+    'preview-go-live'
+  );
+  broadcastState();
+  return getState();
+}
+
+export function clearPreview() {
+  state.preview = null;
+  broadcastState();
+  return getState();
+}
+
+// --- Live & Preview Slide Text Editing ---
+
+export function editLiveSlideText(
+  index: number,
+  patch: { title?: string; subtitle?: string; body?: string; secondaryBody?: string; reference?: string }
+) {
+  if (!state.slides[index]) return getState();
+  const current = state.slides[index];
+  const updated: PresentationSlide = {
+    ...current,
+    ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
+    ...(typeof patch.subtitle === 'string' ? { subtitle: patch.subtitle } : {}),
+    ...(typeof patch.body === 'string' ? { body: patch.body } : {}),
+    ...(typeof patch.secondaryBody === 'string' ? { secondaryBody: patch.secondaryBody } : {}),
+    ...(typeof patch.reference === 'string' ? { reference: patch.reference } : {}),
+  };
+  const nextSlides = [...state.slides];
+  nextSlides[index] = updated;
+  state.slides = nextSlides;
+  if (index === state.currentSlideIndex) {
+    state.activeTitle = updated.title;
+  }
+  broadcastState();
+  return getState();
+}
+
+export function editPreviewSlideText(
+  index: number,
+  patch: { title?: string; subtitle?: string; body?: string; secondaryBody?: string; reference?: string }
+) {
+  if (!state.preview || !state.preview.slides[index]) return getState();
+  const current = state.preview.slides[index];
+  const updated: PresentationSlide = {
+    ...current,
+    ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
+    ...(typeof patch.subtitle === 'string' ? { subtitle: patch.subtitle } : {}),
+    ...(typeof patch.body === 'string' ? { body: patch.body } : {}),
+    ...(typeof patch.secondaryBody === 'string' ? { secondaryBody: patch.secondaryBody } : {}),
+    ...(typeof patch.reference === 'string' ? { reference: patch.reference } : {}),
+  };
+  const nextSlides = [...state.preview.slides];
+  nextSlides[index] = updated;
+  state.preview = {
+    ...state.preview,
+    slides: nextSlides,
+    activeTitle: index === state.preview.currentSlideIndex ? updated.title : state.preview.activeTitle,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+// --- Multi-Display & Independent Secondary Channel ---
+
+export function updateDisplayConfig(patch: Partial<DisplayConfig>) {
+  state.displayConfig = {
+    ...state.displayConfig,
+    ...patch,
+  };
+  try {
+    getDb()
+      .prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)')
+      .run('display_config_json', JSON.stringify(state.displayConfig));
+  } catch {
+    // ignore if db unavailable
+  }
+  broadcastState();
+  return getState();
+}
+
+export function sendPreviewToSecondary() {
+  if (!state.preview || state.preview.slides.length === 0) {
+    return getState();
+  }
+  const prev = state.preview;
+  state.secondaryOutput = {
+    activeTitle: prev.slides[prev.currentSlideIndex]?.title || prev.activeTitle,
+    activeItemType: prev.activeItemType,
+    slides: prev.slides,
+    currentSlideIndex: Math.max(0, Math.min(prev.slides.length - 1, prev.currentSlideIndex)),
+    isPresenting: true,
+    isBlackScreen: false,
+    isBlankScreen: false,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function updateSecondaryControls(updates: {
+  isPresenting?: boolean;
+  isBlackScreen?: boolean;
+  isBlankScreen?: boolean;
+  slideIndex?: number;
+  delta?: number;
+}) {
+  if (!state.secondaryOutput) return getState();
+  const next: SecondaryOutputState = { ...state.secondaryOutput };
+  if (typeof updates.isPresenting === 'boolean') next.isPresenting = updates.isPresenting;
+  if (typeof updates.isBlackScreen === 'boolean') {
+    next.isBlackScreen = updates.isBlackScreen;
+    if (updates.isBlackScreen) next.isBlankScreen = false;
+  }
+  if (typeof updates.isBlankScreen === 'boolean') {
+    next.isBlankScreen = updates.isBlankScreen;
+    if (updates.isBlankScreen) next.isBlackScreen = false;
+  }
+  if (typeof updates.slideIndex === 'number' && next.slides.length > 0) {
+    next.currentSlideIndex = Math.max(0, Math.min(next.slides.length - 1, updates.slideIndex));
+  }
+  if (typeof updates.delta === 'number' && next.slides.length > 0) {
+    next.currentSlideIndex = Math.max(0, Math.min(next.slides.length - 1, next.currentSlideIndex + updates.delta));
+  }
+  next.activeTitle = next.slides[next.currentSlideIndex]?.title || next.activeTitle;
+  next.updatedAt = new Date().toISOString();
+  state.secondaryOutput = next;
+  broadcastState();
+  return getState();
+}
+
+export function clearSecondaryOutput() {
+  state.secondaryOutput = null;
+  broadcastState();
+  return getState();
+}
+
+// --- Video Remote Control & Telemetry ---
+
+export function controlLiveVideo(cmd: {
+  playing?: boolean;
+  seekToSec?: number;
+  volume?: number;
+  muted?: boolean;
+  loop?: boolean;
+}) {
+  const next = { ...state.videoControl };
+  if (typeof cmd.playing === 'boolean') next.playing = cmd.playing;
+  if (typeof cmd.seekToSec === 'number' && Number.isFinite(cmd.seekToSec)) {
+    next.seekTargetSec = Math.max(0, cmd.seekToSec);
+    next.currentTimeSec = next.seekTargetSec;
+  } else {
+    delete next.seekTargetSec;
+  }
+  if (typeof cmd.volume === 'number' && Number.isFinite(cmd.volume)) {
+    next.volume = Math.max(0, Math.min(1, cmd.volume));
+  }
+  if (typeof cmd.muted === 'boolean') next.muted = cmd.muted;
+  if (typeof cmd.loop === 'boolean') next.loop = cmd.loop;
+  next.commandSeq += 1;
+  state.videoControl = next;
+  broadcastState();
+  return getState();
+}
+
+export function updateVideoTelemetry(telemetry: {
+  currentTimeSec?: number;
+  durationSec?: number;
+  playing?: boolean;
+}) {
+  let changed = false;
+  const next = { ...state.videoControl };
+  delete next.seekTargetSec;
+  if (typeof telemetry.currentTimeSec === 'number' && Number.isFinite(telemetry.currentTimeSec)) {
+    if (Math.abs(next.currentTimeSec - telemetry.currentTimeSec) >= 0.2) {
+      next.currentTimeSec = telemetry.currentTimeSec;
+      changed = true;
+    }
+  }
+  if (typeof telemetry.durationSec === 'number' && Number.isFinite(telemetry.durationSec) && telemetry.durationSec > 0) {
+    if (Math.abs(next.durationSec - telemetry.durationSec) >= 0.2) {
+      next.durationSec = telemetry.durationSec;
+      changed = true;
+    }
+  }
+  if (typeof telemetry.playing === 'boolean' && next.playing !== telemetry.playing) {
+    next.playing = telemetry.playing;
+    changed = true;
+  }
+  if (changed) {
+    state.videoControl = next;
+    broadcastState();
+  }
+  return getState();
+}
+
+// --- Service Playlist / Cue List ---
+
+export function addPlaylistCue(input: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) {
+  const cue: ServicePlaylistItem = {
+    ...input,
+    id: `cue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    addedAt: new Date().toISOString(),
+  };
+  state.servicePlaylist = [...state.servicePlaylist, cue];
+  persistPlaylistCues(state.servicePlaylist);
+  broadcastState();
+  return getState();
+}
+
+export function removePlaylistCue(cueId: string) {
+  state.servicePlaylist = state.servicePlaylist.filter((c) => c.id !== cueId);
+  persistPlaylistCues(state.servicePlaylist);
+  broadcastState();
+  return getState();
+}
+
+export function movePlaylistCue(cueId: string, direction: 'up' | 'down') {
+  const idx = state.servicePlaylist.findIndex((c) => c.id === cueId);
+  if (idx === -1) return getState();
+  const target = direction === 'up' ? idx - 1 : idx + 1;
+  if (target < 0 || target >= state.servicePlaylist.length) return getState();
+  const arr = [...state.servicePlaylist];
+  const [item] = arr.splice(idx, 1);
+  arr.splice(target, 0, item);
+  state.servicePlaylist = arr;
+  persistPlaylistCues(state.servicePlaylist);
+  broadcastState();
+  return getState();
+}
+
+export function clearServicePlaylist() {
+  state.servicePlaylist = [];
+  persistPlaylistCues([]);
+  broadcastState();
+  return getState();
+}
+
+export function activatePlaylistCue(cueId: string, target: 'live' | 'preview' = 'live') {
+  const cue = state.servicePlaylist.find((c) => c.id === cueId);
+  if (!cue) throw new Error('Playlist cue not found');
+
+  if (cue.itemType === 'hymn' && cue.hymnId) {
+    const hymn = getHymnById(cue.hymnId);
+    if (!hymn) throw new Error('Hymn in playlist not found');
+    return target === 'preview' ? previewHymn(hymn, 0) : presentHymn(hymn, 0, 'service-playlist');
+  }
+  if (cue.itemType === 'bible' && cue.bibleRef) {
+    const verses = getVersesRange(
+      cue.bibleRef.translation,
+      cue.bibleRef.bookCode,
+      cue.bibleRef.chapter,
+      cue.bibleRef.verseStart,
+      cue.bibleRef.verseEnd
+    );
+    if (verses.length === 0) throw new Error('Bible verses in playlist not found');
+    return target === 'preview'
+      ? previewBibleVerses(verses, cue.bibleRef.translation, cue.bibleRef.groupSize || 1)
+      : presentBibleVerses(verses, cue.bibleRef.translation, {
+          groupSize: cue.bibleRef.groupSize || 1,
+          sourceTrigger: 'service-playlist',
+        });
+  }
+  if ((cue.itemType === 'image' || cue.itemType === 'video' || cue.itemType === 'audio' || cue.itemType === 'pptx') && cue.mediaId) {
+    const media = getMediaById(cue.mediaId);
+    if (!media) throw new Error('Media item in playlist not found');
+    return target === 'preview'
+      ? previewMediaItem(media, 0)
+      : presentMediaItem(media, 0, 'service-playlist');
+  }
+  if (cue.customSlide) {
+    return target === 'preview'
+      ? previewCustomSlide(cue.customSlide)
+      : presentCustomSlide({ ...cue.customSlide, sourceTrigger: 'service-playlist' });
+  }
+  throw new Error('Unable to activate playlist cue');
+}
+
+export function navigateSlide(delta: number) {
+  if (state.slides.length === 0) return getState();
+  const nextIndex = state.currentSlideIndex + delta;
+
+  // If currently showing a single Bible verse and user goes Next/Prev, smartly fetch adjacent verse in chapter!
+  if (
+    state.activeItemType === 'bible' &&
+    state.activeBibleContext &&
+    (nextIndex < 0 || nextIndex >= state.slides.length)
+  ) {
+    const ctx = state.activeBibleContext;
+    const chapterVerses = getChapterVerses(ctx.translation, ctx.bookCode, ctx.chapter);
+    const currentLastVerse = ctx.verseEnd;
+    const currentFirstVerse = ctx.verseStart;
+
+    if (delta > 0) {
+      const nextVerse = chapterVerses.find((v) => v.verse === currentLastVerse + 1);
+      if (nextVerse) {
+        return presentBibleVerses([nextVerse], ctx.translation, { sourceTrigger: 'navigation' });
+      }
+    } else if (delta < 0 && currentFirstVerse > 1) {
+      const prevVerse = chapterVerses.find((v) => v.verse === currentFirstVerse - 1);
+      if (prevVerse) {
+        return presentBibleVerses([prevVerse], ctx.translation, { sourceTrigger: 'navigation' });
+      }
+    }
+  }
+
+  state.currentSlideIndex = Math.max(0, Math.min(state.slides.length - 1, nextIndex));
+  if (state.slides[state.currentSlideIndex]) {
+    state.activeTitle = state.slides[state.currentSlideIndex].title;
+  }
+  broadcastState();
+  return getState();
+}
+
+export function goToSlideIndex(index: number) {
+  if (state.slides.length === 0) return getState();
+  state.currentSlideIndex = Math.max(0, Math.min(state.slides.length - 1, index));
+  if (state.slides[state.currentSlideIndex]) {
+    state.activeTitle = state.slides[state.currentSlideIndex].title;
+  }
+  broadcastState();
+  return getState();
+}
+
+export function updatePresentationControls(updates: {
+  isPresenting?: boolean;
+  isBlackScreen?: boolean;
+  isBlankScreen?: boolean;
+  isFrozen?: boolean;
+  isMicListening?: boolean;
+  autoDisplayAI?: boolean;
+  emergencyStop?: boolean;
+  themePreset?: ThemePresetId;
+  transitionPreset?: TransitionPresetId;
+  theme?: Partial<PresentationTheme>;
+}) {
+  if (updates.emergencyStop) {
+    state.isBlackScreen = true;
+    state.isPresenting = false;
+    state.isFrozen = false;
+    state.isMicListening = false;
+    state.autoDisplayAI = false;
+    state.videoControl = { ...state.videoControl, playing: false };
+    broadcastState();
+    return getState();
+  }
+  if (typeof updates.isPresenting === 'boolean') state.isPresenting = updates.isPresenting;
+  if (typeof updates.isBlackScreen === 'boolean') {
+    state.isBlackScreen = updates.isBlackScreen;
+    if (updates.isBlackScreen) state.isBlankScreen = false;
+  }
+  if (typeof updates.isBlankScreen === 'boolean') {
+    state.isBlankScreen = updates.isBlankScreen;
+    if (updates.isBlankScreen) state.isBlackScreen = false;
+  }
+  if (typeof updates.isFrozen === 'boolean') {
+    state.isFrozen = updates.isFrozen;
+  }
+  if (typeof updates.isMicListening === 'boolean') state.isMicListening = updates.isMicListening;
+  if (typeof updates.autoDisplayAI === 'boolean') {
+    state.autoDisplayAI = updates.autoDisplayAI;
+    getDb().prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)').run('auto_display', String(updates.autoDisplayAI));
+  }
+  if (updates.themePreset) {
+    state.theme = applyThemePreset(state.theme, updates.themePreset);
+    persistTheme(state.theme);
+  }
+  if (updates.transitionPreset) {
+    state.theme = applyTransitionPreset(state.theme, updates.transitionPreset);
+    persistTheme(state.theme);
+  }
+  if (updates.theme) {
+    const merged: PresentationTheme = {
+      ...state.theme,
+      ...updates.theme,
+    };
+    if (updates.theme.transitionType) {
+      merged.transitionType = normalizeTransitionType(updates.theme.transitionType);
+      if (!updates.theme.transitionPreset) {
+        merged.transitionPreset = 'custom';
+      }
+    }
+    if (typeof updates.theme.fadeDurationMs === 'number' || updates.theme.transitionType) {
+      merged.fadeDurationMs = clampTransitionDurationMs(
+        typeof updates.theme.fadeDurationMs === 'number'
+          ? updates.theme.fadeDurationMs
+          : merged.fadeDurationMs,
+        merged.transitionType
+      );
+    }
+    state.theme = merged;
+    persistTheme(state.theme);
+  }
+  broadcastState();
+  return getState();
+}
+
+export function setSlideTransitionOverride(
+  scope: 'live' | 'preview',
+  slideIndex: number,
+  override: SlideTransitionOverride | null
+) {
+  const normalizedOverride: SlideTransitionOverride | undefined = override
+    ? {
+        type: normalizeTransitionType(override.type),
+        ...(typeof override.durationMs === 'number'
+          ? { durationMs: clampTransitionDurationMs(override.durationMs, override.type) }
+          : {}),
+        ...(override.direction ? { direction: override.direction } : {}),
+      }
+    : undefined;
+
+  if (scope === 'preview') {
+    if (!state.preview || !state.preview.slides[slideIndex]) return getState();
+    const nextSlides = [...state.preview.slides];
+    const target = { ...nextSlides[slideIndex] };
+    if (normalizedOverride) target.transitionOverride = normalizedOverride;
+    else delete target.transitionOverride;
+    nextSlides[slideIndex] = target;
+    state.preview = {
+      ...state.preview,
+      slides: nextSlides,
+      updatedAt: new Date().toISOString(),
+    };
+    broadcastState();
+    return getState();
+  }
+
+  if (!state.slides[slideIndex]) return getState();
+  const nextSlides = [...state.slides];
+  const target = { ...nextSlides[slideIndex] };
+  if (normalizedOverride) target.transitionOverride = normalizedOverride;
+  else delete target.transitionOverride;
+  nextSlides[slideIndex] = target;
+  state.slides = nextSlides;
+  broadcastState();
+  return getState();
+}
+
+export function clearAllSlideTransitionOverrides(scope: 'live' | 'preview' | 'all' = 'all') {
+  let changed = false;
+  if (scope === 'live' || scope === 'all') {
+    state.slides = state.slides.map((s) => {
+      if (!s.transitionOverride) return s;
+      const copy = { ...s };
+      delete copy.transitionOverride;
+      changed = true;
+      return copy;
+    });
+  }
+  if ((scope === 'preview' || scope === 'all') && state.preview) {
+    state.preview = {
+      ...state.preview,
+      slides: state.preview.slides.map((s) => {
+        if (!s.transitionOverride) return s;
+        const copy = { ...s };
+        delete copy.transitionOverride;
+        changed = true;
+        return copy;
+      }),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  if (changed) broadcastState();
+  return getState();
+}
+
+function resolveStanzaSlideIndex(
+  slides: PresentationSlide[],
+  target?: 'chorus' | number
+): number {
+  if (!target || slides.length === 0) return 0;
+  if (target === 'chorus') {
+    const idx = slides.findIndex((s) => /chorus|قرار|refrain/i.test(`${s.label || ''} ${s.subtitle || ''}`));
+    return idx >= 0 ? idx : 0;
+  }
+  const verseSlides = slides
+    .map((s, idx) => ({ s, idx }))
+    .filter((x) => !/chorus|قرار|refrain/i.test(`${x.s.label || ''} ${x.s.subtitle || ''}`));
+  if (verseSlides[target - 1]) {
+    return verseSlides[target - 1].idx;
+  }
+  return Math.max(0, Math.min(slides.length - 1, target - 1));
+}
+
+export function applyVoiceIntentResult(
+  transcript: string,
+  result: IntentClassificationOutput,
+  translation: BibleTranslationCode
+): { autoExecuted: boolean; suggestion?: PendingSuggestion } {
+  const db = getDb();
+  const storeTranscripts = getSetting('privacy_store_transcripts', 'false') === 'true';
+
+  state.lastTranscript = transcript;
+  recentTranscripts.push(transcript);
+  if (recentTranscripts.length > 8) recentTranscripts.shift();
+
+  state.lastIntent = {
+    intent: result.intent,
+    confidence: result.confidence,
+    reason: result.reason,
+    command: result.command,
+    timestamp: new Date().toISOString(),
+  };
+
+  let suggestion: PendingSuggestion | undefined;
+  let autoExecuted = false;
+  let refLabel = '';
+
+  // Execute unambiguous direct slide control commands immediately
+  if (result.intent === 'DIRECT_COMMAND') {
+    if (result.command === 'NEXT_SLIDE') {
+      navigateSlide(1);
+      autoExecuted = true;
+    } else if (result.command === 'PREV_SLIDE') {
+      navigateSlide(-1);
+      autoExecuted = true;
+    } else if (result.command === 'GOTO_STANZA' && state.slides.length > 0) {
+      const targetIdx = resolveStanzaSlideIndex(state.slides, result.stanzaTarget);
+      goToSlideIndex(targetIdx);
+      refLabel = state.slides[targetIdx]?.label || state.activeTitle;
+      autoExecuted = true;
+    } else if (result.command === 'START_PRESENTATION' || result.command === 'SHOW_SCREEN') {
+      updatePresentationControls({ isPresenting: true, isBlackScreen: false, isBlankScreen: false });
+      autoExecuted = true;
+    } else if (result.command === 'STOP_PRESENTATION' || result.command === 'HIDE_SCREEN') {
+      updatePresentationControls({ isPresenting: false });
+      autoExecuted = true;
+    } else if (result.command === 'BLACK_SCREEN') {
+      updatePresentationControls({ isBlackScreen: !state.isBlackScreen });
+      autoExecuted = true;
+    }
+  }
+
+  // Build Bible or Hymn suggestion / presentation
+  if (!autoExecuted && (result.intent === 'BIBLE_REFERENCE' || (result.intent === 'DIRECT_COMMAND' && ['SHOW_VERSE', 'OPEN_BOOK', 'OPEN_CHAPTER'].includes(result.command)))) {
+    const parsed =
+      resolveBibleReference(result.bibleQuery || transcript) ||
+      (result.command === 'OPEN_CHAPTER' && state.activeBibleContext
+        ? resolveBibleReference(`${state.activeBibleContext.bookCode} ${transcript}`)
+        : null);
+
+    let verses: BibleVerse[] = [];
+    if (parsed) {
+      if (result.command === 'OPEN_BOOK' || result.command === 'OPEN_CHAPTER') {
+        verses = getChapterVerses(translation, parsed.book.code, parsed.chapter);
+      } else {
+        verses = getVersesRange(
+          translation,
+          parsed.book.code,
+          parsed.chapter,
+          parsed.verseStart,
+          parsed.verseEnd
+        );
+      }
+      refLabel = `${translation === 'SVD' ? parsed.book.name_ar : parsed.book.name_en} ${parsed.chapter}:${parsed.verseStart}${parsed.verseEnd > parsed.verseStart ? `-${parsed.verseEnd}` : ''}`;
+    } else if (result.bibleQuery) {
+      const searchRes = searchBible(result.bibleQuery, translation, 3);
+      verses = searchRes.verses.slice(0, 1);
+      if (verses[0]) {
+        refLabel = `${translation === 'SVD' ? verses[0].book_name_ar : verses[0].book_name_en} ${verses[0].chapter}:${verses[0].verse}`;
+      }
+    }
+
+    if (verses.length > 0) {
+      const slides = buildBibleSlides(verses, translation, 1);
+      const shouldAuto =
+        (result.intent === 'DIRECT_COMMAND' && result.confidence >= 0.85) ||
+        (state.autoDisplayAI && result.intent === 'BIBLE_REFERENCE' && result.confidence >= 0.85);
+
+      if (shouldAuto) {
+        presentBibleVerses(verses, translation, { sourceTrigger: 'voice-ai' });
+        autoExecuted = true;
+      } else {
+        suggestion = {
+          id: `sug-${Date.now()}`,
+          transcript,
+          intent: result.intent,
+          command: result.command,
+          confidence: result.confidence,
+          reason: result.reason,
+          referenceLabel: refLabel,
+          slides,
+          bibleRef: {
+            translation,
+            bookCode: verses[0].book_code,
+            chapter: verses[0].chapter,
+            verseStart: verses[0].verse,
+            verseEnd: verses[verses.length - 1].verse,
+          },
+          createdAt: new Date().toISOString(),
+        };
+      }
+    }
+  } else if (!autoExecuted && (result.intent === 'HYMN_REQUEST' || (result.intent === 'DIRECT_COMMAND' && result.command === 'OPEN_HYMN'))) {
+    const candidates =
+      result.matchedHymns && result.matchedHymns.length > 0
+        ? result.matchedHymns
+        : result.matchedHymn
+        ? [result.matchedHymn]
+        : listHymns({ q: result.hymnQuery || transcript, limit: 3 });
+
+    const primary = candidates[0];
+    if (primary) {
+      const slides = buildHymnSlides(primary);
+      const targetIndex = resolveStanzaSlideIndex(slides, result.stanzaTarget);
+      refLabel = primary.title;
+      const shouldAuto =
+        !result.isAmbiguous &&
+        candidates.length === 1 &&
+        ((result.intent === 'DIRECT_COMMAND' && result.command === 'OPEN_HYMN' && result.confidence >= 0.9) ||
+          (state.autoDisplayAI && result.confidence >= 0.9));
+
+      if (shouldAuto) {
+        presentHymn(primary, targetIndex, 'voice-ai');
+        autoExecuted = true;
+      } else {
+        const toQueue = candidates.slice(0, 3);
+        toQueue.reverse().forEach((cand, idx) => {
+          const candSlides = buildHymnSlides(cand);
+          const sItem: PendingSuggestion = {
+            id: `sug-${Date.now()}-${cand.id}-${idx}`,
+            transcript,
+            intent: result.intent,
+            command: result.command,
+            confidence: result.confidence,
+            reason: result.reason,
+            referenceLabel: cand.title,
+            slides: candSlides,
+            hymnId: cand.id,
+            createdAt: new Date().toISOString(),
+          };
+          suggestion = sItem;
+          state.pendingSuggestions = [sItem, ...state.pendingSuggestions].slice(0, 6);
+        });
+      }
+    }
+  } else if (!autoExecuted && result.intent === 'PREACHING' && result.bibleQuery) {
+    const parsed = resolveBibleReference(result.bibleQuery);
+    if (parsed) {
+      const verses = getVersesRange(translation, parsed.book.code, parsed.chapter, parsed.verseStart, parsed.verseEnd);
+      if (verses.length > 0) {
+        refLabel = `${translation === 'SVD' ? parsed.book.name_ar : parsed.book.name_en} ${parsed.chapter}:${parsed.verseStart}`;
+        suggestion = {
+          id: `sug-${Date.now()}`,
+          transcript,
+          intent: 'PREACHING',
+          command: 'NONE',
+          confidence: result.confidence,
+          reason: result.reason,
+          referenceLabel: refLabel,
+          slides: buildBibleSlides(verses, translation, 1),
+          bibleRef: {
+            translation,
+            bookCode: verses[0].book_code,
+            chapter: verses[0].chapter,
+            verseStart: verses[0].verse,
+            verseEnd: verses[verses.length - 1].verse,
+          },
+          createdAt: new Date().toISOString(),
+        };
+      }
+    }
+  }
+
+  if (suggestion && !state.pendingSuggestions.some((s) => s.id === suggestion!.id)) {
+    state.pendingSuggestions = [suggestion, ...state.pendingSuggestions].slice(0, 6);
+  }
+
+  const storedTranscript = storeTranscripts ? transcript : `[Privacy Redacted · ${result.intent}]`;
+  db.prepare(
+    `INSERT INTO ai_action_history (transcript, intent, confidence, action_taken, reference, status)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    storedTranscript,
+    result.intent,
+    result.confidence,
+    autoExecuted ? result.command || 'AUTO_PRESENTED' : suggestion ? 'SUGGESTED' : 'IGNORED',
+    refLabel,
+    autoExecuted ? 'executed' : suggestion ? 'pending' : 'ignored'
+  );
+
+  broadcastState();
+  return { autoExecuted, suggestion };
+}
+
+export async function confirmSuggestion(suggestionId: string) {
+  const idx = state.pendingSuggestions.findIndex((s) => s.id === suggestionId);
+  if (idx === -1) throw new Error('Suggestion not found');
+  const sug = state.pendingSuggestions[idx];
+  state.pendingSuggestions.splice(idx, 1);
+
+  if (sug.hymnId) {
+    const hymn = getHymnById(sug.hymnId);
+    if (hymn) {
+      getDb().prepare("UPDATE ai_action_history SET status = 'executed' WHERE reference = ?").run(sug.referenceLabel || '');
+      return presentHymn(hymn, 0, 'voice-confirmed');
+    }
+  }
+  if (sug.universalResult) {
+    let item = sug.universalResult;
+    if ((!item.slides || item.slides.length === 0) && item.sourceUrl && item.canImportLyrics) {
+      item = await extractHymnFromPageUrl(item.sourceUrl, item.providerId);
+    }
+    if (item.slides && item.slides.length > 0) {
+      getDb().prepare("UPDATE ai_action_history SET status = 'executed' WHERE reference = ?").run(sug.referenceLabel || '');
+      return presentUniversalResult(item, 'voice-confirmed');
+    }
+  }
+  if (sug.bibleRef) {
+    const verses = getVersesRange(
+      sug.bibleRef.translation,
+      sug.bibleRef.bookCode,
+      sug.bibleRef.chapter,
+      sug.bibleRef.verseStart,
+      sug.bibleRef.verseEnd
+    );
+    if (verses.length > 0) {
+      getDb().prepare("UPDATE ai_action_history SET status = 'executed' WHERE reference = ?").run(sug.referenceLabel || '');
+      return presentBibleVerses(verses, sug.bibleRef.translation, { sourceTrigger: 'voice-confirmed' });
+    }
+  }
+  if (sug.slides.length > 0) {
+    state.slides = sug.slides;
+    state.currentSlideIndex = 0;
+    state.isPresenting = true;
+    state.isBlackScreen = false;
+    state.isBlankScreen = false;
+    state.activeTitle = sug.slides[0].title;
+    broadcastState();
+  }
+  return getState();
+}
+
+export function saveActiveUniversalHymnToLibrary() {
+  if (!activeUniversalResult) {
+    throw new Error('No retrieved Universal Search hymn is currently active to save');
+  }
+  return importUniversalResultToLibrary(activeUniversalResult);
+}
+
+export function dismissSuggestion(suggestionId: string) {
+  state.pendingSuggestions = state.pendingSuggestions.filter((s) => s.id !== suggestionId);
+  broadcastState();
+  return getState();
+}
+
+export function getRecentTranscripts(): string[] {
+  return [...recentTranscripts];
+}
+
+export function getPresentationHistory(limit = 50) {
+  return getDb()
+    .prepare('SELECT * FROM presentation_history ORDER BY id DESC LIMIT ?')
+    .all(limit);
+}
+
+export function getAIActionHistory(limit = 50) {
+  return getDb()
+    .prepare('SELECT * FROM ai_action_history ORDER BY id DESC LIMIT ?')
+    .all(limit);
+}
+
+export function getLocalUILang(): UILanguage {
+  return getSetting('ui_language', 'ar') === 'en' ? 'en' : 'ar';
+}

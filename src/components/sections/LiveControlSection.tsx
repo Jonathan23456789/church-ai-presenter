@@ -1,0 +1,434 @@
+import React, { useState } from 'react';
+import {
+  Edit3,
+  LayoutDashboard,
+  Mic,
+  Monitor,
+  Save,
+  Sparkles,
+  X,
+  Zap,
+} from 'lucide-react';
+import { DashboardView } from '../DashboardView';
+import { QuickServiceWorkspace } from '../QuickServiceWorkspace';
+import { MultiDisplayPanel } from '../MultiDisplayPanel';
+import { VoiceAssistantView } from '../VoiceAssistantView';
+import type { DetectedDisplayInfo } from '../../hooks/usePresentationSync';
+import type {
+  AIMode,
+  AiRequestStatus,
+  BibleTranslationCode,
+  BibleVerse,
+  DisplayConfig,
+  Hymn,
+  MediaItem,
+  PresentationState,
+  ServicePlaylistItem,
+  UILanguage,
+} from '../../shared/types';
+
+export type LiveSubTab = 'console' | 'quickService' | 'displays' | 'voice';
+
+interface LiveControlSectionProps {
+  lang: UILanguage;
+  state: PresentationState;
+  subTab: LiveSubTab;
+  onChangeSubTab: (tab: LiveSubTab) => void;
+  defaultTranslation: BibleTranslationCode;
+  aiMode: AIMode;
+  aiStatus?: AiRequestStatus | null;
+  onChangeAIMode: (mode: AIMode) => void;
+  onNext: () => void;
+  onPrev: () => void;
+  onGoto: (index: number) => void;
+  onUpdateControls: (updates: Record<string, unknown>) => void;
+  onConfirmSuggestion: (id: string) => void;
+  onDismissSuggestion: (id: string) => void;
+  onPresentBibleVerse: (verse: BibleVerse) => void;
+  onPreviewBibleVerse: (verse: BibleVerse) => void;
+  onPresentHymn: (hymn: Hymn) => void;
+  onPreviewHymn: (hymn: Hymn) => void;
+  onPresentMedia: (item: MediaItem) => void;
+  onPreviewMedia: (item: MediaItem) => void;
+  onPresentCustom: (slide: { title: string; subtitle?: string; body: string; secondaryBody?: string }) => void;
+  onOpenProjector: (channel?: 'primary' | 'secondary', display?: DetectedDisplayInfo | null) => void;
+  onCloseProjector: (channel?: 'primary' | 'secondary' | 'all') => void;
+  onFullscreenProjector: (channel?: 'primary' | 'secondary') => void;
+  onControlVideo: (cmd: {
+    playing?: boolean;
+    seekToSec?: number;
+    volume?: number;
+    muted?: boolean;
+    loop?: boolean;
+  }) => void;
+  onGotoPreview: (index: number) => void;
+  onSendPreviewLive: () => void;
+  onClearPreview: () => void;
+  onAddPlaylistCue: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
+  onActivatePlaylistCue: (cueId: string, target: 'live' | 'preview') => void;
+  onMovePlaylistCue: (cueId: string, direction: 'up' | 'down') => void;
+  onRemovePlaylistCue: (cueId: string) => void;
+  onClearPlaylist: () => void;
+  onEditLiveSlide: (slideIndex: number, patch: { title?: string; subtitle?: string; body?: string; secondaryBody?: string }) => void;
+  onEditPreviewSlide: (slideIndex: number, patch: { title?: string; subtitle?: string; body?: string; secondaryBody?: string }) => void;
+  onUpdateDisplayConfig: (patch: Partial<DisplayConfig>) => void;
+  onSendPreviewToSecondary: () => void;
+  onControlSecondary: (updates: { isPresenting?: boolean; isBlackScreen?: boolean; delta?: number }) => void;
+  onClearSecondary: () => void;
+  onJumpToBible: () => void;
+  onJumpToHymns: () => void;
+  onJumpToThemes: () => void;
+}
+
+export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
+  lang,
+  state,
+  subTab,
+  onChangeSubTab,
+  defaultTranslation,
+  aiMode,
+  aiStatus,
+  onChangeAIMode,
+  onNext,
+  onPrev,
+  onGoto,
+  onUpdateControls,
+  onConfirmSuggestion,
+  onDismissSuggestion,
+  onPresentBibleVerse,
+  onPreviewBibleVerse,
+  onPresentHymn,
+  onPreviewHymn,
+  onPresentMedia,
+  onPreviewMedia,
+  onPresentCustom,
+  onOpenProjector,
+  onCloseProjector,
+  onFullscreenProjector,
+  onControlVideo,
+  onGotoPreview,
+  onSendPreviewLive,
+  onClearPreview,
+  onAddPlaylistCue,
+  onActivatePlaylistCue,
+  onMovePlaylistCue,
+  onRemovePlaylistCue,
+  onClearPlaylist,
+  onEditLiveSlide,
+  onEditPreviewSlide,
+  onUpdateDisplayConfig,
+  onSendPreviewToSecondary,
+  onControlSecondary,
+  onClearSecondary,
+  onJumpToBible,
+  onJumpToHymns,
+  onJumpToThemes,
+}) => {
+  const [editTarget, setEditTarget] = useState<'live' | 'preview' | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftSubtitle, setDraftSubtitle] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [draftSecondary, setDraftSecondary] = useState('');
+
+  const liveSlide = state.slides[state.currentSlideIndex];
+  const previewSlide = state.preview?.slides[state.preview.currentSlideIndex];
+
+  const openEditor = (target: 'live' | 'preview') => {
+    const s = target === 'live' ? liveSlide : previewSlide;
+    if (!s) return;
+    setEditTarget(target);
+    setDraftTitle(s.title || '');
+    setDraftSubtitle(s.subtitle || '');
+    setDraftBody(s.body || '');
+    setDraftSecondary(s.secondaryBody || '');
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editTarget === 'live') {
+      onEditLiveSlide(state.currentSlideIndex, {
+        title: draftTitle,
+        subtitle: draftSubtitle || undefined,
+        body: draftBody,
+        secondaryBody: draftSecondary || undefined,
+      });
+    } else if (editTarget === 'preview' && state.preview) {
+      onEditPreviewSlide(state.preview.currentSlideIndex, {
+        title: draftTitle,
+        subtitle: draftSubtitle || undefined,
+        body: draftBody,
+        secondaryBody: draftSecondary || undefined,
+      });
+    }
+    setEditTarget(null);
+  };
+
+  const tabs: Array<{ id: LiveSubTab; label: string; icon: typeof LayoutDashboard }> = [
+    {
+      id: 'console',
+      label: lang === 'ar' ? 'لوحة البث المباشر' : 'Live Control',
+      icon: LayoutDashboard,
+    },
+    {
+      id: 'quickService',
+      label: lang === 'ar' ? 'وضع الخدمة السريع' : 'Quick Service Mode',
+      icon: Zap,
+    },
+    {
+      id: 'displays',
+      label: lang === 'ar' ? 'تعدد الشاشات والبروجكتور' : 'Displays & Outputs',
+      icon: Monitor,
+    },
+    {
+      id: 'voice',
+      label: lang === 'ar' ? 'المساعد الصوتي الذكي' : 'AI Voice Listener',
+      icon: Mic,
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* Sub-view Bar + Quick Live/Preview Inline Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#131A26] border border-white/10 rounded-xl p-1">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`live-subtab-${tab.id}`}
+                onClick={() => onChangeSubTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#D4A853] text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {subTab === 'console' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {liveSlide &&
+              (liveSlide.itemType === 'bible' ||
+                liveSlide.itemType === 'hymn' ||
+                liveSlide.itemType === 'custom' ||
+                liveSlide.itemType === 'audio') && (
+                <button
+                  type="button"
+                  onClick={() => openEditor('live')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 hover:border-[#D4A853] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#D4A853]" />
+                  <span>{lang === 'ar' ? 'تعديل نص المباشر' : 'Edit Live Text'}</span>
+                </button>
+              )}
+
+            {previewSlide &&
+              (previewSlide.itemType === 'bible' ||
+                previewSlide.itemType === 'hymn' ||
+                previewSlide.itemType === 'custom' ||
+                previewSlide.itemType === 'audio') && (
+                <button
+                  type="button"
+                  onClick={() => openEditor('preview')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 hover:border-emerald-400 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{lang === 'ar' ? 'تعديل نص المعاينة' : 'Edit Preview Text'}</span>
+                </button>
+              )}
+
+            <button
+              type="button"
+              onClick={onJumpToThemes}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 hover:border-[#D4A853] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#D4A853]" />
+              <span>{lang === 'ar' ? 'الخلفيات والخطوط' : 'Background & Theme'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {subTab === 'console' && (
+        <DashboardView
+          lang={lang}
+          state={state}
+          defaultTranslation={defaultTranslation}
+          onNext={onNext}
+          onPrev={onPrev}
+          onGoto={onGoto}
+          onUpdateControls={onUpdateControls}
+          onConfirmSuggestion={onConfirmSuggestion}
+          onDismissSuggestion={onDismissSuggestion}
+          onPresentBibleVerse={onPresentBibleVerse}
+          onPreviewBibleVerse={onPreviewBibleVerse}
+          onPresentHymn={onPresentHymn}
+          onPreviewHymn={onPreviewHymn}
+          onOpenProjector={() => onOpenProjector('primary')}
+          onCloseProjector={() => onCloseProjector('all')}
+          onFullscreenProjector={() => onFullscreenProjector('primary')}
+          onControlVideo={onControlVideo}
+          onGotoPreview={onGotoPreview}
+          onSendPreviewLive={onSendPreviewLive}
+          onClearPreview={onClearPreview}
+          onAddPlaylistCue={onAddPlaylistCue}
+          onActivatePlaylistCue={onActivatePlaylistCue}
+          onMovePlaylistCue={onMovePlaylistCue}
+          onRemovePlaylistCue={onRemovePlaylistCue}
+          onClearPlaylist={onClearPlaylist}
+          onNavigateTab={(target) => {
+            if (target === 'bible') onJumpToBible();
+            else if (target === 'hymns') onJumpToHymns();
+            else if (target === 'voice') onChangeSubTab('voice');
+            else if (target === 'presentation') onJumpToThemes();
+            else if (target === 'remote') onChangeSubTab('displays');
+          }}
+        />
+      )}
+
+      {subTab === 'quickService' && (
+        <QuickServiceWorkspace
+          lang={lang}
+          state={state}
+          defaultTranslation={defaultTranslation}
+          onNext={onNext}
+          onPrev={onPrev}
+          onGoto={onGoto}
+          onGotoPreview={onGotoPreview}
+          onSendPreviewLive={onSendPreviewLive}
+          onClearPreview={onClearPreview}
+          onUpdateControls={onUpdateControls}
+          onOpenProjector={() => onOpenProjector('primary')}
+          onCloseProjector={() => onCloseProjector('all')}
+          onFullscreenProjector={() => onFullscreenProjector('primary')}
+          onControlVideo={onControlVideo}
+          onPresentVerse={onPresentBibleVerse}
+          onPreviewVerse={onPreviewBibleVerse}
+          onPresentHymn={onPresentHymn}
+          onPreviewHymn={onPreviewHymn}
+          onPresentMedia={onPresentMedia}
+          onPreviewMedia={onPreviewMedia}
+          onPresentCustom={onPresentCustom}
+          onAddPlaylistCue={onAddPlaylistCue}
+          onActivatePlaylistCue={onActivatePlaylistCue}
+          onMovePlaylistCue={onMovePlaylistCue}
+          onRemovePlaylistCue={onRemovePlaylistCue}
+          onClearPlaylist={onClearPlaylist}
+          onEditLiveSlide={onEditLiveSlide}
+          onEditPreviewSlide={onEditPreviewSlide}
+        />
+      )}
+
+      {subTab === 'displays' && (
+        <MultiDisplayPanel
+          lang={lang}
+          state={state}
+          onOpenProjector={onOpenProjector}
+          onFullscreenProjector={onFullscreenProjector}
+          onCloseProjector={onCloseProjector}
+          onUpdateDisplayConfig={onUpdateDisplayConfig}
+          onSendPreviewToSecondary={onSendPreviewToSecondary}
+          onControlSecondary={onControlSecondary}
+          onClearSecondary={onClearSecondary}
+        />
+      )}
+
+      {subTab === 'voice' && (
+        <VoiceAssistantView
+          lang={lang}
+          state={state}
+          defaultTranslation={defaultTranslation}
+          aiMode={aiMode}
+          aiStatus={aiStatus}
+          onUpdateControls={onUpdateControls}
+          onConfirmSuggestion={onConfirmSuggestion}
+          onDismissSuggestion={onDismissSuggestion}
+          onChangeAIMode={onChangeAIMode}
+        />
+      )}
+
+      {/* Inline Slide Text Editor Modal */}
+      {editTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog">
+          <form
+            onSubmit={handleSaveEdit}
+            className="w-full max-w-lg bg-[#131A26] border border-white/15 rounded-xl p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-100">
+                {editTarget === 'live'
+                  ? lang === 'ar'
+                    ? 'تعديل نص الشاشة المباشرة (LIVE)'
+                    : 'Edit Live Slide Text'
+                  : lang === 'ar'
+                  ? 'تعديل نص شاشة المعاينة (PREVIEW)'
+                  : 'Edit Preview Slide Text'}
+              </h3>
+              <button type="button" onClick={() => setEditTarget(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <input
+                type="text"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                placeholder={lang === 'ar' ? 'العنوان' : 'Title'}
+                className="bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-slate-100"
+              />
+              <input
+                type="text"
+                value={draftSubtitle}
+                onChange={(e) => setDraftSubtitle(e.target.value)}
+                placeholder={lang === 'ar' ? 'العنوان الفرعي' : 'Subtitle'}
+                className="bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-slate-100"
+              />
+            </div>
+
+            <textarea
+              rows={4}
+              value={draftBody}
+              onChange={(e) => setDraftBody(e.target.value)}
+              placeholder={lang === 'ar' ? 'النص المعروض على البروجكتور...' : 'Primary display text...'}
+              className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100"
+            />
+
+            <textarea
+              rows={2}
+              value={draftSecondary}
+              onChange={(e) => setDraftSecondary(e.target.value)}
+              placeholder={lang === 'ar' ? 'النص الثانوي / الترجمة (اختياري)' : 'Secondary text (optional)'}
+              className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+            />
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="px-3.5 py-2 text-xs bg-[#0B0F17] border border-white/10 rounded-lg text-slate-300"
+              >
+                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'حفظ وتحديث' : 'Save & Apply'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,290 @@
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  Info,
+  Maximize2,
+  Monitor,
+  RefreshCw,
+  Square,
+  XCircle,
+} from 'lucide-react';
+import {
+  detectAvailableDisplays,
+  type DetectedDisplayInfo,
+} from '../hooks/usePresentationSync';
+import type { DisplayConfig, MultiDisplayMode, PresentationState, UILanguage } from '../shared/types';
+
+interface MultiDisplayPanelProps {
+  lang: UILanguage;
+  state: PresentationState;
+  onOpenProjector: (channel?: 'primary' | 'secondary', display?: DetectedDisplayInfo | null) => void;
+  onFullscreenProjector: (channel?: 'primary' | 'secondary') => void;
+  onCloseProjector: (channel?: 'primary' | 'secondary' | 'all') => void;
+  onUpdateDisplayConfig: (patch: Partial<DisplayConfig>) => void;
+  onSendPreviewToSecondary: () => void;
+  onControlSecondary: (updates: {
+    isPresenting?: boolean;
+    isBlackScreen?: boolean;
+    delta?: number;
+  }) => void;
+  onClearSecondary: () => void;
+}
+
+export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
+  lang,
+  state,
+  onOpenProjector,
+  onFullscreenProjector,
+  onCloseProjector,
+  onUpdateDisplayConfig,
+  onSendPreviewToSecondary,
+  onControlSecondary,
+  onClearSecondary,
+}) => {
+  const [displays, setDisplays] = useState<DetectedDisplayInfo[]>([]);
+  const [permState, setPermState] = useState<'granted' | 'prompt' | 'denied' | 'unsupported'>('prompt');
+  const [scanning, setScanning] = useState(false);
+
+  const scanDisplays = async () => {
+    setScanning(true);
+    try {
+      const res = await detectAvailableDisplays();
+      setDisplays(res.displays);
+      setPermState(res.permissionState);
+
+      if (res.displays.length > 1 && !state.displayConfig.primaryDisplayLabel) {
+        const external = res.displays.find((d) => !d.isPrimary) || res.displays[0];
+        onUpdateDisplayConfig({ primaryDisplayLabel: external.id });
+      }
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  useEffect(() => {
+    scanDisplays();
+  }, []);
+
+  const primaryDisplay =
+    displays.find((d) => d.id === state.displayConfig.primaryDisplayLabel) ||
+    displays.find((d) => !d.isPrimary) ||
+    displays[0] ||
+    null;
+
+  const secondaryDisplay =
+    displays.find((d) => d.id === state.displayConfig.secondaryDisplayLabel) ||
+    displays[displays.length - 1] ||
+    displays[0] ||
+    null;
+
+  const mode = state.displayConfig.multiDisplayMode || 'mirror';
+
+  return (
+    <section
+      data-testid="multi-display-panel"
+      className="bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+            <Monitor className="w-4 h-4 text-[#D4A853]" />
+            <span>{lang === 'ar' ? 'إدارة الشاشات المتعددة والبروجكتور' : 'Multi-Display & Projector Configuration'}</span>
+          </h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {lang === 'ar'
+              ? `الشاشات المتصلة حالياً بالعرض: ${state.connectedProjectors} · تم اكتشاف ${displays.length} شاشة`
+              : `Connected audience windows: ${state.connectedProjectors} · ${displays.length} display(s) detected`}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={scanDisplays}
+          disabled={scanning}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#0B0F17] border border-white/10 hover:border-[#D4A853]/50 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+          <span>{lang === 'ar' ? 'اكتشاف الشاشات' : 'Detect Displays'}</span>
+        </button>
+      </div>
+
+      {/* Multi-display Mode Selector */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => onUpdateDisplayConfig({ multiDisplayMode: 'mirror' })}
+          className={`p-3.5 rounded-xl border text-start transition-colors ${
+            mode === 'mirror'
+              ? 'bg-[#D4A853]/15 border-[#D4A853] text-slate-100'
+              : 'bg-[#0B0F17] border-white/10 text-slate-300 hover:border-white/25'
+          }`}
+        >
+          <div className="text-xs font-semibold flex items-center justify-between">
+            <span>{lang === 'ar' ? 'شاشات متطابقة (Mirror)' : 'Identical Mirror Output'}</span>
+            {mode === 'mirror' && <CheckCircle2 className="w-4 h-4 text-[#D4A853]" />}
+          </div>
+          <p className="text-[11px] text-slate-400 mt-1">
+            {lang === 'ar'
+              ? 'تعرض جميع شاشات البروجكتور نفس المحتوى المباشر بالضبط.'
+              : 'All connected audience projectors display the exact same live content.'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onUpdateDisplayConfig({ multiDisplayMode: 'independent' })}
+          className={`p-3.5 rounded-xl border text-start transition-colors ${
+            mode === 'independent'
+              ? 'bg-[#D4A853]/15 border-[#D4A853] text-slate-100'
+              : 'bg-[#0B0F17] border-white/10 text-slate-300 hover:border-white/25'
+          }`}
+        >
+          <div className="text-xs font-semibold flex items-center justify-between">
+            <span>{lang === 'ar' ? 'مخرجان مستقلان (Primary + Stage)' : 'Independent Dual Outputs'}</span>
+            {mode === 'independent' && <CheckCircle2 className="w-4 h-4 text-[#D4A853]" />}
+          </div>
+          <p className="text-[11px] text-slate-400 mt-1">
+            {lang === 'ar'
+              ? 'الشاشة الرئيسية للجمهور والشاشة الثانية تعرض محتوى مستقلاً من المعاينة.'
+              : 'Primary audience display shows LIVE while the 2nd output can show independent content.'}
+          </p>
+        </button>
+      </div>
+
+      {/* Display Target Assignments & Launch Controls */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-[#0B0F17] border border-white/10 rounded-xl p-4 space-y-3">
+          <div className="text-xs font-semibold text-[#D4A853]">
+            {lang === 'ar' ? 'شاشة الجمهور الرئيسية (Output 1)' : 'Primary Audience Output (/present)'}
+          </div>
+          <select
+            value={state.displayConfig.primaryDisplayLabel || primaryDisplay?.id || ''}
+            onChange={(e) => onUpdateDisplayConfig({ primaryDisplayLabel: e.target.value })}
+            aria-label="Primary audience display target"
+            className="w-full bg-[#131A26] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+          >
+            {displays.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label} ({d.width}×{d.height}) {d.isPrimary ? '· Primary' : '· External'}
+              </option>
+            ))}
+          </select>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenProjector('primary', primaryDisplay)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'فتح الشاشة ١' : 'Open Output 1'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onFullscreenProjector('primary')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 text-slate-200 rounded-lg hover:border-white/25 whitespace-nowrap"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onCloseProjector('primary')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 text-slate-300 rounded-lg hover:text-red-300 whitespace-nowrap"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'إغلاق' : 'Close'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-[#0B0F17] border border-white/10 rounded-xl p-4 space-y-3">
+          <div className="text-xs font-semibold text-sky-300">
+            {lang === 'ar'
+              ? 'شاشة العرض الثانية (Output 2)'
+              : 'Secondary Audience Output (/present?channel=secondary)'}
+          </div>
+          <select
+            value={state.displayConfig.secondaryDisplayLabel || secondaryDisplay?.id || ''}
+            onChange={(e) => onUpdateDisplayConfig({ secondaryDisplayLabel: e.target.value })}
+            aria-label="Secondary audience display target"
+            className="w-full bg-[#131A26] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+          >
+            {displays.map((d) => (
+              <option key={`sec-${d.id}`} value={d.id}>
+                {d.label} ({d.width}×{d.height}) {d.isPrimary ? '· Primary' : '· External'}
+              </option>
+            ))}
+          </select>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenProjector('secondary', secondaryDisplay)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#131A26] border border-sky-400/50 text-sky-200 rounded-lg hover:bg-sky-500/15 whitespace-nowrap"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'فتح الشاشة ٢' : 'Open Output 2'}</span>
+            </button>
+            {mode === 'independent' && (
+              <>
+                <button
+                  type="button"
+                  disabled={!state.preview}
+                  onClick={onSendPreviewToSecondary}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-600/20 border border-emerald-500/40 text-emerald-200 rounded-lg disabled:opacity-40 whitespace-nowrap"
+                >
+                  <span>{lang === 'ar' ? 'إرسال المعاينة للشاشة ٢' : 'Send Preview to Output 2'}</span>
+                </button>
+                {state.secondaryOutput && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onControlSecondary({ isBlackScreen: !state.secondaryOutput?.isBlackScreen })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#131A26] border border-white/10 rounded-lg text-slate-200"
+                    >
+                      <Square className="w-3 h-3" />
+                      <span>{lang === 'ar' ? 'أسود ٢' : 'Black 2'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClearSecondary}
+                      className="px-2.5 py-1.5 text-xs bg-[#131A26] border border-white/10 rounded-lg text-slate-400 hover:text-white"
+                    >
+                      {lang === 'ar' ? 'تفريغ ٢' : 'Clear 2'}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Remember Displays + Browser Multi-Monitor Limitation Explanation */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10 text-xs">
+        <label className="inline-flex items-center gap-2 cursor-pointer text-slate-300">
+          <input
+            type="checkbox"
+            checked={state.displayConfig.rememberDisplays}
+            onChange={(e) => onUpdateDisplayConfig({ rememberDisplays: e.target.checked })}
+            className="w-4 h-4 accent-[#D4A853]"
+          />
+          <span>
+            {lang === 'ar' ? 'تذكر إعدادات الشاشات تلقائياً' : 'Remember display preferences'}
+          </span>
+        </label>
+
+        <div className="flex items-start gap-2 text-[11px] text-slate-400 max-w-2xl">
+          <Info className="w-3.5 h-3.5 text-[#D4A853] shrink-0 mt-0.5" />
+          <span>
+            {lang === 'ar'
+              ? `ملاحظة المتصفح (حالة الإذن: ${permState}): في ويندوز فعّل وضع التمديد (Win+P ← Extend). إذا لم يسمح المتصفح بنقل النافذة تلقائياً، اسحب نافذة العرض إلى البروجكتور واضغط F أو انقر نقراً مزدوجاً لملء الشاشة.`
+              : `Browser note (permission: ${permState}): Enable Windows Extend mode (Win+P). If browser security blocks automatic screen placement or fullscreen, drag the Audience window onto the projector and press F or double-click for fullscreen.`}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+};

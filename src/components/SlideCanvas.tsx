@@ -1,0 +1,651 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { PptxSlideRenderer } from './media/PptxSlideRenderer';
+import { resolveFontStyle } from '../shared/presentationThemes';
+import {
+  getTransitionAnimationSpec,
+  resolveEffectiveTransition,
+} from '../shared/slideTransitions';
+import type {
+  PresentationSlide,
+  PresentationTheme,
+  VideoPlaybackState,
+} from '../shared/types';
+
+interface SlideCanvasProps {
+  slide?: PresentationSlide;
+  slideIndex?: number;
+  theme: PresentationTheme;
+  isPresenting: boolean;
+  isBlackScreen: boolean;
+  isBlankScreen: boolean;
+  videoControl?: VideoPlaybackState;
+  onVideoTelemetry?: (t: { currentTimeSec?: number; durationSec?: number; playing?: boolean }) => void;
+  compact?: boolean;
+  isFrozen?: boolean;
+  previewPulse?: number;
+}
+
+export const SlideCanvas: React.FC<SlideCanvasProps> = ({
+  slide,
+  slideIndex = 0,
+  theme,
+  isPresenting,
+  isBlackScreen,
+  isBlankScreen,
+  videoControl,
+  onVideoTelemetry,
+  compact = false,
+  isFrozen = false,
+  previewPulse = 0,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastSeqAppliedRef = useRef<number>(-1);
+  const lastTelemetrySentRef = useRef<number>(0);
+  const prevSlideIndexRef = useRef<number>(slideIndex);
+  const prevSlideIdRef = useRef<string | undefined>(slide?.id);
+  const lastTransitionAtRef = useRef<number>(0);
+
+  const [videoBuffering, setVideoBuffering] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [imageError, setImageError] = useState(false);
+  const [navigationDelta, setNavigationDelta] = useState<number>(1);
+  const [transitionStep, setTransitionStep] = useState<number>(0);
+
+  const systemReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Identity key for visual slide transitions (does NOT change during playback/volume telemetry ticks)
+  const slideIdentityKey = useMemo(() => {
+    if (!slide) return 'empty';
+    if (slide.itemType === 'pptx_slide') {
+      return `pptx-${slide.id}-${previewPulse}`;
+    }
+    if (slide.itemType === 'image') {
+      const fitMode = slide.imageFit || theme.imageFit || 'contain';
+      return `img-${slide.id}-${fitMode}-${previewPulse}`;
+    }
+    if (slide.itemType === 'video') {
+      return `vid-${slide.id}-${slide.videoUrl || ''}-${previewPulse}`;
+    }
+    if (slide.itemType === 'audio') {
+      return `aud-${slide.id}-${slide.audioUrl || ''}-${previewPulse}`;
+    }
+    return `txt-${slide.id}-${slide.body.slice(0, 28)}-${previewPulse}`;
+  }, [slide, theme.imageFit, previewPulse]);
+
+  // Track navigation direction (+1 / -1) and rapid click throttling
+  useEffect(() => {
+    const delta = slideIndex < prevSlideIndexRef.current ? -1 : 1;
+    setNavigationDelta(delta);
+    prevSlideIndexRef.current = slideIndex;
+    if (prevSlideIdRef.current !== slideIdentityKey) {
+      prevSlideIdRef.current = slideIdentityKey;
+      setTransitionStep((s) => s + 1);
+      lastTransitionAtRef.current = performance.now();
+    }
+  }, [slideIndex, slideIdentityKey]);
+
+  const effective = useMemo(() => {
+    const base = resolveEffectiveTransition({
+      slide,
+      theme,
+      systemReducedMotion,
+      compact,
+      navigationDelta,
+      randomSeed: `${slide?.id || 's'}-${transitionStep}`,
+    });
+    // Rapid-click guard: if operator spams Next/Prev under 140ms, keep transition crisp & non-blocking
+    const elapsedSinceLast = performance.now() - lastTransitionAtRef.current;
+    if (!compact && transitionStep > 1 && elapsedSinceLast > 0 && elapsedSinceLast < 140 && base.durationSec > 0.22) {
+      return {
+        ...base,
+        durationMs: 180,
+        durationSec: 0.18,
+      };
+    }
+    return base;
+  }, [slide, theme, systemReducedMotion, compact, navigationDelta, transitionStep]);
+
+  const animSpec = useMemo(() => getTransitionAnimationSpec(effective), [effective]);
+
+  // Reset media error flags whenever active media URL changes
+  useEffect(() => {
+    setImageError(false);
+    setVideoError(null);
+    setVideoBuffering(false);
+    lastSeqAppliedRef.current = -1;
+  }, [slide?.id, slide?.videoUrl, slide?.audioUrl, slide?.imageUrl]);
+
+  // Apply remote video/audio commands on the Audience / Projector canvas (only when non-compact)
+  useEffect(() => {
+    if (compact || !videoControl) return;
+    if (slide?.itemType !== 'video' && slide?.itemType !== 'audio') return;
+    const el: HTMLMediaElement | null = slide.itemType === 'audio' ? audioRef.current : videoRef.current;
+    if (!el) return;
+
+    el.volume = Math.max(0, Math.min(1, videoControl.volume ?? 1));
+    el.muted = Boolean(videoControl.muted);
+    el.loop = Boolean(videoControl.loop);
+
+    if (videoControl.commandSeq !== lastSeqAppliedRef.current) {
+      lastSeqAppliedRef.current = videoControl.commandSeq;
+      if (typeof videoControl.seekTargetSec === 'number' && Number.isFinite(videoControl.seekTargetSec)) {
+        try {
+          el.currentTime = videoControl.seekTargetSec;
+        } catch {
+          // ignore if metadata not yet loaded
+        }
+      }
+      if (videoControl.playing) {
+        el.play().catch((err: Error) => {
+          if (err?.name === 'NotAllowedError' && !el.muted) {
+            el.muted = true;
+            el.play().catch(() => {});
+          }
+        });
+      } else {
+        el.pause();
+      }
+    }
+  }, [compact, slide?.itemType, slide?.videoUrl, slide?.audioUrl, videoControl]);
+
+  const aspectFrameClass =
+    theme.aspectRatioMode === '16:9'
+      ? 'aspect-[16/9] max-w-full max-h-full w-full'
+      : theme.aspectRatioMode === '16:10'
+      ? 'aspect-[16/10] max-w-full max-h-full w-full'
+      : theme.aspectRatioMode === '4:3'
+      ? 'aspect-[4/3] max-w-full max-h-full h-full'
+      : 'w-full h-full';
+
+  // Persistent Audio Node kept outside AnimatePresence so visual transitions never disrupt audio playback
+  const persistentAudioElement =
+    !compact && isPresenting && !isBlackScreen && !isBlankScreen && slide?.itemType === 'audio' && slide.audioUrl ? (
+      <audio
+        key={slide.audioUrl}
+        ref={audioRef}
+        src={slide.audioUrl}
+        autoPlay={Boolean(videoControl?.playing)}
+        muted={Boolean(videoControl?.muted)}
+        loop={Boolean(videoControl?.loop)}
+        preload="auto"
+        onPlaying={() => onVideoTelemetry?.({ playing: true })}
+        onPause={() => onVideoTelemetry?.({ playing: false })}
+        onEnded={() => onVideoTelemetry?.({ playing: false })}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          if (videoControl) {
+            el.volume = Math.max(0, Math.min(1, videoControl.volume ?? 1));
+            el.muted = Boolean(videoControl.muted);
+            el.loop = Boolean(videoControl.loop);
+          }
+          onVideoTelemetry?.({ durationSec: el.duration || 0 });
+        }}
+        onTimeUpdate={(e) => {
+          const now = Date.now();
+          if (now - lastTelemetrySentRef.current >= 500) {
+            lastTelemetrySentRef.current = now;
+            onVideoTelemetry?.({
+              currentTimeSec: e.currentTarget.currentTime,
+              durationSec: e.currentTarget.duration || 0,
+              playing: !e.currentTarget.paused,
+            });
+          }
+        }}
+      />
+    ) : null;
+
+  if (isBlackScreen || !isPresenting) {
+    return (
+      <div
+        data-testid="projector-canvas"
+        data-screen-mode={isBlackScreen ? 'black' : 'hidden'}
+        data-transition-type={effective.type}
+        className="relative w-full h-full bg-black flex items-center justify-center overflow-hidden select-none"
+      >
+        {compact && (
+          <span className="text-xs font-medium text-slate-500">
+            {isBlackScreen ? 'Black Screen Active' : 'Presentation Hidden'}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const hasBgImage = Boolean(theme.backgroundImage && theme.backgroundImage !== 'solid');
+  const overlayOp = typeof theme.overlayOpacity === 'number' ? theme.overlayOpacity : 0.45;
+  const textPositionClass =
+    theme.textPosition === 'top'
+      ? 'justify-start pt-10 md:pt-16'
+      : theme.textPosition === 'bottom'
+      ? 'justify-end pb-10 md:pb-16'
+      : 'justify-center';
+  const textBoxOpacity = typeof theme.textBoxOpacity === 'number' ? theme.textBoxOpacity : 0;
+  const alignClass = theme.textAlign === 'start' ? 'items-start text-start' : 'items-center text-center';
+  const showRefBar = theme.showReferenceBar !== false;
+
+  const renderAnimatedSlideContent = (s: PresentationSlide) => {
+    if (s.itemType === 'pptx_slide' && s.pptxSlide) {
+      return (
+        <div className="w-full h-full bg-black flex items-center justify-center">
+          <PptxSlideRenderer
+            slide={s.pptxSlide}
+            widthPt={s.pptxWidthPt || 960}
+            heightPt={s.pptxHeightPt || 540}
+          />
+        </div>
+      );
+    }
+
+    if (s.itemType === 'image' && s.imageUrl) {
+      const fitMode = s.imageFit || theme.imageFit || 'contain';
+      return (
+        <div className="w-full h-full bg-black flex items-center justify-center">
+          {imageError ? (
+            <div className="text-center text-slate-400 px-6">
+              <div className="text-sm font-medium">{s.title}</div>
+              <div className="text-xs mt-1 opacity-75">Image unavailable</div>
+            </div>
+          ) : (
+            <img
+              src={s.imageUrl}
+              alt={s.title}
+              referrerPolicy="no-referrer"
+              onError={() => setImageError(true)}
+              className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
+            />
+          )}
+        </div>
+      );
+    }
+
+    if (s.itemType === 'video' && s.videoUrl) {
+      if (compact) {
+        return (
+          <div className="relative w-full h-full bg-black flex items-center justify-center">
+            <video
+              key={`compact-${s.videoUrl}`}
+              src={s.videoUrl}
+              poster={s.imageUrl || undefined}
+              muted
+              playsInline
+              preload="metadata"
+              className="w-full h-full object-contain"
+            />
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 py-2 flex items-center justify-between text-[11px] text-slate-200">
+              <span className="truncate">{s.title}</span>
+              <span className="font-mono-tabular text-[#D4A853]">
+                {videoControl?.playing ? 'PLAYING' : 'PAUSED'}
+              </span>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="relative w-full h-full bg-black flex items-center justify-center">
+          {videoError ? (
+            <div className="text-center text-slate-300 px-8 max-w-xl">
+              <div className="text-lg font-semibold mb-2">{s.title}</div>
+              <div className="text-sm text-slate-400">{videoError}</div>
+            </div>
+          ) : (
+            <video
+              key={s.videoUrl}
+              ref={videoRef}
+              src={s.videoUrl}
+              poster={s.imageUrl || undefined}
+              playsInline
+              autoPlay={Boolean(videoControl?.playing)}
+              muted={Boolean(videoControl?.muted)}
+              loop={Boolean(videoControl?.loop)}
+              preload="auto"
+              onLoadStart={() => setVideoBuffering(true)}
+              onCanPlay={() => setVideoBuffering(false)}
+              onWaiting={() => setVideoBuffering(true)}
+              onPlaying={() => {
+                setVideoBuffering(false);
+                onVideoTelemetry?.({ playing: true });
+              }}
+              onPause={() => onVideoTelemetry?.({ playing: false })}
+              onEnded={() => onVideoTelemetry?.({ playing: false })}
+              onLoadedMetadata={(e) => {
+                const el = e.currentTarget;
+                setVideoBuffering(false);
+                if (videoControl) {
+                  el.volume = Math.max(0, Math.min(1, videoControl.volume ?? 1));
+                  el.muted = Boolean(videoControl.muted);
+                  el.loop = Boolean(videoControl.loop);
+                  if (videoControl.currentTimeSec > 0.5 && el.duration > videoControl.currentTimeSec) {
+                    el.currentTime = videoControl.currentTimeSec;
+                  }
+                }
+                onVideoTelemetry?.({ durationSec: el.duration || 0 });
+              }}
+              onTimeUpdate={(e) => {
+                const now = Date.now();
+                if (now - lastTelemetrySentRef.current >= 500) {
+                  lastTelemetrySentRef.current = now;
+                  onVideoTelemetry?.({
+                    currentTimeSec: e.currentTarget.currentTime,
+                    durationSec: e.currentTarget.duration || 0,
+                    playing: !e.currentTarget.paused,
+                  });
+                }
+              }}
+              onError={() => {
+                setVideoBuffering(false);
+                setVideoError('تعذر تشغيل هذا الفيديو على المتصفح — تأكد من الصيغة (MP4 / WebM).');
+              }}
+              className="w-full h-full object-contain"
+            >
+              {s.subtitleUrl && (
+                <track
+                  kind="subtitles"
+                  src={s.subtitleUrl}
+                  srcLang="ar"
+                  label="Subtitles"
+                  default
+                />
+              )}
+            </video>
+          )}
+          {videoBuffering && !videoError && compact && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
+              <div className="w-8 h-8 rounded-full border-2 border-[#D4A853] border-t-transparent animate-spin" />
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (s.itemType === 'audio' && s.audioUrl) {
+      const audioCoverBg = s.imageUrl || (hasBgImage ? theme.backgroundImage : '');
+      return (
+        <div
+          className="relative w-full h-full flex flex-col items-center justify-center overflow-hidden"
+          style={{ backgroundColor: theme.backgroundColor || '#0B0F17' }}
+        >
+          {audioCoverBg && (
+            <img
+              src={audioCoverBg}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+            />
+          )}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `radial-gradient(circle at center, rgba(6,9,16,${Math.max(
+                0.25,
+                overlayOp - 0.1
+              )}) 0%, rgba(4,6,12,${Math.min(0.94, overlayOp + 0.36)}) 100%)`,
+            }}
+          />
+          <div
+            dir={s.direction === 'rtl' ? 'rtl' : 'ltr'}
+            className={`relative z-10 max-w-4xl w-full text-center flex flex-col items-center ${
+              compact ? 'px-4 py-3 gap-2' : 'px-10 py-8 gap-5'
+            }`}
+          >
+            <div className="flex items-end justify-center gap-1.5 h-8" aria-hidden="true">
+              {[0.45, 0.85, 0.6, 1, 0.7, 0.5].map((h, idx) => (
+                <span
+                  key={idx}
+                  className={`w-1.5 rounded-full transition-all duration-300 ${
+                    videoControl?.playing ? 'animate-pulse' : 'opacity-40'
+                  }`}
+                  style={{
+                    backgroundColor: theme.accentColor || '#D4A853',
+                    height: `${Math.round(h * (compact ? 18 : 32))}px`,
+                  }}
+                />
+              ))}
+            </div>
+
+            <div
+              className={`font-semibold drop-shadow-[0_3px_14px_rgba(0,0,0,0.8)] ${
+                compact ? 'text-base' : 'text-3xl md:text-5xl'
+              }`}
+              style={{
+                color: theme.textColor || '#F8FAFC',
+                fontFamily: resolveFontStyle(theme.fontFamily, s.direction),
+              }}
+            >
+              {s.title}
+            </div>
+
+            {(s.artist || s.subtitle) && (
+              <div
+                className={`${compact ? 'text-[11px]' : 'text-base md:text-xl'} opacity-90`}
+                style={{ color: theme.accentColor || '#D4A853' }}
+              >
+                {s.artist || s.subtitle}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // Standard Bible / Hymn / Custom text slide
+    const useMorph = effective.useMorphLayout && !compact;
+    const isOpaqueSlideSurface =
+      effective.type === 'push' ||
+      effective.type === 'reveal' ||
+      effective.type === 'wipe' ||
+      effective.type === 'mask-reveal' ||
+      effective.type === 'flip' ||
+      effective.type === 'slide-left' ||
+      effective.type === 'slide-right' ||
+      effective.type === 'slide-up' ||
+      effective.type === 'slide-down';
+
+    return (
+      <div
+        className="relative w-full h-full flex flex-col justify-between overflow-hidden"
+        style={
+          isOpaqueSlideSurface
+            ? { backgroundColor: theme.backgroundColor || '#0B0F17' }
+            : undefined
+        }
+      >
+        {isOpaqueSlideSurface && hasBgImage && (
+          <img
+            src={theme.backgroundImage}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+          />
+        )}
+        {isOpaqueSlideSurface && (
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `radial-gradient(circle at center, rgba(6,9,16,${Math.max(
+                0.18,
+                overlayOp - 0.16
+              )}) 0%, rgba(4,6,12,${Math.min(0.92, overlayOp + 0.34)}) 100%)`,
+            }}
+          />
+        )}
+
+        <div
+          dir={s.direction === 'rtl' ? 'rtl' : 'ltr'}
+          className={`relative z-10 flex-1 flex flex-col ${textPositionClass} ${alignClass} ${
+            compact ? 'px-5 py-3' : 'px-12 py-10 md:px-20 md:py-14'
+          }`}
+        >
+          <motion.div
+            layout={useMorph ? 'position' : false}
+            layoutId={useMorph ? 'morph-text-plate' : undefined}
+            className={`max-w-5xl w-full flex flex-col ${alignClass} ${
+              textBoxOpacity > 0
+                ? compact
+                  ? 'px-4 py-3 rounded-xl backdrop-blur-md border border-white/10'
+                  : 'px-8 py-6 md:px-12 md:py-9 rounded-2xl backdrop-blur-md border border-white/10 shadow-2xl'
+                : ''
+            }`}
+            style={
+              textBoxOpacity > 0
+                ? { backgroundColor: `rgba(8, 12, 20, ${Math.min(0.85, textBoxOpacity)})` }
+                : undefined
+            }
+          >
+            {s.subtitle && (
+              <motion.div
+                layout={useMorph ? 'position' : false}
+                layoutId={useMorph ? 'morph-slide-subtitle' : undefined}
+                className={`${
+                  compact ? 'text-[10px] mb-1' : 'text-sm md:text-lg mb-3.5'
+                } font-semibold tracking-wide`}
+                style={{ color: theme.accentColor || '#D4A853' }}
+              >
+                {s.subtitle}
+              </motion.div>
+            )}
+
+            <motion.div
+              layout={useMorph ? 'position' : false}
+              layoutId={useMorph ? 'morph-slide-body' : undefined}
+              className={`whitespace-pre-line ${
+                s.direction === 'rtl' ? 'leading-[1.68]' : 'leading-[1.45]'
+              } font-semibold drop-shadow-[0_3px_14px_rgba(0,0,0,0.75)]`}
+              style={{
+                color: theme.textColor || '#F8FAFC',
+                fontFamily: resolveFontStyle(theme.fontFamily, s.direction),
+                fontSize: compact
+                  ? `${Math.max(14, Math.round((theme.fontSize || 48) * 0.36))}px`
+                  : `clamp(24px, 3.8vw, ${theme.fontSize || 50}px)`,
+              }}
+            >
+              {s.body}
+            </motion.div>
+
+            {s.secondaryBody && (
+              <motion.div
+                layout={useMorph ? 'position' : false}
+                layoutId={useMorph ? 'morph-slide-secondary' : undefined}
+                dir="auto"
+                className={`whitespace-pre-line mt-4 opacity-90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] ${
+                  compact ? 'text-[10px] leading-snug' : 'text-lg md:text-2xl leading-relaxed'
+                }`}
+                style={{
+                  color: theme.textColor || '#E2E8F0',
+                  fontFamily: resolveFontStyle(
+                    theme.fontFamily,
+                    /[\u0600-\u06FF]/.test(s.secondaryBody) ? 'rtl' : 'ltr'
+                  ),
+                }}
+              >
+                {s.secondaryBody}
+              </motion.div>
+            )}
+          </motion.div>
+        </div>
+
+        {showRefBar && s.reference && (
+          <motion.div
+            layout={useMorph ? 'position' : false}
+            layoutId={useMorph ? 'morph-slide-reference' : undefined}
+            dir={s.direction === 'rtl' ? 'rtl' : 'ltr'}
+            className={`relative z-10 flex items-center justify-between border-t border-white/10 bg-black/40 backdrop-blur-sm ${
+              compact ? 'px-4 py-1 text-[9px]' : 'px-12 py-3.5 text-sm md:text-base'
+            }`}
+          >
+            <span className="font-medium text-slate-100 truncate">{s.reference}</span>
+            {s.label && s.label !== s.reference && (
+              <span className="text-xs opacity-75 truncate" style={{ color: theme.accentColor || '#D4A853' }}>
+                {s.label}
+              </span>
+            )}
+          </motion.div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      data-testid="projector-canvas"
+      data-screen-mode={isBlankScreen ? 'blank' : 'live'}
+      data-frozen={isFrozen ? 'true' : 'false'}
+      data-transition-type={effective.type}
+      data-transition-duration={effective.durationMs}
+      className="relative w-full h-full bg-black flex items-center justify-center overflow-hidden select-none"
+    >
+      {persistentAudioElement}
+
+      <div
+        className={`relative overflow-hidden ${aspectFrameClass}`}
+        style={{
+          backgroundColor: theme.backgroundColor || '#0B0F17',
+          perspective: animSpec.perspective ? `${animSpec.perspective}px` : undefined,
+        }}
+      >
+        {/* Persistent Sanctuary Background Base (prevents flickering between text/worship slides) */}
+        {hasBgImage && (
+          <img
+            src={theme.backgroundImage}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+          />
+        )}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle at center, rgba(6,9,16,${Math.max(
+              0.18,
+              overlayOp - 0.16
+            )}) 0%, rgba(4,6,12,${Math.min(0.92, overlayOp + 0.34)}) 100%)`,
+          }}
+        />
+
+        {/* Unified Animated Foreground Stage */}
+        {!isBlankScreen && slide ? (
+          <AnimatePresence mode={effective.useMorphLayout ? 'popLayout' : 'sync'} initial={false}>
+            <motion.div
+              key={slideIdentityKey}
+              initial={animSpec.initial}
+              animate={animSpec.animate}
+              exit={animSpec.exit}
+              transition={animSpec.transition}
+              style={{
+                willChange: 'transform, opacity, filter, clip-path',
+                backfaceVisibility: animSpec.perspective ? 'hidden' : undefined,
+                transformStyle: animSpec.perspective ? 'preserve-3d' : undefined,
+              }}
+              className="absolute inset-0 w-full h-full"
+            >
+              {renderAnimatedSlideContent(slide)}
+            </motion.div>
+          </AnimatePresence>
+        ) : (
+          <div className="relative z-10 w-full h-full" />
+        )}
+
+        {/* Fade-Through-Black / Fade-Through-White Synchronized Stage Veil */}
+        {!isBlankScreen && slide && effective.veilColor && effective.durationSec > 0 && transitionStep > 0 && (
+          <motion.div
+            key={`veil-${transitionStep}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: [0, 1, 0] }}
+            transition={{
+              duration: effective.durationSec,
+              times: [0, 0.5, 1],
+              ease: 'easeInOut',
+            }}
+            className="absolute inset-0 z-30 pointer-events-none"
+            style={{ backgroundColor: effective.veilColor }}
+          />
+        )}
+      </div>
+    </div>
+  );
+};

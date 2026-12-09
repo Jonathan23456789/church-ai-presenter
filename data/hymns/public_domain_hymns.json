@@ -1,0 +1,331 @@
+[
+  {
+    "title": "عجيبة نعمة ربي (Amazing Grace - Arabic)",
+    "language": "ar",
+    "category": "Grace & Salvation",
+    "keywords": "نعمة عجيبة ربي ضال وجدتني اعمى ابصر",
+    "author": "John Newton (1779), Traditional Public Domain Arabic Translation",
+    "source": "Public Domain Hymnal Heritage",
+    "license": "Public Domain",
+    "attribution": "Original text by John Newton (1779); traditional public domain Arabic worship adaptation.",
+    "slides": [
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "عَجِيبَةٌ نِعْمَةُ رَبِّي\nنَشَلَتْنِي مِنْ مَوْتٍ\nكُنْتُ ضَالّاً فَوَجَدْتَنِي\nكُنْتُ أَعْمَى وَأَبْصَرْتُ", "text_secondary": "Amazing grace! How sweet the sound\nThat saved a wretch like me!" },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "بِالنِّعْمَةِ عَرَفْتُ مَخَافَتَكَ\nوَبِالنِّعْمَةِ زَالَ خَوْفِي\nكَمْ ثَمِينَةٌ تِلْكَ النِّعْمَةُ\nمُنْذُ لَحْظَةِ إِيمَانِي", "text_secondary": "'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;" },
+      { "section_type": "verse", "label": "العدد ٣", "text_primary": "مِنْ أَخْطَارٍ كَثِيرَةٍ وَتَجَارِبَ\nقَدْ عَبَرْتُ حَتَّى الآنَ\nنِعْمَتُهُ حَفِظَتْنِي سَالِماً\nوَسَتَقُودُنِي إِلَى السَّمَاءِ", "text_secondary": "Through many dangers, toils, and snares,\nI have already come;" },
+      { "section_type": "verse", "label": "العدد ٤", "text_primary": "إِذَا مَرَّتْ عَشْرَةُ آلافِ عَامٍ\nمُشْرِقِينَ كَالشَّمْسِ هُنَاكَ\nلَنْ تَقِلَّ أَيَّامُ تَسْبِيحِنَا\nعَمَّا بَدَأْنَا بِهِ هُنَا", "text_secondary": "When we've been there ten thousand years,\nBright shining as the sun," }
+    ]
+  },
+  {
+    "title": "قدوس قدوس قدوس (Holy, Holy, Holy - Arabic)",
+    "language": "ar",
+    "category": "Adoration & Holiness",
+    "keywords": "قدوس رب الجنود مخلص قدير صباح تسبيح",
+    "author": "Reginald Heber (1826), Traditional Arabic Hymnal Translation",
+    "source": "Public Domain Hymnal Heritage",
+    "license": "Public Domain",
+    "attribution": "Original text by Reginald Heber (1826); public domain Arabic evangelical hymnal translation.",
+    "slides": [
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "قُدُّوسٌ قُدُّوسٌ قُدُّوسٌ\nرَبُّ الْجُنُودِ الْقَدِيرُ\nبَاكِراً تَرْتَفِعُ إِلَيْكَ\nأَنْغَامُ التَّسْبِيحِ", "text_secondary": "Holy, holy, holy! Lord God Almighty!" },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "قُدُّوسٌ قُدُّوسٌ قُدُّوسٌ\nتَسْجُدُ لَكَ الْقِدِّيسُونَ\nطَارِحِينَ أَكَالِيلَهُمْ\nأَمَامَ عَرْشِكَ", "text_secondary": "Holy, holy, holy! All the saints adore Thee" },
+      { "section_type": "verse", "label": "العدد ٣", "text_primary": "قُدُّوسٌ قُدُّوسٌ قُدُّوسٌ\nمَلْكُوتُكَ يَمْلَأُ السَّمَاءَ\nوَإِلَى الأَبَدِ نُمَجِّدُ\nاسْمَكَ الْعَظِيمَ", "text_secondary": "Holy, holy, holy! Lord God Almighty!" }
+    ]
+  },
+  {
+    "title": "الرب راعيّ (مزمور ٢٣)",
+    "language": "ar",
+    "category": "Psalms & Trust",
+    "keywords": "الرب راعي فلا يعوزني شيء مراع خضر مياه الراحة",
+    "author": "Psalm 23 (Arabic SVD Metrical Adaptation)",
+    "source": "Scripture / Public Domain (Arabic SVD)",
+    "license": "Public Domain",
+    "attribution": "Based on Psalm 23, Arabic Smith & Van Dyck (1865). Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "اَلرَّبُّ رَاعِيَّ فَلَا يُعْوِزُنِي شَيْءٌ\nفِي مَرَاعٍ خُضْرٍ يُرْبِضُنِي\nإِلَى مِيَاهِ ٱلرَّاحَةِ يُورِدُنِي", "text_secondary": "The Lord is my shepherd: I shall lack nothing." },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "يَرُدُّ نَفْسِي\nيَهْدِينِي إِلَى سُبُلِ ٱلْبِرِّ مِنْ أَجْلِ ٱسْمِهِ", "text_secondary": "He restores my soul. He guides me in the paths of righteousness for his name's sake." },
+      { "section_type": "chorus", "label": "القرار", "text_primary": "أَيْضًا إِذَا سِرْتُ فِي وَادِي ظِلِّ ٱلْمَوْتِ\nلَا أَخَافُ شَرًّا، لِأَنَّكَ أَنْتَ مَعِي\nعَصَاكَ وَعُكَّازُكَ هُمَا يُعَزِّيَانِنِي", "text_secondary": "Even though I walk through the valley of the shadow of death, I will fear no evil, for you are with me." },
+      { "section_type": "verse", "label": "العدد ٣", "text_primary": "إِنَّمَا خَيْرٌ وَرَحْمَةٌ يَتْبَعَانِنِي كُلَّ أَيَّامِ حَيَاتِي\nوَأَسْكُنُ فِي بَيْتِ ٱلرَّبِّ إِلَى مَدَى ٱلْأَيَّامِ", "text_secondary": "Surely goodness and loving kindness shall follow me all the days of my life." }
+    ]
+  },
+  {
+    "title": "باركي يا نفسي الرب (مزمور ١٠٣)",
+    "language": "ar",
+    "category": "Praise & Thanksgiving",
+    "keywords": "باركي نفسي الرب كل ما في باطني اسمه القدوس لا تنسي كل حسناته",
+    "author": "Psalm 103 (Arabic SVD Worship Setting)",
+    "source": "Scripture / Public Domain (Arabic SVD)",
+    "license": "Public Domain",
+    "attribution": "Based on Psalm 103:1-5, Arabic Smith & Van Dyck (1865). Public Domain.",
+    "slides": [
+      { "section_type": "chorus", "label": "القرار", "text_primary": "بَارِكِي يَا نَفْسِي ٱلرَّبَّ\nوَكُلُّ مَا فِي بَاطِنِي لِيُبَارِكِ ٱسْمَهُ ٱلْقُدُّوسَ", "text_secondary": "Praise Yahweh, my soul! All that is within me, praise his holy name!" },
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "بَارِكِي يَا نَفْسِي ٱلرَّبَّ\nوَلَا تَنْسَيْ كُلَّ حَسَنَاتِهِ", "text_secondary": "Praise Yahweh, my soul, and don't forget all his benefits;" },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "ٱلَّذِي يَغْفِرُ جَمِيعَ ذُنُوبِكِ\nٱلَّذِي يَشْفِي كُلَّ أَمْرَاضِكِ", "text_secondary": "who forgives all your sins; who heals all your diseases;" },
+      { "section_type": "verse", "label": "العدد ٣", "text_primary": "ٱلَّذِي يَفْدِي مِنَ ٱلْحُفْرَةِ حَيَاتَكِ\nٱلَّذِي يُكَلِّلُكِ بِٱلرَّحْمَةِ وَٱلرَّأْفَةِ", "text_secondary": "who redeems your life from destruction; who crowns you with loving kindness and tender mercies." }
+    ]
+  },
+  {
+    "title": "صخر الدهور (Rock of Ages - Arabic)",
+    "language": "ar",
+    "category": "Cross & Redemption",
+    "keywords": "صخر الدهور المذبوح احتمي دمك الطاهر خلاص",
+    "author": "Augustus M. Toplady (1776), Traditional Arabic Translation",
+    "source": "Public Domain Hymnal Heritage",
+    "license": "Public Domain",
+    "attribution": "Original hymn by Augustus M. Toplady (1776); public domain Arabic evangelical translation.",
+    "slides": [
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "صَخْرَ الدُّهُورِ الْمُفْتَدَى\nدَعْنِي أَخْتَبِئُ فِيكَ\nالْمَاءُ وَالدَّمُ مِنْ جَنْبِكَ\nيُطَهِّرَانِي وَيُحْيِيَانِي", "text_secondary": "Rock of Ages, cleft for me, let me hide myself in Thee." },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "لَا تَعْمَلُ يَدَايَ بِرّاً\nيُوَفِّي شَرِيعَتَكَ\nفَلَا غَيْرُ دَمِ الصَّلِيبِ\nيَغْسِلُ آثَامِي", "text_secondary": "Not the labors of my hands can fulfill Thy law's demands." },
+      { "section_type": "verse", "label": "العدد ٣", "text_primary": "فَارِغَ الْيَدَيْنِ أَتَيْتُ\nإِلَى صَلِيبِكَ أَتَعَلَّقُ\nعُرْيَاناً أَلْبِسْنِي بِرَّكَ\nوَأَنِرْ ظُلْمَتِي", "text_secondary": "Nothing in my hand I bring, simply to Thy cross I cling." }
+    ]
+  },
+  {
+    "title": "سلامٌ يملأ نفسي (It Is Well with My Soul - Arabic)",
+    "language": "ar",
+    "category": "Peace & Comfort",
+    "keywords": "سلام يملأ نفسي بحر هادئ عاصفة هنيئا لنفسي",
+    "author": "Horatio G. Spafford (1873), Traditional Arabic Translation",
+    "source": "Public Domain Hymnal Heritage",
+    "license": "Public Domain",
+    "attribution": "Original text by Horatio G. Spafford (1873); public domain Arabic translation.",
+    "slides": [
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "إِذَا سَادَ السَّلَامُ نَهْراً فِي طَرِيقِي\nأَوْ هَاجَتْ أَمْوَاجُ الأَحْزَانِ كَالْبَحْرِ\nفَفِي كُلِّ حَالٍ قَدْ عَلَّمْتَنِي أَنْ أَقُولَ\nسَلَامٌ، سَلَامٌ فِي نَفْسِي", "text_secondary": "When peace like a river attendeth my way..." },
+      { "section_type": "chorus", "label": "القرار", "text_primary": "سَلَامٌ فِي نَفْسِي\nسَلَامٌ، سَلَامٌ فِي نَفْسِي", "text_secondary": "It is well, it is well with my soul." },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "خَطَايَايَ لَا جُزْءٌ مِنْهَا بَلْ كُلُّهَا\nقَدْ سُمِّرَتْ فِي الصَّلِيبِ فَلَا أَحْمِلُهَا\nبَارِكِي يَا نَفْسِي الرَّبَّ فَهُوَ فَدَاكِ", "text_secondary": "My sin—oh, the bliss of this glorious thought—is nailed to the cross!" }
+    ]
+  },
+  {
+    "title": "يا إلهي ما أعجب حبك (What a Friend We Have in Jesus - Arabic)",
+    "language": "ar",
+    "category": "Prayer & Fellowship",
+    "keywords": "يسوع الصديق الامين صلاة خطايانا همومنا",
+    "author": "Joseph M. Scriven (1855), Traditional Arabic Translation",
+    "source": "Public Domain Hymnal Heritage",
+    "license": "Public Domain",
+    "attribution": "Original text by Joseph M. Scriven (1855); public domain Arabic hymnal translation.",
+    "slides": [
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "يَا لَهُ مِنْ صَدِيقٍ وَفِيٍّ\nيَسُوعُ حَامِلُ أَثْقَالِنَا\nمَا أَعْظَمَ الاِمْتِيَازَ أَنْ نَرْفَعَ\nكُلَّ شَيْءٍ إِلَى اللهِ بِالصَّلَاةِ", "text_secondary": "What a friend we have in Jesus, all our sins and griefs to bear!" },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "هَلْ نُقَاسِي التَّجَارِبَ وَالْهُمُومَ؟\nلَا تَيْأَسْ بَلْ إِلَى الرَّبِّ صَلِّ\nلَنْ نَجِدَ أَخَاً أَمِيناً مِثْلَهُ\nيَشْعُرُ بِضَعْفِنَا وَيُعِينُنَا", "text_secondary": "Have we trials and temptations? Take it to the Lord in prayer." }
+    ]
+  },
+  {
+    "title": "سبحوا الرب من السماوات (مزمور ١٤٨)",
+    "language": "ar",
+    "category": "Praise & Thanksgiving",
+    "keywords": "سبحوا الرب من السماوات الاعالي ملائكته شمس قمر هللويا",
+    "author": "Psalm 148 (Arabic SVD)",
+    "source": "Scripture / Public Domain (Arabic SVD)",
+    "license": "Public Domain",
+    "attribution": "Psalm 148, Arabic Smith & Van Dyck (1865). Public Domain.",
+    "slides": [
+      { "section_type": "chorus", "label": "القرار", "text_primary": "هَلِّلُويَا! سَبِّحُوا ٱلرَّبَّ مِنَ ٱلسَّمَاوَاتِ\nسَبِّحُوهُ فِي ٱلْأَعَالِي", "text_secondary": "Praise Yahweh from the heavens! Praise him in the heights!" },
+      { "section_type": "verse", "label": "العدد ١", "text_primary": "سَبِّحُوهُ يَا جَمِيعَ مَلَائِكَتِهِ\nسَبِّحُوهُ يَا كُلَّ جُنُودِهِ", "text_secondary": "Praise him, all his angels! Praise him, all his army!" },
+      { "section_type": "verse", "label": "العدد ٢", "text_primary": "سَبِّحِيهِ أَيَّتُهَا ٱلشَّمْسُ وَٱلْقَمَرُ\nسَبِّحِيهِ يَا جَمِيعَ كَوَاكِبِ ٱلنُّورِ", "text_secondary": "Praise him, sun and moon! Praise him, all you shining stars!" }
+    ]
+  },
+  {
+    "title": "تين أو أوشت إمموك (Ten-ou-osht Emmok - نسجد لك)",
+    "language": "cop",
+    "category": "Coptic Liturgical",
+    "keywords": "تين او اوشت نسجد لك ايها المسيح مع ابيك الصالح والروح القدس",
+    "author": "Ancient Coptic Liturgy",
+    "source": "Traditional Coptic Orthodox & Evangelical Heritage",
+    "license": "Public Domain",
+    "attribution": "Traditional Coptic liturgical hymn. Public Domain.",
+    "slides": [
+      { "section_type": "chorus", "label": "القبطية / المعربة", "text_primary": "Ⲧⲉⲛⲟⲩⲱϣⲧ ⲙ̀ⲙⲟⲕ ⲱ̀ Ⲡⲓⲭ̀ⲣⲓⲥⲧⲟⲥ\nⲛⲉⲙ Ⲡⲉⲕⲓⲱⲧ ⲛ̀ⲁ̀ⲅⲁⲑⲟⲥ\nⲛⲉⲙ Ⲡⲓⲡ̀ⲛⲉⲩⲙⲁ ⲉ̀ⲑⲟⲩⲁⲃ\nϫⲉ ⲁⲕⲓ̀ ⲁⲕⲥⲱϯ ⲙ̀ⲙⲟⲛ", "text_secondary": "تين أو أوشت إمموك أو بي إخرستوس، نيم بيك يوت إن أغاثوس، نيم بي إبنيفما إثؤواب، چي أك إي أك سوتي إممون" },
+      { "section_type": "verse", "label": "الترجمة العربية والإنجليزية", "text_primary": "نَسْجُدُ لَكَ أَيُّهَا الْمَسِيحُ\nمَعَ أَبِيكَ الصَّالِحِ وَالرُّوحِ الْقُدُسِ\nلِأَنَّكَ أَتَيْتَ وَخَلَّصْتَنَا", "text_secondary": "We worship You, O Christ, with Your Good Father and the Holy Spirit, for You have come and saved us." }
+    ]
+  },
+  {
+    "title": "أجيوس أو ثيئوس (Agios O Theos - قدوس الله)",
+    "language": "cop",
+    "category": "Coptic Liturgical",
+    "keywords": "اجيوس او ثيئوس قدوس الله القوي الذي لا يموت ارحمنا",
+    "author": "Ancient Trisagion Hymn",
+    "source": "Traditional Coptic Liturgy",
+    "license": "Public Domain",
+    "attribution": "Ancient Coptic/Greek Trisagion hymn. Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "القبطية / المعربة", "text_primary": "Ⲁ̀ⲅⲓⲟⲥ ⲟ̀ Ⲑⲉⲟⲥ\nⲁ̀ⲅⲓⲟⲥ Ⲓⲥⲭⲩⲣⲟⲥ\nⲁ̀ⲅⲓⲟⲥ Ⲁ̀ⲑⲁⲛⲁⲧⲟⲥ\nⲉ̀ⲗⲉⲏ̀ⲥⲟⲛ ⲏ̀ⲙⲁⲥ", "text_secondary": "أجيوس أو ثيئوس، أجيوس إسشيروس، أجيوس أثاناتوس، إيليسون إيماس" },
+      { "section_type": "chorus", "label": "العربية", "text_primary": "قُدُّوسٌ اللهُ\nقُدُّوسٌ الْقَوِيُّ\nقُدُّوسٌ الَّذِي لَا يَمُوتُ\nارْحَمْنَا", "text_secondary": "Holy God, Holy Mighty, Holy Immortal, have mercy upon us." }
+    ]
+  },
+  {
+    "title": "ني إثنوس تيرو (Ni-ethnos Tiro - سبحوا الرب يا جميع الأمم)",
+    "language": "cop",
+    "category": "Coptic Liturgical",
+    "keywords": "ني اثنوس تيرو سبحوا الرب يا جميع الامم مزمور 117 الليلويا",
+    "author": "Coptic Psalm 117 Chant",
+    "source": "Traditional Coptic Liturgy (Psalm 117)",
+    "license": "Public Domain",
+    "attribution": "Traditional Coptic liturgical setting of Psalm 117. Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "القبطية / المعربة", "text_primary": "Ⲛⲓⲉⲑⲛⲟⲥ ⲧⲏⲣⲟⲩ ⲥ̀ⲙⲟⲩ ⲉ̀Ⲡ̀ϭⲟⲓⲥ\nⲛⲓⲗⲁⲟⲥ ⲧⲏⲣⲟⲩ ⲙⲁⲣⲟⲩⲥ̀ⲙⲟⲩ ⲉ̀ⲣⲟϥ\nϫⲉ ⲁ̀ ⲡⲉϥⲛⲁⲓ ⲧⲁϫⲣⲟ ⲉ̀ϩ̀ⲣⲏⲓ ⲉ̀ϫⲱⲛ\nⲟⲩⲟϩ ϯⲙⲉⲑⲙⲏⲓ ⲛ̀ⲧⲉ Ⲡ̀ϭⲟⲓⲥ ϣⲟⲡ ϣⲁ ⲉ̀ⲛⲉϩ", "text_secondary": "ني إثنوس تيرو إسمو إبتشويس، ني لاؤس تيرو مارو إسمو إيروف، چي آ بيف ناي تاجرو إهري إيجون" },
+      { "section_type": "chorus", "label": "العربية / الإنجليزية", "text_primary": "يَا جَمِيعَ الأُمَمِ سَبِّحُوا الرَّبَّ\nلِتُبَارِكْهُ جَمِيعُ الشُّعُوبِ\nلِأَنَّ رَحْمَتَهُ قَدْ قَوِيَتْ عَلَيْنَا\nوَحَقُّ الرَّبِّ يَدُومُ إِلَى الأَبَدِ. هَلِّلُويَا!", "text_secondary": "Praise the Lord, all you nations! For His mercy is confirmed upon us, and the truth of the Lord endures forever. Alleluia!" }
+    ]
+  },
+  {
+    "title": "إبؤرو (Ep-oro - يا ملك السلام)",
+    "language": "cop",
+    "category": "Coptic Liturgical",
+    "keywords": "ابؤرو يا ملك السلام اعطنا سلامك اعدائنا",
+    "author": "Ancient Coptic Liturgy",
+    "source": "Traditional Coptic Hymnology",
+    "license": "Public Domain",
+    "attribution": "Traditional Coptic hymn 'O King of Peace'. Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "القبطية / المعربة", "text_primary": "Ⲡ̀ⲟⲩⲣⲟ ⲛ̀ⲧⲉ ϯϩⲓⲣⲏⲛⲏ\nⲙⲟⲓ ⲛⲁⲛ ⲛ̀ⲧⲉⲕϩⲓⲣⲏⲛⲏ\nⲥⲉⲙⲛⲓ ⲛⲁⲛ ⲛ̀ⲧⲉⲕϩⲓⲣⲏⲛⲏ\nⲭⲁ ⲛⲉⲛⲛⲟⲃⲓ ⲛⲁⲛ ⲉ̀ⲃⲟⲗ", "text_secondary": "إبؤرو إنتي تي هيريني، موي نان إنتيك هيريني، سيمني نان إنتيك هيريني، كا نين نوفي نان إيفول" },
+      { "section_type": "chorus", "label": "العربية / الإنجليزية", "text_primary": "يَا مَلِكَ السَّلَامِ\nأَعْطِنَا سَلَامَكَ\nقَرِّرْ لَنَا سَلَامَكَ\nوَاغْفِرْ لَنَا خَطَايَانَا", "text_secondary": "O King of Peace, grant us Your peace, establish Your peace for us, and forgive us our sins." }
+    ]
+  },
+  {
+    "title": "تي شوري (Ti-shori - المجمرة الذهب)",
+    "language": "cop",
+    "category": "Coptic Liturgical",
+    "keywords": "تي شوري المجمرة الذهب العنبر",
+    "author": "Ancient Coptic Liturgy",
+    "source": "Traditional Coptic Hymnology",
+    "license": "Public Domain",
+    "attribution": "Traditional Coptic hymn of the Golden Censer. Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "القبطية / المعربة", "text_primary": "Ϯϣⲟⲩⲣⲏ ⲛ̀ⲛⲟⲩⲃ ⲧⲉ ϯⲡⲁⲣⲑⲉⲛⲟⲥ\nⲡⲉⲥⲁ̀ⲣⲱⲙⲁⲧⲁ ⲡⲉ ⲡⲉⲛⲥⲱⲧⲏⲣ\nⲁⲥⲙⲓⲥⲓ ⲙ̀ⲙⲟϥ ⲁϥⲥⲱϯ ⲙ̀ⲙⲟⲛ\nⲟⲩⲟϩ ⲁϥⲭⲁ ⲛⲉⲛⲛⲟⲃⲓ ⲛⲁⲛ ⲉ̀ⲃⲟⲗ", "text_secondary": "تي شوري إنوب تي تي بارثينوس، بيس أروماتا بي بين سوتير، أسميسي إمموف أفسوتي إممون" },
+      { "section_type": "chorus", "label": "العربية", "text_primary": "الْمِجْمَرَةُ الذَّهَبُ هِيَ الْعَذْرَاءُ\nوَعَنْبَرُهَا هُوَ مُخَلِّصُنَا\nوَلَدَتْهُ وَخَلَّصَنَا\nوَغَفَرَ لَنَا خَطَايَانَا", "text_secondary": "The golden censer is the Virgin, her sweet aroma is our Savior; He saved us and forgave our sins." }
+    ]
+  },
+  {
+    "title": "آمين الليلويا ذوكسا باتري (Amen Alleluia Doxa Patri)",
+    "language": "cop",
+    "category": "Coptic Liturgical",
+    "keywords": "امين الليلويا ذوكسا باتري المجد للاب والابن والروح القدس",
+    "author": "Ancient Coptic Doxology",
+    "source": "Traditional Coptic Liturgy",
+    "license": "Public Domain",
+    "attribution": "Traditional Coptic Doxology. Public Domain.",
+    "slides": [
+      { "section_type": "chorus", "label": "القبطية / المعربة", "text_primary": "Ⲁ̀ⲙⲏⲛ Ⲁ̀ⲗⲗⲏⲗⲟⲩⲓⲁ\nⲆⲟⲝⲁ Ⲡⲁⲧⲣⲓ ⲕⲉ Ⲩⲓⲱ ⲕⲉ Ⲁ̀ⲅⲓⲱ Ⲡ̀ⲛⲉⲩⲙⲁⲧⲓ\nⲔⲉ ⲛⲩⲛ ⲕⲉ ⲁ̀ⲓ̀ ⲕⲉ ⲓⲥ ⲧⲟⲩⲥ ⲉ̀ⲱ̀ⲛⲁⲥ ⲧⲱⲛ ⲉ̀ⲱ̀ⲛⲱⲛ Ⲁ̀ⲙⲏⲛ", "text_secondary": "آمين الليلويا، ذوكسا باتري كي إيو كي أجيو إبنفماتي، كي نين كي آ إي كي إيس توس إي أوناس تون إي أونون آمين" },
+      { "section_type": "verse", "label": "العربية / الإنجليزية", "text_primary": "آمِين هَلِّلُويَا\nالْمَجْدُ لِلْآبِ وَالِابْنِ وَالرُّوحِ الْقُدُسِ\nالْآنَ وَكُلَّ أَوَانٍ وَإِلَى دَهْرِ الدُّهُورِ آمِين", "text_secondary": "Amen, Alleluia. Glory to the Father and to the Son and to the Holy Spirit, now and forever and unto the ages of ages. Amen." }
+    ]
+  },
+  {
+    "title": "Amazing Grace",
+    "language": "en",
+    "category": "Grace & Salvation",
+    "keywords": "amazing grace sweet sound saved wretch blind see",
+    "author": "John Newton (1779)",
+    "source": "Olney Hymns (1779)",
+    "license": "Public Domain",
+    "attribution": "Text by John Newton (1779), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "Amazing grace! How sweet the sound\nThat saved a wretch like me!\nI once was lost, but now am found;\nWas blind, but now I see.", "text_secondary": "عجيبة نعمة ربي، نشلتني من موت" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 3", "text_primary": "Through many dangers, toils, and snares,\nI have already come;\n'Tis grace hath brought me safe thus far,\nAnd grace will lead me home.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 4", "text_primary": "When we've been there ten thousand years,\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we first begun.", "text_secondary": "" }
+    ]
+  },
+  {
+    "title": "Holy, Holy, Holy! Lord God Almighty",
+    "language": "en",
+    "category": "Adoration & Holiness",
+    "keywords": "holy lord god almighty trinity merciful mighty",
+    "author": "Reginald Heber (1826)",
+    "source": "Hymns Written and Adapted to the Weekly Church Service (1827)",
+    "license": "Public Domain",
+    "attribution": "Text by Reginald Heber (1826), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "Holy, holy, holy! Lord God Almighty!\nEarly in the morning our song shall rise to Thee;\nHoly, holy, holy! Merciful and mighty!\nGod in three Persons, blessed Trinity!", "text_secondary": "قدوس قدوس قدوس رب الجنود القدير" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "Holy, holy, holy! All the saints adore Thee,\nCasting down their golden crowns around the glassy sea;\nCherubim and seraphim falling down before Thee,\nWho wert, and art, and evermore shalt be.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 3", "text_primary": "Holy, holy, holy! Though the darkness hide Thee,\nThough the eye of sinful man Thy glory may not see;\nOnly Thou art holy; there is none beside Thee,\nPerfect in power, in love, and purity.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 4", "text_primary": "Holy, holy, holy! Lord God Almighty!\nAll Thy works shall praise Thy name, in earth, and sky, and sea;\nHoly, holy, holy! Merciful and mighty!\nGod in three Persons, blessed Trinity!", "text_secondary": "" }
+    ]
+  },
+  {
+    "title": "It Is Well with My Soul",
+    "language": "en",
+    "category": "Peace & Comfort",
+    "keywords": "peace river sorrows sea billows roll it is well soul cross",
+    "author": "Horatio G. Spafford (1873)",
+    "source": "Gospel Hymns No. 2 (1876)",
+    "license": "Public Domain",
+    "attribution": "Text by Horatio G. Spafford (1873), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "When peace like a river attendeth my way,\nWhen sorrows like sea billows roll;\nWhatever my lot, Thou hast taught me to say,\n\"It is well, it is well with my soul.\"", "text_secondary": "" },
+      { "section_type": "chorus", "label": "Chorus", "text_primary": "It is well with my soul,\nIt is well, it is well with my soul.", "text_secondary": "سلام في نفسي، سلام سلام في نفسي" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "My sin—oh, the bliss of this glorious thought!—\nMy sin, not in part, but the whole,\nIs nailed to the cross, and I bear it no more,\nPraise the Lord, praise the Lord, O my soul!", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 3", "text_primary": "And Lord, haste the day when my faith shall be sight,\nThe clouds be rolled back as a scroll;\nThe trump shall resound, and the Lord shall descend,\nEven so, it is well with my soul.", "text_secondary": "" }
+    ]
+  },
+  {
+    "title": "Blessed Assurance",
+    "language": "en",
+    "category": "Assurance & Joy",
+    "keywords": "blessed assurance jesus is mine foretaste glory divine story song",
+    "author": "Fanny J. Crosby (1873)",
+    "source": "Public Domain Classic Hymns",
+    "license": "Public Domain",
+    "attribution": "Text by Fanny J. Crosby (1873), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "Blessed assurance, Jesus is mine!\nO what a foretaste of glory divine!\nHeir of salvation, purchase of God,\nBorn of His Spirit, washed in His blood.", "text_secondary": "" },
+      { "section_type": "chorus", "label": "Chorus", "text_primary": "This is my story, this is my song,\nPraising my Savior all the day long;\nThis is my story, this is my song,\nPraising my Savior all the day long.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "Perfect submission, all is at rest,\nI in my Savior am happy and blest,\nWatching and waiting, looking above,\nFilled with His goodness, lost in His love.", "text_secondary": "" }
+    ]
+  },
+  {
+    "title": "To God Be the Glory",
+    "language": "en",
+    "category": "Praise & Thanksgiving",
+    "keywords": "to god be the glory great things he hath done praise the lord",
+    "author": "Fanny J. Crosby (1875)",
+    "source": "Brightest and Best (1875)",
+    "license": "Public Domain",
+    "attribution": "Text by Fanny J. Crosby (1875), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "To God be the glory, great things He hath done,\nSo loved He the world that He gave us His Son,\nWho yielded His life an atonement for sin,\nAnd opened the life-gate that all may go in.", "text_secondary": "" },
+      { "section_type": "chorus", "label": "Chorus", "text_primary": "Praise the Lord, praise the Lord,\nLet the earth hear His voice!\nPraise the Lord, praise the Lord,\nLet the people rejoice!", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "Great things He hath taught us, great things He hath done,\nAnd great our rejoicing through Jesus the Son;\nBut purer, and higher, and greater will be\nOur wonder, our transport, when Jesus we see.", "text_secondary": "" }
+    ]
+  },
+  {
+    "title": "Be Thou My Vision",
+    "language": "en",
+    "category": "Devotion & Consecration",
+    "keywords": "be thou my vision lord of my heart wisdom light shield",
+    "author": "Dallan Forgaill (tr. Mary E. Byrne, 1905; versified Eleanor H. Hull, 1912)",
+    "source": "The Poem-Book of the Gael (1912)",
+    "license": "Public Domain",
+    "attribution": "Ancient Irish hymn translated by Mary E. Byrne (1905) and Eleanor H. Hull (1912), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "Be Thou my Vision, O Lord of my heart;\nNaught be all else to me, save that Thou art—\nThou my best thought, by day or by night,\nWaking or sleeping, Thy presence my light.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "Be Thou my Wisdom, and Thou my true Word;\nI ever with Thee and Thou with me, Lord;\nThou my great Father, I Thy true son;\nThou in me dwelling, and I with Thee one.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 3", "text_primary": "High King of heaven, my victory won,\nMay I reach heaven's joys, O bright heav'n's Sun!\nHeart of my own heart, whatever befall,\nStill be my Vision, O Ruler of all.", "text_secondary": "" }
+    ]
+  },
+  {
+    "title": "Come, Thou Fount of Every Blessing",
+    "language": "en",
+    "category": "Grace & Salvation",
+    "keywords": "come thou fount blessing tune my heart sing thy grace ebenezer",
+    "author": "Robert Robinson (1758)",
+    "source": "A Collection of Hymns Used by the Church of Christ in Angel Alley (1759)",
+    "license": "Public Domain",
+    "attribution": "Text by Robert Robinson (1758), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "Come, Thou Fount of every blessing,\nTune my heart to sing Thy grace;\nStreams of mercy, never ceasing,\nCall for songs of loudest praise.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "Here I raise my Ebenezer;\nHither by Thy help I'm come;\nAnd I hope, by Thy good pleasure,\nSafely to arrive at home.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 3", "text_primary": "O to grace how great a debtor\nDaily I'm constrained to be!\nLet Thy goodness, like a fetter,\nBind my wandering heart to Thee.", "text_secondary": "" }
+    ]
+  },
+  {
+    "title": "A Mighty Fortress Is Our God",
+    "language": "en",
+    "category": "Faith & Victory",
+    "keywords": "mighty fortress bulwark never failing luther psalm 46",
+    "author": "Martin Luther (1529), tr. Frederick H. Hedge (1853)",
+    "source": "Public Domain Classic Hymns",
+    "license": "Public Domain",
+    "attribution": "By Martin Luther (1529), translated by Frederick H. Hedge (1853), Public Domain.",
+    "slides": [
+      { "section_type": "verse", "label": "Verse 1", "text_primary": "A mighty fortress is our God,\nA bulwark never failing;\nOur helper He amid the flood\nOf mortal ills prevailing.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 2", "text_primary": "Did we in our own strength confide,\nOur striving would be losing,\nWere not the right Man on our side,\nThe Man of God's own choosing.", "text_secondary": "" },
+      { "section_type": "verse", "label": "Verse 3", "text_primary": "That word above all earthly powers,\nNo thanks to them, abideth;\nThe Spirit and the gifts are ours\nThrough Him who with us sideth.", "text_secondary": "" }
+    ]
+  }
+]

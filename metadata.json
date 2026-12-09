@@ -1,0 +1,6 @@
+{
+  "name": "Church AI Presenter",
+  "description": "Multilingual church presentation system with Egyptian Arabic AI voice recognition, complete Arabic SVD & English WEB Bibles, Arabic/Coptic/English hymns, projector display, and mobile remote control.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
