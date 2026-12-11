@@ -1,12 +1,16 @@
 // © 2026 Jonathan. All Rights Reserved.
 import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   FolderOpen,
   Globe,
   LayoutDashboard,
   Menu,
   Monitor,
+  Moon,
   Music,
   Pause,
   Play,
@@ -15,6 +19,7 @@ import {
   Settings,
   SkipBack,
   SkipForward,
+  Sun,
   X,
   Zap,
 } from 'lucide-react';
@@ -26,6 +31,14 @@ import {
   type DetectedDisplayInfo,
 } from './hooks/usePresentationSync';
 import { useT } from './i18n';
+import { ThemeProvider, useUITheme } from './context/ThemeContext';
+import { ToastProvider } from './components/ui/ToastProvider';
+import {
+  EDITORIAL_EASE,
+  INDICATOR_SPRING,
+  LiveBeacon,
+  SectionTransition,
+} from './components/ui/MotionPrimitives';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import {
   LiveControlSection,
@@ -66,13 +79,37 @@ export default function App() {
     return <ProjectorPage />;
   }
   if (pathname === '/remote') {
-    return <MobileRemotePage />;
+    return (
+      <ThemeProvider>
+        <ToastProvider>
+          <MotionConfig reducedMotion="user">
+            <MobileRemotePage />
+          </MotionConfig>
+        </ToastProvider>
+      </ThemeProvider>
+    );
   }
   if (pathname === '/stage') {
-    return <StageDisplayPage />;
+    return (
+      <ThemeProvider>
+        <ToastProvider>
+          <MotionConfig reducedMotion="user">
+            <StageDisplayPage />
+          </MotionConfig>
+        </ToastProvider>
+      </ThemeProvider>
+    );
   }
 
-  return <OperatorConsole />;
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <MotionConfig reducedMotion="user">
+          <OperatorConsole />
+        </MotionConfig>
+      </ToastProvider>
+    </ThemeProvider>
+  );
 }
 
 function OperatorConsole() {
@@ -93,7 +130,9 @@ function OperatorConsole() {
   const [presentationsSubTab, setPresentationsSubTab] = useState<PresentationsSubTab>('stage');
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
+  const { theme: uiTheme, toggleTheme } = useUITheme();
   const [lang, setLang] = useState<UILanguage>('ar');
   const [defaultTranslation, setDefaultTranslation] = useState<BibleTranslationCode>('SVD');
   const [aiMode, setAiMode] = useState<AIMode>('hybrid');
@@ -535,17 +574,49 @@ function OperatorConsole() {
   ];
 
   const isQuickServiceActive = activeSection === 'live' && liveSubTab === 'quickService';
+  const isLiveActive = Boolean(state?.isPresenting && !state?.isBlackScreen);
 
   return (
-    <div className="min-h-screen bg-[#101A38] text-slate-100 flex">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex transition-colors duration-200">
       {/* Sidebar Navigation (5 Clean Sections) */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-e border-[rgba(214,181,109,0.18)] bg-[#141F3D] p-4">
-        <div className="px-2 pb-5 mb-4 border-b border-[rgba(214,181,109,0.18)]">
-          <div className="text-base font-bold text-slate-100 whitespace-nowrap">{t.appName}</div>
-          <div className="text-xs text-slate-400 mt-0.5">{t.appSubtitle}</div>
+      <aside
+        className={`hidden lg:flex shrink-0 flex-col border-e border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-[width] duration-200 ease-[var(--ease-editorial)] sticky top-0 h-screen ${
+          sidebarCollapsed ? 'w-[76px] px-2.5 py-4' : 'w-[260px] p-4'
+        }`}
+      >
+        {/* Brand Header */}
+        <div
+          className={`pb-4 mb-4 border-b border-[var(--border-hairline)] flex items-center ${
+            sidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'
+          }`}
+        >
+          <div className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'justify-center' : ''}`}>
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] flex items-center justify-center font-bold text-sm shrink-0 shadow-[var(--shadow-sm)]">
+              C
+            </div>
+            {!sidebarCollapsed && (
+              <div className="min-w-0">
+                <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
+                  {t.appName}
+                </div>
+                <div className="text-[10.5px] leading-tight text-[var(--text-muted)] truncate">{t.appSubtitle}</div>
+              </div>
+            )}
+          </div>
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              aria-label={lang === 'ar' ? 'طي القائمة الجانبية' : 'Collapse sidebar'}
+              title={lang === 'ar' ? 'طي القائمة' : 'Collapse sidebar'}
+              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors shrink-0"
+            >
+              <ChevronRight className="w-4 h-4 ltr:rotate-180" />
+            </button>
+          )}
         </div>
 
-        <nav className="flex-1 space-y-1.5" aria-label="Primary Navigation">
+        <nav className="flex-1 space-y-1" aria-label="Primary Navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.id;
@@ -554,27 +625,92 @@ function OperatorConsole() {
                 key={item.id}
                 type="button"
                 data-testid={`nav-section-${item.id}`}
+                title={sidebarCollapsed ? item.label : undefined}
                 onClick={() => setActiveSection(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`relative w-full flex items-center ${
+                  sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+                } py-2.5 rounded-xl text-xs transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-[#D6B56D] text-slate-950 font-semibold'
-                    : 'text-slate-300 hover:bg-[#1C2B50] hover:text-white'
+                    ? 'text-[var(--accent-primary-fg)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-subtle)] hover:text-[var(--text-primary)] font-medium'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                {active && (
+                  <motion.span
+                    layoutId="churchly-sidebar-indicator"
+                    transition={INDICATOR_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-xl bg-[var(--accent-primary)] shadow-[var(--shadow-sm)]"
+                  />
+                )}
+                <Icon className="relative z-10 w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span className="relative z-10 truncate">{item.label}</span>}
               </button>
             );
           })}
+
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              aria-label={lang === 'ar' ? 'توسيع القائمة الجانبية' : 'Expand sidebar'}
+              title={lang === 'ar' ? 'توسيع القائمة' : 'Expand sidebar'}
+              className="w-full flex items-center justify-center py-2.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors mt-2"
+            >
+              <ChevronLeft className="w-4 h-4 ltr:rotate-180" />
+            </button>
+          )}
         </nav>
 
-        <div className="pt-4 mt-4 border-t border-[rgba(214,181,109,0.18)] space-y-2 text-xs text-slate-400">
-          <div className="flex items-center justify-between px-2 tabular-nums">
-            <span>{connected ? t.status.connected : t.status.reconnecting}</span>
-            <span>
-              {t.status.remotes}: {state?.connectedRemotes.length || 0}
-            </span>
-          </div>
+        {/* Footer Controls: Sync Status + Theme + Language */}
+        <div className="pt-4 mt-4 border-t border-[var(--border-hairline)] space-y-2.5 text-xs text-[var(--text-secondary)]">
+          {!sidebarCollapsed && (
+            <div className="flex items-center justify-between px-2 tabular-nums text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    connected ? 'bg-[var(--semantic-success)]' : 'bg-[var(--semantic-warning)]'
+                  }`}
+                />
+                <span>{connected ? t.status.connected : t.status.reconnecting}</span>
+              </span>
+              <span className="text-[var(--text-muted)]">
+                {t.status.remotes}: {state?.connectedRemotes.length || 0}
+              </span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            data-testid="sidebar-toggle-theme"
+            onClick={(e) => toggleTheme(e)}
+            title={
+              uiTheme === 'dark'
+                ? lang === 'ar'
+                  ? 'التبديل للوضع النهاري'
+                  : 'Switch to Light Mode'
+                : lang === 'ar'
+                ? 'التبديل للوضع الليلي'
+                : 'Switch to Dark Mode'
+            }
+            className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg studio-btn-secondary text-xs font-medium cursor-pointer ${
+              sidebarCollapsed ? 'px-2' : 'px-3'
+            }`}
+          >
+            {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5 shrink-0" /> : <Moon className="w-3.5 h-3.5 shrink-0" />}
+            {!sidebarCollapsed && (
+              <span className="truncate">
+                {uiTheme === 'dark'
+                  ? lang === 'ar'
+                    ? 'الوضع الفاتح'
+                    : 'Light Theme'
+                  : lang === 'ar'
+                  ? 'الوضع الداكن'
+                  : 'Dark Theme'}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -582,10 +718,15 @@ function OperatorConsole() {
               setLang(nextLang);
               persistSetting({ ui_language: nextLang });
             }}
-            className="w-full flex items-center justify-center gap-2 py-2 bg-[#1C2B50] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 transition-colors"
+            title={lang === 'ar' ? 'English Interface' : 'الواجهة العربية'}
+            className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg studio-btn-secondary text-xs font-medium cursor-pointer ${
+              sidebarCollapsed ? 'px-2' : 'px-3'
+            }`}
           >
-            <Globe className="w-3.5 h-3.5" />
-            <span>{lang === 'ar' ? 'English Interface' : 'الواجهة العربية'}</span>
+            <Globe className="w-3.5 h-3.5 shrink-0" />
+            {!sidebarCollapsed && (
+              <span className="truncate">{lang === 'ar' ? 'English Interface' : 'الواجهة العربية'}</span>
+            )}
           </button>
         </div>
       </aside>
@@ -593,32 +734,45 @@ function OperatorConsole() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean 3-Zone Top Bar */}
-        <header className="flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 py-3 sm:py-3.5 border-b border-[rgba(214,181,109,0.18)] bg-[#141F3D]/90 backdrop-blur sticky top-0 z-30">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <header className="flex items-center justify-between gap-2 sm:gap-6 px-3.5 sm:px-6 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md sticky top-0 z-30">
+          {/* Zone 1: Menu (mobile) + Active Section Title */}
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Toggle Menu"
-              className="lg:hidden p-2 rounded-lg bg-[#1C2B50] text-slate-200 shrink-0"
+              className="lg:hidden p-2 rounded-lg studio-btn-secondary shrink-0 min-h-[40px] min-w-[40px] flex items-center justify-center"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
-            <span className="text-xs sm:text-sm font-bold text-slate-100 truncate">
-              {navItems.find((n) => n.id === activeSection)?.label}
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
+                {navItems.find((n) => n.id === activeSection)?.label}
+              </span>
+              {state && (
+                <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap shrink-0">
+                  <span aria-hidden="true">·</span>
+                  <LiveBeacon active={isLiveActive} />
+                  <span className={isLiveActive ? 'text-[var(--semantic-live)] font-semibold' : ''}>
+                    {isLiveActive ? t.status.live : t.status.paused}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Center Utility Strip: Global Search + Quick Service Mode */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Zone 2: Utility Strip (Global Search + Quick Service + Theme Switch) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               data-testid="open-global-search"
+              aria-label={t.globalSearchLabel}
+              title={t.globalSearchLabel}
               onClick={() => setGlobalSearchOpen(true)}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-medium bg-[#141F3D] hover:bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-medium studio-btn-secondary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 text-[#D6B56D]" />
+              <Search className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span className="hidden sm:inline">{t.globalSearchLabel}</span>
-              <span className="sm:hidden">{lang === 'ar' ? 'بحث' : 'Search'}</span>
             </button>
 
             <button
@@ -633,24 +787,35 @@ function OperatorConsole() {
                   setLiveSubTab('quickService');
                 }
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-lg border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 isQuickServiceActive
-                  ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]'
-                  : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] text-slate-200 hover:border-[#D6B56D]/60'
+                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                  : 'studio-btn-secondary'
               }`}
             >
               <Zap className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.quickServiceModeLabel}</span>
             </button>
+
+            <button
+              type="button"
+              data-testid="topbar-toggle-theme"
+              onClick={(e) => toggleTheme(e)}
+              aria-label={uiTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={uiTheme === 'dark' ? (lang === 'ar' ? 'الوضع الفاتح' : 'Light Theme') : (lang === 'ar' ? 'الوضع الداكن' : 'Dark Theme')}
+              className="p-2 rounded-lg studio-btn-secondary shrink-0 cursor-pointer"
+            >
+              {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
           </div>
 
-          {/* Right CTA: Launch Audience Show Screen */}
+          {/* Zone 3: Primary CTA */}
           <div className="shrink-0">
             <button
               type="button"
               data-testid="topbar-open-projector"
               onClick={() => handleOpenProjector('primary')}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap shrink-0 cursor-pointer shadow-[var(--shadow-sm)]"
             >
               <Monitor className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.actions.openProjector}</span>
@@ -660,36 +825,74 @@ function OperatorConsole() {
         </header>
 
         {/* Mobile Drawer */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden bg-[#141F3D] border-b border-[rgba(214,181,109,0.18)] p-3 grid grid-cols-2 gap-2">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
+              className="lg:hidden bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] p-3 space-y-2 shadow-[var(--shadow-sm)]"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveSection(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`flex items-center gap-2 px-3 min-h-[44px] rounded-xl text-xs font-medium transition-colors ${
+                        active
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
+                          : 'bg-[var(--bg-surface-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-hairline)]">
                 <button
-                  key={item.id}
+                  type="button"
+                  onClick={(e) => toggleTheme(e)}
+                  className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg studio-btn-secondary text-xs font-medium"
+                >
+                  {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                  <span>{uiTheme === 'dark' ? (lang === 'ar' ? 'فاتح' : 'Light') : lang === 'ar' ? 'داكن' : 'Dark'}</span>
+                </button>
+                <button
                   type="button"
                   onClick={() => {
-                    setActiveSection(item.id);
-                    setMobileMenuOpen(false);
+                    const nextLang: UILanguage = lang === 'ar' ? 'en' : 'ar';
+                    setLang(nextLang);
+                    persistSetting({ ui_language: nextLang });
                   }}
-                  className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs font-medium ${
-                    activeSection === item.id ? 'bg-[#D6B56D] text-slate-950 font-semibold' : 'bg-[#141F3D] text-slate-300'
-                  }`}
+                  className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg studio-btn-secondary text-xs font-medium"
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'English' : 'العربية'}</span>
                 </button>
-              );
-            })}
-          </div>
-        )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        <main className="flex-1 p-5 md:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-5 md:p-6 max-w-[1440px] w-full mx-auto">
           {!state ? (
-            <div className="py-20 text-center text-sm text-slate-400">
-              {lang === 'ar' ? 'جاري تحميل تشيرشلي...' : 'Loading Churchly...'}
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[var(--text-secondary)]">
+              <div className="w-8 h-8 rounded-full border-2 border-[var(--accent-primary)] border-t-transparent animate-spin" />
+              <span>{lang === 'ar' ? 'جاري تحميل تشيرشلي...' : 'Loading Churchly...'}</span>
             </div>
-          ) : activeSection === 'live' ? (
+          ) : (
+            <SectionTransition transitionKey={activeSection}>
+              {activeSection === 'live' ? (
             <LiveControlSection
               lang={lang}
               state={state}
@@ -905,6 +1108,8 @@ function OperatorConsole() {
               onControlSecondary={handleControlSecondary}
               onClearSecondary={handleClearSecondary}
             />
+              )}
+            </SectionTransition>
           )}
         </main>
 
@@ -946,71 +1151,80 @@ function OperatorConsole() {
           }}
         />
 
-        {activeAudioTrack && (
-          <div className="sticky bottom-0 z-20 border-t border-[rgba(214,181,109,0.18)] bg-[#141F3D]/95 backdrop-blur px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveSection('mediaLibrary')}
-              className="flex items-center gap-3 min-w-0 text-start hover:opacity-90"
+        <AnimatePresence>
+          {activeAudioTrack && (
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              transition={{ duration: 0.2, ease: EDITORIAL_EASE }}
+              className="sticky bottom-0 z-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-[var(--shadow-sm)]"
             >
-              <Music className="w-4 h-4 text-[#D6B56D] shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-100 truncate max-w-[260px]">
-                  {activeAudioTrack.title}
+              <button
+                type="button"
+                onClick={() => setActiveSection('mediaLibrary')}
+                className="flex items-center gap-3 min-w-0 text-start hover:opacity-85 transition-opacity"
+              >
+                <Music className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--text-primary)] truncate max-w-[260px]">
+                    {activeAudioTrack.title}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] truncate max-w-[260px]">
+                    {activeAudioTrack.artist}
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-400 truncate max-w-[260px]">
-                  {activeAudioTrack.artist}
-                </div>
-              </div>
-            </button>
+              </button>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => stepAudioQueue(-1)}
-                aria-label="Previous background track"
-                className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200"
-              >
-                <SkipBack className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleAudioPlay}
-                aria-label={audioPlaying ? 'Pause background track' : 'Play background track'}
-                className="p-2 bg-[#D6B56D] text-slate-950 rounded-lg"
-              >
-                {audioPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => stepAudioQueue(1)}
-                aria-label="Next background track"
-                className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200"
-              >
-                <SkipForward className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-[11px] font-mono-tabular text-slate-400 ms-1">
-                {formatDurationClock(audioTime)} / {formatDurationClock(audioDuration)}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  bgAudioRef.current?.pause();
-                  setActiveAudioTrack(null);
-                  setAudioPlaying(false);
-                }}
-                aria-label="Close background audio player"
-                className="p-1.5 text-slate-400 hover:text-white ms-1"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-        <footer className="py-4 px-6 border-t border-[rgba(214,181,109,0.18)] bg-[#101A38] text-center text-xs text-slate-500 space-y-0.5 shrink-0">
-          <p className="font-semibold text-slate-300">Churchly</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => stepAudioQueue(-1)}
+                  aria-label="Previous background track"
+                  className="p-1.5 studio-btn-secondary rounded-lg"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleAudioPlay}
+                  aria-label={audioPlaying ? 'Pause background track' : 'Play background track'}
+                  className="p-2 studio-btn-primary rounded-lg"
+                >
+                  {audioPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepAudioQueue(1)}
+                  aria-label="Next background track"
+                  className="p-1.5 studio-btn-secondary rounded-lg"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[11px] font-mono-tabular text-[var(--text-secondary)] ms-1">
+                  {formatDurationClock(audioTime)} / {formatDurationClock(audioDuration)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    bgAudioRef.current?.pause();
+                    setActiveAudioTrack(null);
+                    setAudioPlaying(false);
+                  }}
+                  aria-label="Close background audio player"
+                  className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] ms-1 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <footer className="py-4 px-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-center text-xs text-[var(--text-muted)] space-y-0.5 shrink-0">
+          <p className="font-semibold text-[var(--text-primary)]">Churchly</p>
           <p>Created and developed by Jonathan.</p>
-          <p className="text-[#D6B56D]">© 2026 Jonathan. All Rights Reserved.</p>
+          <p className="text-[var(--accent-primary)] font-medium">© 2026 Jonathan. All Rights Reserved.</p>
         </footer>
       </div>
     </div>

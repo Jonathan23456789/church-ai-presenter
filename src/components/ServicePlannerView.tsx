@@ -20,6 +20,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { openStageWindow } from '../hooks/usePresentationSync';
 import {
   SERVICE_SECTION_CATALOG,
@@ -28,6 +29,8 @@ import {
   getSectionTypeMeta,
   reorderSections,
 } from '../shared/servicePlannerUtils';
+import { EDITORIAL_EASE } from './ui/MotionPrimitives';
+import { useToast } from './ui/ToastProvider';
 import type {
   AnnouncementItem,
   BibleBook,
@@ -87,6 +90,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   onOpenStageDisplay,
 }) => {
   const isAr = lang === 'ar';
+  const { pushToast } = useToast();
   const [plans, setPlans] = useState<ServicePlanV2[]>([]);
   const [selectedPlan, setSelectedPlan] = useState<ServicePlanV2>(() => createEmptyPlan(lang));
   const [searchQ, setSearchQ] = useState('');
@@ -197,7 +201,9 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
         setSelectedPlan(saved);
         setSaveState('saved');
         if (!silent) {
-          setStatusMessage(isAr ? 'تم حفظ خطة الخدمة بنجاح' : 'Service plan saved');
+          const msg = isAr ? 'تم حفظ خطة الخدمة بنجاح' : 'Service plan saved';
+          setStatusMessage(msg);
+          pushToast(msg, 'success');
         }
         await loadPlans();
         return saved;
@@ -206,7 +212,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
         return null;
       }
     },
-    [isAr, loadPlans]
+    [isAr, loadPlans, pushToast]
   );
 
   // Debounced auto-save for existing saved plans
@@ -317,11 +323,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       body: JSON.stringify({ presentFirst: true }),
     });
     if (res.ok) {
-      setStatusMessage(
-        isAr
-          ? 'تم إطلاق الخدمة على البث المباشر وتحديث شاشة المنصة وسجل الخدمات'
-          : 'Service launched live! Stage Display & Service History updated.'
-      );
+      const msg = isAr
+        ? 'تم إطلاق الخدمة على البث المباشر وتحديث شاشة المنصة وسجل الخدمات'
+        : 'Service launched live! Stage Display & Service History updated.';
+      setStatusMessage(msg);
+      pushToast(msg, 'success');
       onRefreshPresentation();
       loadPlans();
     }
@@ -337,7 +343,9 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       body: JSON.stringify({ replaceExisting: true }),
     });
     if (res.ok) {
-      setStatusMessage(isAr ? 'تم تحميل الفقرات إلى قائمة تشغيل الخدمة' : 'Loaded sections to Live Service Playlist');
+      const msg = isAr ? 'تم تحميل الفقرات إلى قائمة تشغيل الخدمة' : 'Loaded sections to Live Service Playlist';
+      setStatusMessage(msg);
+      pushToast(msg, 'success');
       onRefreshPresentation();
     }
   };
@@ -354,15 +362,15 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       const copy = (await res.json()) as ServicePlanV2;
       lastLoadedIdRef.current = copy.id;
       setSelectedPlan(copy);
-      setStatusMessage(
-        asTemplate
-          ? isAr
-            ? 'تم حفظ نسخة كقالب خدمة'
-            : 'Saved copy as reusable template'
-          : isAr
-          ? 'تم نسخ خطة الخدمة'
-          : 'Service plan duplicated'
-      );
+      const msg = asTemplate
+        ? isAr
+          ? 'تم حفظ نسخة كقالب خدمة'
+          : 'Saved copy as reusable template'
+        : isAr
+        ? 'تم نسخ خطة الخدمة'
+        : 'Service plan duplicated';
+      setStatusMessage(msg);
+      pushToast(msg, 'success');
       loadPlans();
     }
   };
@@ -372,6 +380,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
     if (selectedPlan.id === id) {
       handleNewPlan();
     }
+    pushToast(isAr ? 'تم حذف خطة الخدمة' : 'Service plan deleted', 'info');
     loadPlans();
   };
 
@@ -392,13 +401,13 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 studio-surface rounded-2xl p-5">
         <div>
-          <h2 className="text-base font-bold text-[#F8F7F2] flex items-center gap-2">
-            <ListChecks className="w-5 h-5 text-[#D6B56D]" />
+          <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <ListChecks className="w-5 h-5 text-[var(--accent-primary)]" />
             <span>{isAr ? 'مخطط الخدمة الاحترافي (Service Planner V2)' : 'Service Planner V2'}</span>
           </h2>
-          <p className="text-xs text-[#AAB4C9] mt-0.5">
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             {isAr
               ? 'رتّب فقرات الاجتماع بالسحب والإفلات، اربط الترانيم والكتاب المقدس والوسائط، وأطلق الخدمة مباشرة مع مؤقت المنصة'
               : 'Organize sections with drag-and-drop, attach Hymns, Scripture, Media & Announcements, and launch live with Stage Display.'}
@@ -410,16 +419,16 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
             type="button"
             data-testid="open-stage-display-btn"
             onClick={() => (onOpenStageDisplay ? onOpenStageDisplay() : openStageWindow())}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-xs font-medium text-[#F8F7F2] hover:border-[#D6B56D]"
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer"
           >
-            <Monitor className="w-3.5 h-3.5 text-[#D6B56D]" />
+            <Monitor className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span>{isAr ? 'فتح شاشة المنصة (/stage)' : 'Open Stage Display'}</span>
           </button>
           <button
             type="button"
             data-testid="planner-new-plan"
             onClick={handleNewPlan}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs hover:bg-[#B8954E]"
+            className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold text-xs cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{isAr ? 'خطة جديدة' : 'New Plan'}</span>
@@ -428,7 +437,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       </div>
 
       {statusMessage && (
-        <div className="px-4 py-3 rounded-xl bg-[#38B982]/15 border border-[#38B982]/40 text-xs text-[#38B982] flex items-center gap-2">
+        <div className="px-4 py-3 rounded-xl bg-[color-mix(in_srgb,var(--semantic-success)_12%,transparent)] border border-[color-mix(in_srgb,var(--semantic-success)_40%,transparent)] text-xs font-medium text-[var(--semantic-success)] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{statusMessage}</span>
         </div>
@@ -436,28 +445,28 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Left Sidebar: Saved Plans & Templates */}
-        <aside className="xl:col-span-4 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-4 space-y-3 h-fit">
+        <aside className="xl:col-span-4 studio-surface rounded-2xl p-4 space-y-3 h-fit">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#8994AA] absolute top-2.5 start-3" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute top-2.5 start-3 pointer-events-none" />
             <input
               type="text"
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
               placeholder={isAr ? 'بحث في الخطط والقوالب...' : 'Search plans & templates...'}
-              className="w-full ps-9 pe-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] placeholder-[#8994AA]"
+              className="w-full ps-9 pe-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
           </div>
 
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
             {(['all', 'prepared', 'draft', 'templates'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setFilterTab(tab)}
-                className={`py-1.5 rounded-lg text-[11px] font-medium ${
+                className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                   filterTab === tab
-                    ? 'bg-[#D6B56D] text-slate-950 font-semibold'
-                    : 'bg-[#101A38] text-[#AAB4C9] hover:text-[#F8F7F2]'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {tab === 'all'
@@ -481,7 +490,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
 
           <div className="space-y-2 max-h-[540px] overflow-y-auto pe-1">
             {plans.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[#8994AA]">
+              <div className="py-8 text-center text-xs text-[var(--text-muted)]">
                 {isAr ? 'لا توجد خطط خدمة محفوظة بعد' : 'No saved service plans yet'}
               </div>
             ) : (
@@ -493,16 +502,16 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                     onClick={() => handleSelectPlan(p)}
                     className={`cursor-pointer p-3 rounded-xl border transition-colors ${
                       active
-                        ? 'bg-[#1C2B50] border-[#D6B56D]'
-                        : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50'
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#F8F7F2] truncate">{p.name}</div>
-                        <div className="text-[11px] text-[#8994AA] flex flex-wrap items-center gap-2 mt-1">
+                        <div className="text-xs font-bold text-[var(--text-primary)] truncate">{p.name}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-1">
                           {p.scheduled_date && <span className="font-mono-tabular">{p.scheduled_date}</span>}
-                          <span className="font-mono-tabular text-[#D6B56D]">
+                          <span className="font-mono-tabular font-semibold text-[var(--accent-primary)]">
                             {formatMinutesSeconds(p.total_duration_sec)}
                           </span>
                           <span>
@@ -513,10 +522,10 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
                           p.is_template
-                            ? 'bg-[#D6B56D]/20 text-[#D6B56D]'
+                            ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)]'
                             : p.status === 'prepared'
-                            ? 'bg-[#38B982]/20 text-[#38B982]'
-                            : 'bg-[#1C2B50] text-[#AAB4C9]'
+                            ? 'bg-[color-mix(in_srgb,var(--semantic-success)_15%,transparent)] text-[var(--semantic-success)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hairline)]'
                         }`}
                       >
                         {p.is_template ? (isAr ? 'قالب' : 'Template') : p.status}
@@ -530,11 +539,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
         </aside>
 
         {/* Right Studio Editor */}
-        <section className="xl:col-span-8 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5 space-y-5">
+        <section className="xl:col-span-8 studio-surface rounded-2xl p-5 space-y-5">
           {/* Metadata Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-6">
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'عنوان خطة الخدمة' : 'Service Plan Title'}
               </label>
               <input
@@ -542,22 +551,22 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 type="text"
                 value={selectedPlan.name}
                 onChange={(e) => setSelectedPlan((p) => ({ ...p, name: e.target.value }))}
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)]"
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'تاريخ الخدمة' : 'Service Date'}
               </label>
               <input
                 type="date"
                 value={selectedPlan.scheduled_date || ''}
                 onChange={(e) => setSelectedPlan((p) => ({ ...p, scheduled_date: e.target.value }))}
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] font-mono-tabular"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] font-mono-tabular"
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'الحالة' : 'Status'}
               </label>
               <select
@@ -565,7 +574,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 onChange={(e) =>
                   setSelectedPlan((p) => ({ ...p, status: e.target.value as ServicePlanStatus }))
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)]"
               >
                 <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
                 <option value="prepared">{isAr ? 'جاهزة للإطلاق' : 'Prepared'}</option>
@@ -574,7 +583,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
             </div>
 
             <div className="sm:col-span-6">
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'موضوع الخدمة / الشعار' : 'Service Theme / Topic'}
               </label>
               <input
@@ -582,38 +591,39 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 value={selectedPlan.theme_topic || ''}
                 onChange={(e) => setSelectedPlan((p) => ({ ...p, theme_topic: e.target.value }))}
                 placeholder={isAr ? 'مثال: قوة الرجاء في المسيح' : 'e.g. Walking in Faith'}
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
               />
             </div>
-            <div className="sm:col-span-6 flex items-end gap-4 pb-1">
-              <label className="inline-flex items-center gap-2 text-xs text-[#AAB4C9] cursor-pointer">
+            <div className="sm:col-span-6 flex flex-wrap items-end gap-4 pb-1">
+              <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={selectedPlan.is_template}
                   onChange={(e) => setSelectedPlan((p) => ({ ...p, is_template: e.target.checked }))}
-                  className="rounded border-[rgba(214,181,109,0.4)]"
+                  className="accent-[var(--accent-primary)] rounded cursor-pointer"
                 />
                 <span>{isAr ? 'حفظ كقالب قابل لإعادة الاستخدام' : 'Reusable Template'}</span>
               </label>
-              <label className="inline-flex items-center gap-2 text-xs text-[#AAB4C9] cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={autoSaveEnabled}
                   onChange={(e) => setAutoSaveEnabled(e.target.checked)}
+                  className="accent-[var(--accent-primary)] rounded cursor-pointer"
                 />
                 <span>{isAr ? 'حفظ تلقائي' : 'Auto-save'}</span>
               </label>
               {saveState === 'saving' && (
-                <span className="text-[11px] text-[#D6B56D]">{isAr ? 'جاري الحفظ...' : 'Saving...'}</span>
+                <span className="text-[11px] font-medium text-[var(--accent-primary)]">{isAr ? 'جاري الحفظ...' : 'Saving...'}</span>
               )}
               {saveState === 'saved' && (
-                <span className="text-[11px] text-[#38B982]">{isAr ? 'تم الحفظ' : 'Saved'}</span>
+                <span className="text-[11px] font-medium text-[var(--semantic-success)]">{isAr ? 'تم الحفظ' : 'Saved'}</span>
               )}
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] text-[#AAB4C9] mb-1">
+            <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
               {isAr ? 'ملاحظات المتكلم والمنصة (تظهر على شاشة المنصة فقط)' : 'Speaker & Stage Notes (Shown on Stage Display only)'}
             </label>
             <textarea
@@ -621,18 +631,18 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               value={selectedPlan.notes || ''}
               onChange={(e) => setSelectedPlan((p) => ({ ...p, notes: e.target.value }))}
               placeholder={isAr ? 'إرشادات أو انتقالات خاصة لفريق الخدمة...' : 'Transitions, speaker reminders, worship cues...'}
-              className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
           </div>
 
           {/* Action Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[rgba(214,181,109,0.18)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-hairline)]">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 data-testid="planner-save-btn"
                 onClick={() => savePlanToServer(selectedPlan, false)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs hover:bg-[#B8954E]"
+                className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold text-xs cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{isAr ? 'حفظ الخطة' : 'Save Plan'}</span>
@@ -642,7 +652,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 type="button"
                 data-testid="planner-launch-live-btn"
                 onClick={handleLaunchLive}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#38B982] text-slate-950 font-semibold text-xs hover:opacity-90"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--semantic-success)] text-white font-semibold text-xs hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5" />
                 <span>{isAr ? 'إطلاق الخدمة مباشرة' : 'Launch Service Live'}</span>
@@ -651,9 +661,9 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               <button
                 type="button"
                 onClick={handleLoadToPlaylist}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] hover:border-[#D6B56D]"
+                className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer"
               >
-                <Layers className="w-3.5 h-3.5 text-[#D6B56D]" />
+                <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>{isAr ? 'تحميل إلى قائمة العرض' : 'Load to Playlist'}</span>
               </button>
             </div>
@@ -662,7 +672,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleDuplicate(false)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#AAB4C9] hover:text-[#F8F7F2]"
+                className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
               >
                 <Copy className="w-3 h-3" />
                 <span>{isAr ? 'نسخ' : 'Duplicate'}</span>
@@ -670,7 +680,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleDuplicate(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#AAB4C9] hover:text-[#F8F7F2]"
+                className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
               >
                 <FileText className="w-3 h-3" />
                 <span>{isAr ? 'حفظ كقالب' : 'Save Template'}</span>
@@ -679,14 +689,14 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 <>
                   <a
                     href={`/api/service-plans/${selectedPlan.id}/export?format=txt`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#AAB4C9] hover:text-[#F8F7F2]"
+                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
                   >
                     <Download className="w-3 h-3" />
                     <span>TXT</span>
                   </a>
                   <a
                     href={`/api/service-plans/${selectedPlan.id}/export?format=json`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#AAB4C9] hover:text-[#F8F7F2]"
+                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
                   >
                     <Download className="w-3 h-3" />
                     <span>JSON</span>
@@ -695,7 +705,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                     type="button"
                     onClick={() => handleDeletePlan(selectedPlan.id)}
                     aria-label="Delete service plan"
-                    className="p-1.5 rounded-lg bg-[#101A38] border border-[#E36B70]/40 text-[#E36B70] hover:bg-[#E36B70]/15"
+                    className="p-1.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[color-mix(in_srgb,var(--semantic-danger)_40%,transparent)] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_12%,transparent)] transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -705,12 +715,12 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
           </div>
 
           {/* Sections Builder Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[rgba(214,181,109,0.18)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-hairline)]">
             <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-[#F8F7F2]">
+              <span className="text-xs font-bold text-[var(--text-primary)]">
                 {isAr ? 'فقرات الخدمة' : 'Service Sections'} ({selectedPlan.sections.length})
               </span>
-              <span className="px-2.5 py-1 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs font-mono-tabular text-[#D6B56D]">
+              <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs font-mono-tabular font-semibold text-[var(--accent-primary)]">
                 {isAr ? 'الإجمالي:' : 'Total:'} {formatMinutesSeconds(totalDurationSec)}
               </span>
             </div>
@@ -719,7 +729,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               <select
                 value={newSectionType}
                 onChange={(e) => setNewSectionType(e.target.value as ServiceSectionType)}
-                className="px-2.5 py-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)]"
               >
                 {SERVICE_SECTION_CATALOG.map((cat) => (
                   <option key={cat.type} value={cat.type}>
@@ -731,7 +741,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 type="button"
                 data-testid="planner-add-section-btn"
                 onClick={() => handleAddSection(newSectionType)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#D6B56D]/20 border border-[#D6B56D] text-xs font-semibold text-[#D6B56D] hover:bg-[#D6B56D] hover:text-slate-950"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--accent-tint)] border border-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-primary-fg)] transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{isAr ? 'إضافة فقرة' : 'Add Section'}</span>
@@ -753,22 +763,22 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                   }
                   setDragIndex(null);
                 }}
-                className={`p-3.5 rounded-xl border bg-[#101A38] space-y-2.5 transition-colors ${
-                  dragIndex === idx ? 'border-[#D6B56D] opacity-75' : 'border-[rgba(214,181,109,0.18)]'
+                className={`p-3.5 rounded-xl border bg-[var(--bg-surface-subtle)] space-y-2.5 transition-colors ${
+                  dragIndex === idx ? 'border-[var(--accent-primary)] opacity-75' : 'border-[var(--border-hairline)]'
                 }`}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="cursor-grab text-[#8994AA]" title={isAr ? 'اسحب لإعادة الترتيب' : 'Drag to reorder'}>
+                  <span className="cursor-grab text-[var(--text-muted)]" title={isAr ? 'اسحب لإعادة الترتيب' : 'Drag to reorder'}>
                     <GripVertical className="w-4 h-4" />
                   </span>
-                  <span className="text-xs font-mono-tabular text-[#D6B56D] w-5">{idx + 1}.</span>
+                  <span className="text-xs font-mono-tabular font-semibold text-[var(--accent-primary)] w-5">{idx + 1}.</span>
 
                   <select
                     value={sec.sectionType}
                     onChange={(e) =>
                       handleUpdateSection(sec.id, { sectionType: e.target.value as ServiceSectionType })
                     }
-                    className="px-2 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#D6B56D]"
+                    className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--accent-primary)]"
                   >
                     {SERVICE_SECTION_CATALOG.map((cat) => (
                       <option key={cat.type} value={cat.type}>
@@ -781,7 +791,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                     type="text"
                     value={sec.title}
                     onChange={(e) => handleUpdateSection(sec.id, { title: e.target.value })}
-                    className="flex-1 min-w-[160px] px-2.5 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                    className="flex-1 min-w-[160px] px-2.5 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)]"
                   />
 
                   <div className="flex items-center gap-1">
@@ -796,9 +806,9 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                         })
                       }
                       aria-label="Duration minutes"
-                      className="w-14 px-2 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-xs font-mono-tabular text-[#F8F7F2] text-center"
+                      className="w-14 px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)] text-center"
                     />
-                    <span className="text-[11px] text-[#8994AA]">{isAr ? 'د' : 'm'}</span>
+                    <span className="text-[11px] text-[var(--text-muted)]">{isAr ? 'د' : 'm'}</span>
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -807,7 +817,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                       disabled={idx === 0}
                       onClick={() => handleMoveSection(idx, -1)}
                       aria-label="Move section up"
-                      className="p-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-[#AAB4C9] disabled:opacity-40"
+                      className="p-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
@@ -816,7 +826,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                       disabled={idx === selectedPlan.sections.length - 1}
                       onClick={() => handleMoveSection(idx, 1)}
                       aria-label="Move section down"
-                      className="p-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-[#AAB4C9] disabled:opacity-40"
+                      className="p-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
@@ -825,7 +835,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                       onClick={() =>
                         setLinkingSectionId((cur) => (cur === sec.id ? null : sec.id))
                       }
-                      className="px-2 py-1 rounded bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#D6B56D] hover:border-[#D6B56D]"
+                      className={`px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+                        sec.cue
+                          ? 'bg-[color-mix(in_srgb,var(--semantic-success)_12%,transparent)] border-[var(--semantic-success)] text-[var(--semantic-success)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--accent-primary)] hover:border-[var(--accent-primary)]'
+                      }`}
                     >
                       {sec.cue
                         ? isAr
@@ -839,7 +853,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                       type="button"
                       onClick={() => handleRemoveSection(sec.id)}
                       aria-label="Remove section"
-                      className="p-1 rounded bg-[#141F3D] border border-[#E36B70]/40 text-[#E36B70]"
+                      className="p-1 rounded-md bg-[var(--bg-surface)] border border-[color-mix(in_srgb,var(--semantic-danger)_35%,transparent)] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_12%,transparent)] cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -852,26 +866,26 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                     value={sec.subtitle || ''}
                     onChange={(e) => handleUpdateSection(sec.id, { subtitle: e.target.value })}
                     placeholder={isAr ? 'وصف مختصر / قائد الفقرة...' : 'Subtitle / Leader...'}
-                    className="px-2.5 py-1.5 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#AAB4C9]"
+                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                   />
                   <input
                     type="text"
                     value={sec.notes || ''}
                     onChange={(e) => handleUpdateSection(sec.id, { notes: e.target.value })}
                     placeholder={isAr ? 'ملاحظة تشغيل أو عرض...' : 'Operator / cue note...'}
-                    className="px-2.5 py-1.5 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#AAB4C9]"
+                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                   />
                 </div>
 
                 {sec.cue && (
-                  <div className="px-2.5 py-1.5 rounded bg-[#141F3D] border border-[#38B982]/30 text-[11px] text-[#38B982] flex items-center justify-between">
+                  <div className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[color-mix(in_srgb,var(--semantic-success)_35%,transparent)] text-[11px] text-[var(--semantic-success)] flex items-center justify-between">
                     <span>
                       {getSectionTypeMeta(sec.sectionType, lang)} → {sec.cue.title}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleUpdateSection(sec.id, { cue: undefined })}
-                      className="text-[#E36B70] hover:underline"
+                      className="text-[var(--semantic-danger)] hover:underline cursor-pointer"
                     >
                       {isAr ? 'فك الربط' : 'Unlink'}
                     </button>
@@ -879,194 +893,204 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 )}
 
                 {/* Inline Content Linker Drawer */}
-                {linkingSectionId === sec.id && (
-                  <div className="p-3 rounded-xl bg-[#141F3D] border border-[#D6B56D]/40 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#D6B56D]">
-                        {isAr ? 'اختر المحتوى المرتبط بهذه الفقرة' : 'Attach Content to Section'}
-                      </span>
-                      <input
-                        type="text"
-                        value={resourceSearch}
-                        onChange={(e) => setResourceSearch(e.target.value)}
-                        placeholder={isAr ? 'تصفية...' : 'Filter...'}
-                        className="px-2.5 py-1 rounded bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
-                      />
-                    </div>
-
-                    {/* Bible Linker */}
-                    <div className="p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] space-y-2">
-                      <div className="text-[11px] font-semibold text-[#F8F7F2] flex items-center gap-1.5">
-                        <BookOpen className="w-3.5 h-3.5 text-[#D6B56D]" />
-                        <span>{isAr ? 'ربط قراءة كتابية' : 'Attach Scripture Passage'}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={biblePicker.translation}
-                          onChange={(e) =>
-                            setBiblePicker((b) => ({
-                              ...b,
-                              translation: e.target.value as BibleTranslationCode,
-                            }))
-                          }
-                          className="px-2 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
-                        >
-                          <option value="SVD">SVD</option>
-                          <option value="WEB">WEB</option>
-                        </select>
-                        <select
-                          value={biblePicker.bookCode}
-                          onChange={(e) => setBiblePicker((b) => ({ ...b, bookCode: e.target.value }))}
-                          className="px-2 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
-                        >
-                          {booksList.map((bk) => (
-                            <option key={bk.code} value={bk.code}>
-                              {isAr ? bk.name_ar : bk.name_en}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          min={1}
-                          value={biblePicker.chapter}
-                          onChange={(e) =>
-                            setBiblePicker((b) => ({ ...b, chapter: Math.max(1, Number(e.target.value) || 1) }))
-                          }
-                          className="w-14 px-2 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          value={biblePicker.verseStart}
-                          onChange={(e) =>
-                            setBiblePicker((b) => ({ ...b, verseStart: Math.max(1, Number(e.target.value) || 1) }))
-                          }
-                          className="w-14 px-2 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
-                        />
-                        <span className="text-xs text-[#8994AA]">-</span>
-                        <input
-                          type="number"
-                          min={1}
-                          value={biblePicker.verseEnd}
-                          onChange={(e) =>
-                            setBiblePicker((b) => ({ ...b, verseEnd: Math.max(1, Number(e.target.value) || 1) }))
-                          }
-                          className="w-14 px-2 py-1 rounded bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const bk = booksList.find((b) => b.code === biblePicker.bookCode);
-                            const label = `${isAr ? bk?.name_ar || biblePicker.bookCode : bk?.name_en || biblePicker.bookCode} ${biblePicker.chapter}:${biblePicker.verseStart}-${biblePicker.verseEnd}`;
-                            attachCueToSection(
-                              sec.id,
-                              {
-                                itemType: 'bible',
-                                title: label,
-                                subtitle: biblePicker.translation,
-                                bibleRef: { ...biblePicker, groupSize: 1 },
-                              },
-                              label
-                            );
-                          }}
-                          className="px-2.5 py-1 rounded bg-[#D6B56D] text-slate-950 font-semibold text-xs"
-                        >
-                          {isAr ? 'ربط' : 'Attach'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Hymns + Media + Announcements Quick Picks */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
-                      <div className="p-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] space-y-1 max-h-36 overflow-y-auto">
-                        <div className="text-[11px] font-semibold text-[#D6B56D] flex items-center gap-1">
-                          <Music className="w-3 h-3" />
-                          <span>{isAr ? 'الترانيم' : 'Hymns'}</span>
+                <AnimatePresence initial={false}>
+                  {linkingSectionId === sec.id && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
+                      className="overflow-hidden"
+                    >
+                      <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--accent-primary)] space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--accent-primary)]">
+                            {isAr ? 'اختر المحتوى المرتبط بهذه الفقرة' : 'Attach Content to Section'}
+                          </span>
+                          <input
+                            type="text"
+                            value={resourceSearch}
+                            onChange={(e) => setResourceSearch(e.target.value)}
+                            placeholder={isAr ? 'تصفية...' : 'Filter...'}
+                            className="px-2.5 py-1 rounded-md bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)]"
+                          />
                         </div>
-                        {filteredHymns.map((h) => (
-                          <button
-                            key={h.id}
-                            type="button"
-                            onClick={() =>
-                              attachCueToSection(
-                                sec.id,
-                                { itemType: 'hymn', title: h.title, subtitle: h.category, hymnId: h.id },
-                                h.title
-                              )
-                            }
-                            className="w-full text-start px-2 py-1 rounded hover:bg-[#1C2B50] text-[11px] text-[#F8F7F2] truncate"
-                          >
-                            {h.title}
-                          </button>
-                        ))}
-                      </div>
 
-                      <div className="p-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] space-y-1 max-h-36 overflow-y-auto">
-                        <div className="text-[11px] font-semibold text-[#D6B56D] flex items-center gap-1">
-                          <FolderOpen className="w-3 h-3" />
-                          <span>{isAr ? 'الوسائط / PDF / PPTX' : 'Media / PDF / PPTX'}</span>
-                        </div>
-                        {filteredMedia.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() =>
-                              attachCueToSection(
-                                sec.id,
-                                {
-                                  itemType:
-                                    m.media_type === 'presentation' ? 'pptx' : (m.media_type as ServicePlaylistItem['itemType']),
-                                  title: m.title,
-                                  subtitle: m.media_type,
-                                  mediaId: m.id,
-                                },
-                                m.title
-                              )
-                            }
-                            className="w-full text-start px-2 py-1 rounded hover:bg-[#1C2B50] text-[11px] text-[#F8F7F2] truncate"
-                          >
-                            [{m.media_type}] {m.title}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="p-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] space-y-1 max-h-36 overflow-y-auto">
-                        <div className="text-[11px] font-semibold text-[#D6B56D] flex items-center gap-1">
-                          <Megaphone className="w-3 h-3" />
-                          <span>{isAr ? 'الإعلانات' : 'Announcements'}</span>
-                        </div>
-                        {announcementsList.map((a) => (
-                          <button
-                            key={a.id}
-                            type="button"
-                            onClick={() =>
-                              attachCueToSection(
-                                sec.id,
-                                {
-                                  itemType: 'announcement',
-                                  title: a.title,
-                                  subtitle: a.event_date,
-                                  announcementId: a.id,
-                                  customSlide: {
-                                    title: a.title,
-                                    body: a.body,
-                                    imageUrl: a.image_url,
-                                    announcementLayout: a.layout_preset,
-                                    announcementDate: a.event_date,
+                        {/* Bible Linker */}
+                        <div className="p-2.5 rounded-lg studio-well space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                            <span>{isAr ? 'ربط قراءة كتابية' : 'Attach Scripture Passage'}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              value={biblePicker.translation}
+                              onChange={(e) =>
+                                setBiblePicker((b) => ({
+                                  ...b,
+                                  translation: e.target.value as BibleTranslationCode,
+                                }))
+                              }
+                              className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)]"
+                            >
+                              <option value="SVD">SVD</option>
+                              <option value="WEB">WEB</option>
+                            </select>
+                            <select
+                              value={biblePicker.bookCode}
+                              onChange={(e) => setBiblePicker((b) => ({ ...b, bookCode: e.target.value }))}
+                              className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)]"
+                            >
+                              {booksList.map((bk) => (
+                                <option key={bk.code} value={bk.code}>
+                                  {isAr ? bk.name_ar : bk.name_en}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              min={1}
+                              value={biblePicker.chapter}
+                              onChange={(e) =>
+                                setBiblePicker((b) => ({ ...b, chapter: Math.max(1, Number(e.target.value) || 1) }))
+                              }
+                              className="w-14 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
+                            />
+                            <input
+                              type="number"
+                              min={1}
+                              value={biblePicker.verseStart}
+                              onChange={(e) =>
+                                setBiblePicker((b) => ({ ...b, verseStart: Math.max(1, Number(e.target.value) || 1) }))
+                              }
+                              className="w-14 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
+                            />
+                            <span className="text-xs text-[var(--text-muted)]">-</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={biblePicker.verseEnd}
+                              onChange={(e) =>
+                                setBiblePicker((b) => ({ ...b, verseEnd: Math.max(1, Number(e.target.value) || 1) }))
+                              }
+                              className="w-14 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const bk = booksList.find((b) => b.code === biblePicker.bookCode);
+                                const label = `${isAr ? bk?.name_ar || biblePicker.bookCode : bk?.name_en || biblePicker.bookCode} ${biblePicker.chapter}:${biblePicker.verseStart}-${biblePicker.verseEnd}`;
+                                attachCueToSection(
+                                  sec.id,
+                                  {
+                                    itemType: 'bible',
+                                    title: label,
+                                    subtitle: biblePicker.translation,
+                                    bibleRef: { ...biblePicker, groupSize: 1 },
                                   },
-                                },
-                                a.title
-                              )
-                            }
-                            className="w-full text-start px-2 py-1 rounded hover:bg-[#1C2B50] text-[11px] text-[#F8F7F2] truncate"
-                          >
-                            {a.title}
-                          </button>
-                        ))}
+                                  label
+                                );
+                              }}
+                              className="studio-btn-primary px-2.5 py-1 rounded font-semibold text-xs cursor-pointer"
+                            >
+                              {isAr ? 'ربط' : 'Attach'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Hymns + Media + Announcements Quick Picks */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+                          <div className="p-2 rounded-lg studio-well space-y-1 max-h-36 overflow-y-auto">
+                            <div className="text-[11px] font-semibold text-[var(--accent-primary)] flex items-center gap-1">
+                              <Music className="w-3 h-3" />
+                              <span>{isAr ? 'الترانيم' : 'Hymns'}</span>
+                            </div>
+                            {filteredHymns.map((h) => (
+                              <button
+                                key={h.id}
+                                type="button"
+                                onClick={() =>
+                                  attachCueToSection(
+                                    sec.id,
+                                    { itemType: 'hymn', title: h.title, subtitle: h.category, hymnId: h.id },
+                                    h.title
+                                  )
+                                }
+                                className="w-full text-start px-2 py-1 rounded hover:bg-[var(--bg-surface-hover)] text-[11px] text-[var(--text-primary)] truncate cursor-pointer"
+                              >
+                                {h.title}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="p-2 rounded-lg studio-well space-y-1 max-h-36 overflow-y-auto">
+                            <div className="text-[11px] font-semibold text-[var(--accent-primary)] flex items-center gap-1">
+                              <FolderOpen className="w-3 h-3" />
+                              <span>{isAr ? 'الوسائط / PDF / PPTX' : 'Media / PDF / PPTX'}</span>
+                            </div>
+                            {filteredMedia.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() =>
+                                  attachCueToSection(
+                                    sec.id,
+                                    {
+                                      itemType:
+                                        m.media_type === 'presentation' ? 'pptx' : (m.media_type as ServicePlaylistItem['itemType']),
+                                      title: m.title,
+                                      subtitle: m.media_type,
+                                      mediaId: m.id,
+                                    },
+                                    m.title
+                                  )
+                                }
+                                className="w-full text-start px-2 py-1 rounded hover:bg-[var(--bg-surface-hover)] text-[11px] text-[var(--text-primary)] truncate cursor-pointer"
+                              >
+                                [{m.media_type}] {m.title}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="p-2 rounded-lg studio-well space-y-1 max-h-36 overflow-y-auto">
+                            <div className="text-[11px] font-semibold text-[var(--accent-primary)] flex items-center gap-1">
+                              <Megaphone className="w-3 h-3" />
+                              <span>{isAr ? 'الإعلانات' : 'Announcements'}</span>
+                            </div>
+                            {announcementsList.map((a) => (
+                              <button
+                                key={a.id}
+                                type="button"
+                                onClick={() =>
+                                  attachCueToSection(
+                                    sec.id,
+                                    {
+                                      itemType: 'announcement',
+                                      title: a.title,
+                                      subtitle: a.event_date,
+                                      announcementId: a.id,
+                                      customSlide: {
+                                        title: a.title,
+                                        body: a.body,
+                                        imageUrl: a.image_url,
+                                        announcementLayout: a.layout_preset,
+                                        announcementDate: a.event_date,
+                                      },
+                                    },
+                                    a.title
+                                  )
+                                }
+                                className="w-full text-start px-2 py-1 rounded hover:bg-[var(--bg-surface-hover)] text-[11px] text-[var(--text-primary)] truncate cursor-pointer"
+                              >
+                                {a.title}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             ))}
           </div>

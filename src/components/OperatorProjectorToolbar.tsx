@@ -42,14 +42,14 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
   return (
     <div
       data-testid="operator-projector-toolbar"
-      className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+      className="studio-surface rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
     >
-      {/* Left: Projector Window Lifecycle + Connection Status */}
+      {/* Projector Window Lifecycle + Connection Status */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={onOpenProjector}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+          className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Monitor className="w-3.5 h-3.5" />
           <span>{lang === 'ar' ? 'فتح البروجكتور' : 'Open Projector'}</span>
@@ -58,46 +58,51 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
         <button
           type="button"
           onClick={onFullscreenProjector}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#1C2B50] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] text-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Maximize2 className="w-3.5 h-3.5 text-[#D6B56D]" />
+          <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
           <span>{lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}</span>
         </button>
 
         <button
           type="button"
           onClick={onCloseProjector}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#101A38] hover:bg-red-500/15 border border-[rgba(214,181,109,0.18)] hover:border-red-500/40 text-slate-300 hover:text-red-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg hover:border-[var(--semantic-danger)] hover:text-[var(--semantic-danger)] whitespace-nowrap shrink-0 cursor-pointer"
         >
           <MonitorOff className="w-3.5 h-3.5" />
           <span>{lang === 'ar' ? 'إغلاق الشاشة' : 'Close Projector'}</span>
         </button>
 
-        <span className="text-xs text-slate-400 tabular-nums px-2 whitespace-nowrap shrink-0">
-          {lang === 'ar' ? 'شاشات متصلة:' : 'Projectors:'}{' '}
-          <strong className="text-slate-100 font-mono-tabular">{state.connectedProjectors}</strong>
+        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums px-2 whitespace-nowrap shrink-0">
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              state.connectedProjectors > 0 ? 'bg-[var(--semantic-success)]' : 'bg-[var(--text-muted)]'
+            }`}
+          />
+          <span>{lang === 'ar' ? 'شاشات متصلة:' : 'Projectors:'}</span>
+          <strong className="text-[var(--text-primary)] font-mono-tabular">{state.connectedProjectors}</strong>
         </span>
       </div>
 
-      {/* Center: Slide Navigation & Go Live */}
+      {/* Slide Navigation & Go Live */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={onPrev}
-          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium bg-[#1C2B50] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] text-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="studio-btn-secondary inline-flex items-center gap-1 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
           <span>{lang === 'ar' ? 'السابق' : 'Previous'}</span>
         </button>
 
-        <span className="text-xs font-mono-tabular text-slate-300 px-1.5 whitespace-nowrap shrink-0">
+        <span className="text-xs font-mono-tabular text-[var(--text-secondary)] px-1.5 whitespace-nowrap shrink-0">
           {state.slides.length > 0 ? `${state.currentSlideIndex + 1} / ${state.slides.length}` : '0 / 0'}
         </span>
 
         <button
           type="button"
           onClick={onNext}
-          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium bg-[#1C2B50] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] text-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="studio-btn-secondary inline-flex items-center gap-1 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           <span>{lang === 'ar' ? 'التالي' : 'Next'}</span>
           {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
@@ -107,7 +112,7 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
           <button
             type="button"
             onClick={onSendPreviewLive}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[var(--semantic-success)] text-white hover:opacity-90 rounded-lg transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'إرسال المعاينة للبث' : 'Go Live'}</span>
@@ -115,15 +120,15 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
         )}
       </div>
 
-      {/* Right: Black, Clear Text, Freeze, Hide/Show */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Output Overrides: Black, Clear Text, Freeze, Hide/Show */}
+      <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           onClick={() => onUpdateControls({ isBlackScreen: !state.isBlackScreen })}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             state.isBlackScreen
-              ? 'bg-red-500/20 border-red-400 text-red-200'
-              : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300 hover:text-white'
+              ? 'bg-[color-mix(in_srgb,var(--semantic-danger)_14%,transparent)] border-[var(--semantic-danger)] text-[var(--semantic-danger)] font-semibold'
+              : 'studio-btn-secondary'
           }`}
         >
           <Square className="w-3.5 h-3.5" />
@@ -133,10 +138,10 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
         <button
           type="button"
           onClick={() => onUpdateControls({ isBlankScreen: !state.isBlankScreen })}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             state.isBlankScreen
-              ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-              : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300 hover:text-white'
+              ? 'bg-[color-mix(in_srgb,var(--semantic-warning)_16%,transparent)] border-[var(--semantic-warning)] text-[var(--semantic-warning)] font-semibold'
+              : 'studio-btn-secondary'
           }`}
         >
           <Eraser className="w-3.5 h-3.5" />
@@ -146,10 +151,10 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
         <button
           type="button"
           onClick={() => onUpdateControls({ isFrozen: !state.isFrozen })}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             state.isFrozen
-              ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-              : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300 hover:text-white'
+              ? 'bg-[color-mix(in_srgb,var(--accent-secondary)_16%,transparent)] border-[var(--accent-secondary)] text-[var(--accent-secondary)] font-semibold'
+              : 'studio-btn-secondary'
           }`}
         >
           <Snowflake className="w-3.5 h-3.5" />
@@ -159,7 +164,7 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
         <button
           type="button"
           onClick={() => onUpdateControls({ isPresenting: !state.isPresenting })}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-slate-300 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           {state.isPresenting ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           <span>{state.isPresenting ? (lang === 'ar' ? 'إخفاء' : 'Hide') : lang === 'ar' ? 'إظهار' : 'Show'}</span>

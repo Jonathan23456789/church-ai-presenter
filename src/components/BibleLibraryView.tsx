@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Copy, Check, Star, FolderPlus, MonitorPlay, Search, Download, Eye, ListPlus } from 'lucide-react';
 import { useT } from '../i18n';
+import { useToast } from './ui/ToastProvider';
+import { SectionTransition } from './ui/MotionPrimitives';
 import type {
   BibleBook,
   BibleTranslation,
@@ -54,6 +56,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
   onRefreshState,
 }) => {
   const t = useT(lang);
+  const { pushToast } = useToast();
   const [translation, setTranslation] = useState<BibleTranslationCode>(defaultTranslation);
   const [compareMode, setCompareMode] = useState(false);
   const [bilingualRows, setBilingualRows] = useState<BilingualVerseComparisonRow[]>([]);
@@ -228,6 +231,10 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
         groupSize: combineOnSlide ? list.length : 1,
       },
     });
+    pushToast(
+      lang === 'ar' ? `تمت إضافة ${bookName} ${first.chapter}:${rangeStr} إلى القائمة.` : `Added ${bookName} ${first.chapter}:${rangeStr} to playlist.`,
+      'success'
+    );
   };
 
   const handleCopyVerse = async (verse: BibleVerse) => {
@@ -236,6 +243,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
     await navigator.clipboard.writeText(formatted);
     const key = `${verse.book_code}-${verse.chapter}-${verse.verse}`;
     setCopiedId(key);
+    pushToast(lang === 'ar' ? 'تم نسخ الآية مع الشاهد.' : 'Verse copied with reference.', 'info');
     setTimeout(() => setCopiedId(null), 1500);
   };
 
@@ -277,6 +285,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
     setNewCollectionName('');
     const updated = await fetch('/api/bible/collections').then((r) => r.json());
     setCollections(updated || []);
+    pushToast(lang === 'ar' ? 'تم إنشاء مجموعة الآيات.' : 'Verse collection created.', 'success');
   };
 
   const handleAddSelectedToCollection = async (collectionId: number) => {
@@ -294,6 +303,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
     });
     const updated = await fetch('/api/bible/collections').then((r) => r.json());
     setCollections(updated || []);
+    pushToast(lang === 'ar' ? 'تمت إضافة التحديد إلى المجموعة.' : 'Selection added to collection.', 'success');
   };
 
   const isFavorited = (v: BibleVerse) =>
@@ -304,26 +314,28 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header & Translation Switcher */}
-      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">{t.bible.title}</h2>
+          <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">{t.bible.title}</h2>
           {currentTranslationObj && (
-            <p className="text-xs text-slate-400 mt-1 tabular-nums">
+            <p className="text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
               {currentTranslationObj.name_ar} · {currentTranslationObj.book_count} {lang === 'ar' ? 'سفر' : 'books'} · {currentTranslationObj.chapter_count} {lang === 'ar' ? 'إصحاح' : 'chapters'} · {currentTranslationObj.verse_count.toLocaleString()} {lang === 'ar' ? 'آية' : 'verses'} · {currentTranslationObj.license}
             </p>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#101A38] rounded-lg border border-[rgba(214,181,109,0.18)]">
+          <div className="flex items-center gap-1 p-1 studio-well rounded-xl">
             <button
               type="button"
               onClick={() => {
                 setCompareMode(false);
                 setTranslation('SVD');
               }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                !compareMode && translation === 'SVD' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300 hover:text-white'
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                !compareMode && translation === 'SVD'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               SVD · عربي
@@ -334,8 +346,10 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                 setCompareMode(false);
                 setTranslation('WEB');
               }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                !compareMode && translation === 'WEB' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300 hover:text-white'
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                !compareMode && translation === 'WEB'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               WEB · English
@@ -344,20 +358,24 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
               type="button"
               data-testid="bible-compare-toggle"
               onClick={() => setCompareMode((c) => !c)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                compareMode ? 'bg-[#38B982] text-slate-950' : 'text-[#D6B56D] hover:bg-[#1C2B50]'
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                compareMode
+                  ? 'bg-[var(--semantic-success)] text-white shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--accent-primary)] hover:bg-[var(--bg-surface-hover)]'
               }`}
             >
               {lang === 'ar' ? 'مقارنة SVD | WEB' : 'Compare SVD | WEB'}
             </button>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-[#101A38] rounded-lg border border-[rgba(214,181,109,0.18)]">
+          <div className="flex items-center gap-1 p-1 studio-well rounded-xl">
             <button
               type="button"
               onClick={() => setSidePanel('chapter')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                sidePanel === 'chapter' ? 'bg-[#1C2B50] text-white' : 'text-slate-400 hover:text-white'
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sidePanel === 'chapter'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5 inline me-1" />
@@ -366,8 +384,10 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
             <button
               type="button"
               onClick={() => setSidePanel('favorites')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                sidePanel === 'favorites' ? 'bg-[#1C2B50] text-white' : 'text-slate-400 hover:text-white'
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sidePanel === 'favorites'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Star className="w-3.5 h-3.5 inline me-1" />
@@ -376,8 +396,10 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
             <button
               type="button"
               onClick={() => setSidePanel('collections')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                sidePanel === 'collections' ? 'bg-[#1C2B50] text-white' : 'text-slate-400 hover:text-white'
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sidePanel === 'collections'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <FolderPlus className="w-3.5 h-3.5 inline me-1" />
@@ -390,19 +412,19 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
       {/* Search Bar */}
       <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-[240px]">
-          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+          <Search className="w-4 h-4 text-[var(--text-muted)] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t.bible.searchPlaceholder}
             aria-label={t.bible.searchPlaceholder}
-            className="w-full bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg ps-9 pe-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#D6B56D]"
+            className="w-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl ps-10 pe-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] shadow-[var(--shadow-sm)]"
           />
         </div>
         <button
           type="submit"
-          className="px-4 py-2.5 text-xs font-medium bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap shrink-0"
+          className="px-4 py-2.5 text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
         >
           {t.actions.search}
         </button>
@@ -413,427 +435,441 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
               setSearchResults(null);
               setSearchQuery('');
             }}
-            className="px-4 py-2.5 text-xs font-medium bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-300 rounded-lg whitespace-nowrap shrink-0"
+            className="px-4 py-2.5 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
           >
             {lang === 'ar' ? 'مسح البحث' : 'Clear'}
           </button>
         )}
       </form>
 
-      {sidePanel === 'favorites' ? (
-        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3">
-          <h3 className="text-base font-semibold text-slate-100">{t.bible.favorites}</h3>
-          {favorites.length === 0 ? (
-            <p className="text-sm text-slate-400">
-              {lang === 'ar' ? 'لم تقم بإضافة آيات مفضلة بعد. اضغط على أيقونة النجمة بجانب أي آية.' : 'No favorite verses yet. Click the star icon beside any verse.'}
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {favorites.map((fav, idx) => (
-                <div key={idx} className="p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-medium text-[#D6B56D] tabular-nums">
-                      {fav.translation_code === 'SVD' ? fav.book_name_ar : fav.book_name_en} {fav.chapter}:{fav.verse} · {fav.translation_code}
+      <SectionTransition transitionKey={searchResults ? 'search' : sidePanel}>
+        {sidePanel === 'favorites' ? (
+          <div className="studio-surface rounded-2xl p-5 space-y-3">
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">{t.bible.favorites}</h3>
+            {favorites.length === 0 ? (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {lang === 'ar' ? 'لم تقم بإضافة آيات مفضلة بعد. اضغط على أيقونة النجمة بجانب أي آية.' : 'No favorite verses yet. Click the star icon beside any verse.'}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {favorites.map((fav, idx) => (
+                  <div key={idx} className="p-3.5 studio-well rounded-xl flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
+                        {fav.translation_code === 'SVD' ? fav.book_name_ar : fav.book_name_en} {fav.chapter}:{fav.verse} · {fav.translation_code}
+                      </div>
+                      <p className="text-sm text-[var(--text-primary)] mt-1 leading-relaxed">{fav.text}</p>
                     </div>
-                    <p className="text-sm text-slate-200 mt-1">{fav.text}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTranslation(fav.translation_code);
-                      setSelectedBook(fav.book_code);
-                      setSelectedChapter(fav.chapter);
-                      setSelectedVerseNums([fav.verse]);
-                      setSidePanel('chapter');
-                    }}
-                    className="px-3 py-1.5 text-xs font-medium bg-[#1C2B50] text-slate-200 rounded-md border border-[rgba(214,181,109,0.18)] whitespace-nowrap shrink-0"
-                  >
-                    {lang === 'ar' ? 'فتح' : 'Open'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : sidePanel === 'collections' ? (
-        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
-          <form onSubmit={handleCreateCollection} className="flex gap-2">
-            <input
-              type="text"
-              value={newCollectionName}
-              onChange={(e) => setNewCollectionName(e.target.value)}
-              placeholder={lang === 'ar' ? 'اسم مجموعة الآيات الجديدة...' : 'New verse collection name...'}
-              className="flex-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-sm text-slate-100"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-medium bg-[#D6B56D] text-slate-950 rounded-lg whitespace-nowrap shrink-0"
-            >
-              {t.bible.newCollection}
-            </button>
-          </form>
-
-          {collections.length === 0 ? (
-            <p className="text-sm text-slate-400">
-              {lang === 'ar' ? 'أنشئ مجموعة لحفظ آيات العظة أو الخدمة.' : 'Create a collection to organize sermon verses.'}
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {collections.map((c) => (
-                <div key={c.id} className="p-4 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-semibold text-slate-100">{c.name}</h4>
-                    <button
-                      type="button"
-                      onClick={() => handleAddSelectedToCollection(c.id)}
-                      className="px-2.5 py-1 text-xs bg-[#1C2B50] text-[#D6B56D] rounded border border-[rgba(214,181,109,0.18)]"
-                    >
-                      {lang === 'ar' ? '+ إضافة التحديد الحالي' : '+ Add Current'}
-                    </button>
-                  </div>
-                  <div className="space-y-1">
-                    {c.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setTranslation(item.translation_code);
-                          setSelectedBook(item.book_code);
-                          setSelectedChapter(item.chapter);
-                          setSelectedVerseNums([item.verse_start]);
-                          setSidePanel('chapter');
-                        }}
-                        className="block w-full text-start text-xs text-slate-300 hover:text-[#D6B56D] py-1"
-                      >
-                        {item.translation_code === 'SVD' ? item.book_name_ar : item.book_name_en} {item.chapter}:{item.verse_start}
-                        {item.verse_end > item.verse_start ? `-${item.verse_end}` : ''} · {item.translation_code}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : searchResults ? (
-        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3">
-          <div className="text-sm font-medium text-slate-300 tabular-nums">
-            {lang === 'ar' ? `نتائج البحث: ${searchResults.length} آية` : `Search results: ${searchResults.length} verses`}
-          </div>
-          {searchResults.length === 0 ? (
-            <p className="text-sm text-slate-400">
-              {lang === 'ar' ? 'لم يتم العثور على آيات مطابقة.' : 'No matching verses found.'}
-            </p>
-          ) : (
-            <div className="space-y-2 max-h-[560px] overflow-y-auto">
-              {searchResults.map((v) => (
-                <div
-                  key={`${v.translation_code}-${v.book_code}-${v.chapter}-${v.verse}`}
-                  className="p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg flex items-start justify-between gap-4"
-                >
-                  <div>
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedBook(v.book_code);
-                        setSelectedChapter(v.chapter);
-                        setSelectedVerseNums([v.verse]);
-                        setSearchResults(null);
+                        setTranslation(fav.translation_code);
+                        setSelectedBook(fav.book_code);
+                        setSelectedChapter(fav.chapter);
+                        setSelectedVerseNums([fav.verse]);
+                        setSidePanel('chapter');
                       }}
-                      className="text-xs font-semibold text-[#D6B56D] hover:underline tabular-nums"
+                      className="px-3 py-1.5 text-xs font-medium studio-btn-secondary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      {translation === 'SVD' ? v.book_name_ar : v.book_name_en} {v.chapter}:{v.verse}
+                      {lang === 'ar' ? 'فتح' : 'Open'}
                     </button>
-                    <p
-                      dir={translation === 'SVD' ? 'rtl' : 'ltr'}
-                      className={`mt-1 text-sm text-slate-200 ${translation === 'SVD' ? 'font-scripture-ar text-base' : ''}`}
-                    >
-                      {v.text}
-                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onPresentVerses([v], translation, 1)}
-                    className="px-3 py-1.5 text-xs font-medium bg-[#D6B56D] text-slate-950 rounded-md hover:bg-amber-400 whitespace-nowrap shrink-0"
-                  >
-                    {t.actions.present}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : (
-        /* Main 3-Column Bible Reader: Books | Chapters | Verses */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          {/* Books List (3 cols) */}
-          <aside className="lg:col-span-3 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 flex flex-col">
-            <div className="flex items-center gap-1 p-1 bg-[#101A38] rounded-lg border border-[rgba(214,181,109,0.18)] mb-3">
-              {(['ALL', 'OT', 'NT'] as const).map((tCode) => (
-                <button
-                  key={tCode}
-                  type="button"
-                  onClick={() => setTestament(tCode)}
-                  className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    testament === tCode ? 'bg-[#1C2B50] text-white' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {tCode === 'ALL' ? (lang === 'ar' ? '٦٦' : 'All') : tCode === 'OT' ? t.bible.oldTestament : t.bible.newTestament}
-                </button>
-              ))}
-            </div>
-            <div className="overflow-y-auto max-h-[540px] space-y-1">
-              {filteredBooks.map((book) => (
-                <button
-                  key={book.code}
-                  type="button"
-                  onClick={() => {
-                    setSelectedBook(book.code);
-                    setSelectedChapter(1);
-                    setSelectedVerseNums([1]);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                    selectedBook === book.code
-                      ? 'bg-[#D6B56D] text-slate-950'
-                      : 'text-slate-300 hover:bg-[#1C2B50]'
-                  }`}
-                >
-                  <span className="truncate">{translation === 'SVD' ? book.name_ar : book.name_en}</span>
-                  <span className="font-mono-tabular opacity-75 shrink-0">{book.chapter_count}</span>
-                </button>
-              ))}
-            </div>
-          </aside>
-
-          {/* Chapter Grid + Verses Reader (9 cols) */}
-          <section className="lg:col-span-9 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 flex flex-col">
-            {/* Chapters Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[rgba(214,181,109,0.18)]">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">
-                  {currentBookObj ? (translation === 'SVD' ? currentBookObj.name_ar : currentBookObj.name_en) : selectedBook} —{' '}
-                  <span className="tabular-nums">{lang === 'ar' ? `الإصحاح ${selectedChapter}` : `Chapter ${selectedChapter}`}</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                  {chapterVerses.length} {lang === 'ar' ? 'آية' : 'verses'} · {translation}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCombineOnSlide((c) => !c)}
-                  className="px-3 py-1.5 text-xs font-medium bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-slate-300 rounded-lg whitespace-nowrap shrink-0"
-                >
-                  {combineOnSlide ? t.bible.presentCombined : t.bible.presentSeparate}
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePresentSelected}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap shrink-0"
-                >
-                  <MonitorPlay className="w-3.5 h-3.5" />
-                  <span>
-                    {t.bible.presentSelected} ({selectedVerseNums.length})
-                  </span>
-                </button>
-                {onPreviewVerses && (
-                  <button
-                    type="button"
-                    onClick={handlePreviewSelected}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 hover:border-emerald-400 rounded-lg whitespace-nowrap shrink-0"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
-                  </button>
-                )}
-                {onAddPlaylistCue && (
-                  <button
-                    type="button"
-                    onClick={handleAddSelectedToPlaylist}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 hover:border-[#D6B56D] rounded-lg whitespace-nowrap shrink-0"
-                  >
-                    <ListPlus className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'للقائمة' : 'Playlist'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onPresentVerses(chapterVerses, translation, 1)}
-                  className="px-3 py-2 text-xs font-medium bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg hover:bg-slate-700 whitespace-nowrap shrink-0"
-                >
-                  {t.bible.presentChapter}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportChapter}
-                  aria-label={t.actions.export}
-                  className="p-2 bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-300 hover:text-white rounded-lg"
-                >
-                  <Download className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Chapter Numbers */}
-            <div className="flex flex-wrap gap-1.5 pb-4 mb-4 border-b border-[rgba(214,181,109,0.18)] max-h-28 overflow-y-auto">
-              {Array.from({ length: currentBookObj?.chapter_count || 1 }, (_, i) => i + 1).map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  onClick={() => {
-                    setSelectedChapter(ch);
-                    setSelectedVerseNums([1]);
-                  }}
-                  className={`w-8 h-8 text-xs font-mono-tabular rounded-md border transition-colors ${
-                    selectedChapter === ch
-                      ? 'bg-[#D6B56D] border-[#D6B56D] text-slate-950 font-semibold'
-                      : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300 hover:border-white/25'
-                  }`}
-                >
-                  {ch}
-                </button>
-              ))}
-            </div>
-
-            {/* Recent Bible Usage Quick Chips */}
-            {recentUsage.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pb-3 mb-3 border-b border-[rgba(214,181,109,0.14)] text-[11px]">
-                <span className="text-[#8994AA]">{lang === 'ar' ? 'الأكثر استخداماً:' : 'Recent:'}</span>
-                {recentUsage.map((u, idx) => (
-                  <button
-                    key={`${u.ref_label}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      setSelectedBook(u.book_code);
-                      setSelectedChapter(u.chapter);
-                      setSelectedVerseNums([u.verse_start]);
-                    }}
-                    className="px-2 py-0.5 rounded bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[#D6B56D] hover:border-[#D6B56D]"
-                  >
-                    {u.ref_label} ({u.usage_count}×)
-                  </button>
                 ))}
               </div>
             )}
+          </div>
+        ) : sidePanel === 'collections' ? (
+          <div className="studio-surface rounded-2xl p-5 space-y-4">
+            <form onSubmit={handleCreateCollection} className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={newCollectionName}
+                onChange={(e) => setNewCollectionName(e.target.value)}
+                placeholder={lang === 'ar' ? 'اسم مجموعة الآيات الجديدة...' : 'New verse collection name...'}
+                className="flex-1 min-w-[200px] bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl px-3.5 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {t.bible.newCollection}
+              </button>
+            </form>
 
-            {/* Verses List (Single OR Side-by-Side Comparison) */}
-            <div className="flex-1 overflow-y-auto max-h-[420px] space-y-2 pe-1">
-              {loadingChapter ? (
-                <div className="text-sm text-slate-400 py-8 text-center">
-                  {lang === 'ar' ? 'جاري تحميل الإصحاح...' : 'Loading chapter...'}
-                </div>
-              ) : compareMode ? (
-                bilingualRows.map((row) => {
-                  const selected = selectedVerseNums.includes(row.verse);
-                  return (
-                    <div
-                      key={row.verse}
-                      onClick={() => toggleVerseSelection(row.verse)}
-                      className={`p-3 rounded-lg border cursor-pointer transition-colors space-y-2 ${
-                        selected
-                          ? 'bg-[#D6B56D]/10 border-[#D6B56D]/50'
-                          : 'bg-[#101A38]/70 border-white/5 hover:border-white/15'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-tabular text-xs font-bold text-[#D6B56D]">
-                          {row.bookNameAr} / {row.bookNameEn} {selectedChapter}:{row.verse}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handlePresentBilingual(row.verse, row.verse);
-                          }}
-                          className="px-2.5 py-1 text-[11px] font-semibold bg-[#D6B56D] text-slate-950 rounded hover:bg-[#B8954E]"
-                        >
-                          {lang === 'ar' ? 'عرض ثنائي' : 'Present Bilingual'}
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                        <p dir="rtl" className="text-base font-scripture-ar text-[#F8F7F2] leading-relaxed border-e border-[rgba(214,181,109,0.14)] pe-3">
-                          {row.svdText}
-                        </p>
-                        <p dir="ltr" className="text-sm text-[#AAB4C9] leading-relaxed">
-                          {row.webText}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                chapterVerses.map((v) => {
-                  const selected = selectedVerseNums.includes(v.verse);
-                  const fav = isFavorited(v);
-                  const copyKey = `${v.book_code}-${v.chapter}-${v.verse}`;
-                  return (
-                    <div
-                      key={v.id}
-                      className={`p-3 rounded-lg border transition-colors flex items-start justify-between gap-3 ${
-                        selected
-                          ? 'bg-[#D6B56D]/10 border-[#D6B56D]/40'
-                          : 'bg-[#101A38]/70 border-white/5 hover:border-white/15'
-                      }`}
-                    >
+            {collections.length === 0 ? (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {lang === 'ar' ? 'أنشئ مجموعة لحفظ آيات العظة أو الخدمة.' : 'Create a collection to organize sermon verses.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {collections.map((c) => (
+                  <div key={c.id} className="p-4 studio-well rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-semibold text-[var(--text-primary)]">{c.name}</h4>
                       <button
                         type="button"
-                        onClick={() => toggleVerseSelection(v.verse)}
-                        dir={translation === 'SVD' ? 'rtl' : 'ltr'}
-                        className="flex-1 text-start flex items-baseline gap-2.5"
+                        onClick={() => handleAddSelectedToCollection(c.id)}
+                        className="px-2.5 py-1 text-xs font-medium bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--accent-primary)]/25 rounded-lg hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
                       >
-                        <span className="font-mono-tabular text-xs font-semibold text-[#D6B56D] shrink-0">
-                          {v.verse}
-                        </span>
-                        <span
-                          className={`text-slate-100 leading-relaxed ${
-                            translation === 'SVD' ? 'font-scripture-ar text-lg' : 'text-sm'
-                          }`}
-                        >
-                          {v.text}
-                        </span>
+                        {lang === 'ar' ? '+ إضافة التحديد الحالي' : '+ Add Current'}
                       </button>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onPresentVerses([v], translation, 1)}
-                          aria-label={`Present verse ${v.verse}`}
-                          className="px-2.5 py-1 text-xs font-medium bg-[#1C2B50] hover:bg-[#D6B56D] hover:text-slate-950 text-slate-200 rounded transition-colors"
-                        >
-                          {t.actions.present}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFav(v)}
-                          aria-label={`Favorite verse ${v.verse}`}
-                          className={`p-1.5 rounded hover:bg-white/5 ${fav ? 'text-[#D6B56D]' : 'text-slate-500'}`}
-                        >
-                          <Star className="w-3.5 h-3.5" fill={fav ? 'currentColor' : 'none'} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyVerse(v)}
-                          aria-label={`Copy verse ${v.verse}`}
-                          className="p-1.5 rounded text-slate-500 hover:text-slate-200 hover:bg-white/5"
-                        >
-                          {copiedId === copyKey ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
                     </div>
-                  );
-                })
-              )}
-            </div>
-
-            {currentTranslationObj && (
-              <div className="mt-4 pt-3 border-t border-[rgba(214,181,109,0.18)] text-xs text-slate-400">
-                {t.bible.licenseLabel}: {currentTranslationObj.attribution} · {currentTranslationObj.source_name}
+                    <div className="space-y-1">
+                      {c.items.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setTranslation(item.translation_code);
+                            setSelectedBook(item.book_code);
+                            setSelectedChapter(item.chapter);
+                            setSelectedVerseNums([item.verse_start]);
+                            setSidePanel('chapter');
+                          }}
+                          className="block w-full text-start text-xs text-[var(--text-secondary)] hover:text-[var(--accent-primary)] py-1 transition-colors cursor-pointer"
+                        >
+                          {item.translation_code === 'SVD' ? item.book_name_ar : item.book_name_en} {item.chapter}:{item.verse_start}
+                          {item.verse_end > item.verse_start ? `-${item.verse_end}` : ''} · {item.translation_code}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
-          </section>
-        </div>
-      )}
+          </div>
+        ) : searchResults ? (
+          <div className="studio-surface rounded-2xl p-5 space-y-3">
+            <div className="text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+              {lang === 'ar' ? `نتائج البحث: ${searchResults.length} آية` : `Search results: ${searchResults.length} verses`}
+            </div>
+            {searchResults.length === 0 ? (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {lang === 'ar' ? 'لم يتم العثور على آيات مطابقة.' : 'No matching verses found.'}
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[560px] overflow-y-auto pe-1">
+                {searchResults.map((v) => (
+                  <div
+                    key={`${v.translation_code}-${v.book_code}-${v.chapter}-${v.verse}`}
+                    className="p-3.5 studio-well rounded-xl flex items-start justify-between gap-4"
+                  >
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBook(v.book_code);
+                          setSelectedChapter(v.chapter);
+                          setSelectedVerseNums([v.verse]);
+                          setSearchResults(null);
+                        }}
+                        className="text-xs font-semibold text-[var(--accent-primary)] hover:underline tabular-nums cursor-pointer"
+                      >
+                        {translation === 'SVD' ? v.book_name_ar : v.book_name_en} {v.chapter}:{v.verse}
+                      </button>
+                      <p
+                        dir={translation === 'SVD' ? 'rtl' : 'ltr'}
+                        className={`mt-1 text-sm text-[var(--text-primary)] leading-relaxed ${translation === 'SVD' ? 'font-scripture-ar text-base' : ''}`}
+                      >
+                        {v.text}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onPresentVerses([v], translation, 1)}
+                      className="px-3 py-1.5 text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {t.actions.present}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Main 3-Column Bible Reader: Books | Chapters | Verses */
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            {/* Books List (3 cols) */}
+            <aside className="lg:col-span-3 studio-surface rounded-2xl p-4 flex flex-col">
+              <div className="flex items-center gap-1 p-1 studio-well rounded-xl mb-3">
+                {(['ALL', 'OT', 'NT'] as const).map((tCode) => (
+                  <button
+                    key={tCode}
+                    type="button"
+                    onClick={() => setTestament(tCode)}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      testament === tCode
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-semibold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {tCode === 'ALL' ? (lang === 'ar' ? '٦٦' : 'All') : tCode === 'OT' ? t.bible.oldTestament : t.bible.newTestament}
+                  </button>
+                ))}
+              </div>
+              <div className="overflow-y-auto max-h-[540px] space-y-1 pe-0.5">
+                {filteredBooks.map((book) => (
+                  <button
+                    key={book.code}
+                    type="button"
+                    onClick={() => {
+                      setSelectedBook(book.code);
+                      setSelectedChapter(1);
+                      setSelectedVerseNums([1]);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                      selectedBook === book.code
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold shadow-[var(--shadow-sm)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="truncate">{translation === 'SVD' ? book.name_ar : book.name_en}</span>
+                    <span className="font-mono-tabular opacity-80 shrink-0">{book.chapter_count}</span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+
+            {/* Chapter Grid + Verses Reader (9 cols) */}
+            <section className="lg:col-span-9 studio-surface rounded-2xl p-5 flex flex-col">
+              {/* Chapters Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[var(--border-hairline)]">
+                <div>
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    {currentBookObj ? (translation === 'SVD' ? currentBookObj.name_ar : currentBookObj.name_en) : selectedBook} —{' '}
+                    <span className="tabular-nums">{lang === 'ar' ? `الإصحاح ${selectedChapter}` : `Chapter ${selectedChapter}`}</span>
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                    {chapterVerses.length} {lang === 'ar' ? 'آية' : 'verses'} · {translation}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCombineOnSlide((c) => !c)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      combineOnSlide
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/40 text-[var(--accent-primary)] font-semibold'
+                        : 'studio-btn-secondary'
+                    }`}
+                  >
+                    {combineOnSlide ? t.bible.presentCombined : t.bible.presentSeparate}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePresentSelected}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <MonitorPlay className="w-3.5 h-3.5" />
+                    <span>
+                      {t.bible.presentSelected} ({selectedVerseNums.length})
+                    </span>
+                  </button>
+                  {onPreviewVerses && (
+                    <button
+                      type="button"
+                      onClick={handlePreviewSelected}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
+                    </button>
+                  )}
+                  {onAddPlaylistCue && (
+                    <button
+                      type="button"
+                      onClick={handleAddSelectedToPlaylist}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <ListPlus className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'للقائمة' : 'Playlist'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onPresentVerses(chapterVerses, translation, 1)}
+                    className="px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {t.bible.presentChapter}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportChapter}
+                    aria-label={t.actions.export}
+                    className="p-2 studio-btn-secondary rounded-xl cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Chapter Numbers */}
+              <div className="flex flex-wrap gap-1.5 pb-4 mb-4 border-b border-[var(--border-hairline)] max-h-28 overflow-y-auto">
+                {Array.from({ length: currentBookObj?.chapter_count || 1 }, (_, i) => i + 1).map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => {
+                      setSelectedChapter(ch);
+                      setSelectedVerseNums([1]);
+                    }}
+                    className={`w-8 h-8 text-xs font-mono-tabular rounded-lg border transition-colors cursor-pointer ${
+                      selectedChapter === ch
+                        ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold shadow-[var(--shadow-sm)]'
+                        : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    {ch}
+                  </button>
+                ))}
+              </div>
+
+              {/* Recent Bible Usage Quick Chips */}
+              {recentUsage.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pb-3 mb-3 border-b border-[var(--border-hairline)] text-[11px]">
+                  <span className="text-[var(--text-muted)] font-medium">{lang === 'ar' ? 'الأكثر استخداماً:' : 'Recent:'}</span>
+                  {recentUsage.map((u, idx) => (
+                    <button
+                      key={`${u.ref_label}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBook(u.book_code);
+                        setSelectedChapter(u.chapter);
+                        setSelectedVerseNums([u.verse_start]);
+                      }}
+                      className="px-2.5 py-0.5 rounded-lg bg-[var(--accent-tint)] border border-[var(--accent-primary)]/20 text-[var(--accent-primary)] font-medium hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                    >
+                      {u.ref_label} ({u.usage_count}×)
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Verses List (Single OR Side-by-Side Comparison) */}
+              <div className="flex-1 overflow-y-auto max-h-[420px] space-y-2 pe-1">
+                {loadingChapter ? (
+                  <div className="text-sm text-[var(--text-secondary)] py-8 text-center">
+                    {lang === 'ar' ? 'جاري تحميل الإصحاح...' : 'Loading chapter...'}
+                  </div>
+                ) : compareMode ? (
+                  bilingualRows.map((row) => {
+                    const selected = selectedVerseNums.includes(row.verse);
+                    return (
+                      <div
+                        key={row.verse}
+                        onClick={() => toggleVerseSelection(row.verse)}
+                        className={`p-3.5 rounded-xl border cursor-pointer transition-colors space-y-2 ${
+                          selected
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45'
+                            : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-tabular text-xs font-bold text-[var(--accent-primary)]">
+                            {row.bookNameAr} / {row.bookNameEn} {selectedChapter}:{row.verse}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlePresentBilingual(row.verse, row.verse);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold studio-btn-primary rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'عرض ثنائي' : 'Present Bilingual'}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                          <p dir="rtl" className="text-base font-scripture-ar text-[var(--text-primary)] leading-relaxed border-e border-[var(--border-hairline)] pe-3">
+                            {row.svdText}
+                          </p>
+                          <p dir="ltr" className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                            {row.webText}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  chapterVerses.map((v) => {
+                    const selected = selectedVerseNums.includes(v.verse);
+                    const fav = isFavorited(v);
+                    const copyKey = `${v.book_code}-${v.chapter}-${v.verse}`;
+                    return (
+                      <div
+                        key={v.id}
+                        className={`p-3.5 rounded-xl border transition-colors flex items-start justify-between gap-3 ${
+                          selected
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45'
+                            : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleVerseSelection(v.verse)}
+                          dir={translation === 'SVD' ? 'rtl' : 'ltr'}
+                          className="flex-1 text-start flex items-baseline gap-2.5 cursor-pointer"
+                        >
+                          <span className="font-mono-tabular text-xs font-bold text-[var(--accent-primary)] shrink-0">
+                            {v.verse}
+                          </span>
+                          <span
+                            className={`text-[var(--text-primary)] leading-relaxed ${
+                              translation === 'SVD' ? 'font-scripture-ar text-lg' : 'text-sm'
+                            }`}
+                          >
+                            {v.text}
+                          </span>
+                        </button>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onPresentVerses([v], translation, 1)}
+                            aria-label={`Present verse ${v.verse}`}
+                            className="px-2.5 py-1 text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-primary-fg)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] rounded-lg transition-colors cursor-pointer"
+                          >
+                            {t.actions.present}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFav(v)}
+                            aria-label={`Favorite verse ${v.verse}`}
+                            className={`p-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer ${
+                              fav ? 'text-[var(--semantic-warning)]' : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            <Star className="w-3.5 h-3.5" fill={fav ? 'currentColor' : 'none'} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyVerse(v)}
+                            aria-label={`Copy verse ${v.verse}`}
+                            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
+                          >
+                            {copiedId === copyKey ? (
+                              <Check className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {currentTranslationObj && (
+                <div className="mt-4 pt-3 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
+                  {t.bible.licenseLabel}: {currentTranslationObj.attribution} · {currentTranslationObj.source_name}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </SectionTransition>
     </div>
   );
 };

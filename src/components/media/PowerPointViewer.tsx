@@ -98,14 +98,14 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
   return (
     <div
       ref={stageContainerRef}
-      className="fixed inset-0 z-50 bg-[#070A10] text-slate-100 flex flex-col overflow-hidden"
+      className="fixed inset-0 z-50 bg-[#0B0D10] text-slate-100 flex flex-col overflow-hidden"
       role="dialog"
       aria-label={item.title}
     >
       {/* Top Toolbar */}
-      <header className="px-4 py-3 border-b border-[rgba(214,181,109,0.18)] bg-[#141F3D] flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <header className="px-4 py-3 border-b border-white/10 bg-[#14171C] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <Presentation className="w-5 h-5 text-[#D6B56D] shrink-0" />
+          <Presentation className="w-5 h-5 text-[var(--accent-primary)] shrink-0" />
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-slate-100 truncate">{item.title}</h3>
             <p className="text-[11px] text-slate-400 tabular-nums">
@@ -117,7 +117,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Zoom Controls */}
-          <div className="inline-flex items-center gap-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-2 py-1">
+          <div className="inline-flex items-center gap-1 bg-[#1D2128] border border-white/10 rounded-lg px-2 py-1">
             <button
               type="button"
               onClick={() => setZoomPct((z) => Math.max(50, z - 15))}
@@ -142,8 +142,8 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
             onClick={() => setPresenterMode((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               presenterMode
-                ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]'
-                : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] text-slate-200 hover:border-white/25'
+                ? 'bg-[var(--accent-primary)]/20 border-[var(--accent-primary)] text-white'
+                : 'bg-[#1D2128] border-white/15 text-slate-200 hover:border-white/30'
             }`}
           >
             <LayoutPanelLeft className="w-3.5 h-3.5" />
@@ -153,7 +153,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
           <button
             type="button"
             onClick={() => onOpenChurchMode(item, currentIndex)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/60 text-slate-200 rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1D2128] border border-white/15 hover:border-white/30 text-slate-200 rounded-lg whitespace-nowrap"
           >
             <Maximize2 className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'وضع عرض الكنيسة' : 'Church Mode'}</span>
@@ -162,7 +162,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
           <button
             type="button"
             onClick={() => onProjectToScreen(item, currentIndex)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 hover:bg-amber-400 rounded-lg whitespace-nowrap"
+            className="studio-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <MonitorPlay className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'عرض على البروجكتور' : 'Project to Screen'}</span>
@@ -172,7 +172,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
             type="button"
             onClick={toggleFullscreen}
             aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-            className="p-2 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300 hover:text-white"
+            className="p-2 bg-[#1D2128] border border-white/15 rounded-lg text-slate-300 hover:text-white"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -180,7 +180,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
           <a
             href={item.download_url}
             aria-label={lang === 'ar' ? 'تنزيل الملف الأصلي' : 'Download Original'}
-            className="p-2 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300 hover:text-white"
+            className="p-2 bg-[#1D2128] border border-white/15 rounded-lg text-slate-300 hover:text-white"
           >
             <Download className="w-4 h-4" />
           </a>
@@ -189,7 +189,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
             type="button"
             onClick={onClose}
             aria-label={lang === 'ar' ? 'إغلاق العارض' : 'Close Viewer'}
-            className="p-2 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300 hover:text-red-300"
+            className="p-2 bg-[#1D2128] border border-white/15 rounded-lg text-slate-300 hover:text-red-300"
           >
             <X className="w-4 h-4" />
           </button>
@@ -197,9 +197,9 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
       </header>
 
       {/* Progress Strip */}
-      <div className="w-full h-1 bg-slate-900 shrink-0">
+      <div className="w-full h-1 bg-white/10 shrink-0">
         <div
-          className="h-full bg-[#D6B56D] transition-all duration-200"
+          className="h-full bg-[var(--accent-primary)] transition-all duration-200"
           style={{ width: `${progressPct}%` }}
         />
       </div>
@@ -215,7 +215,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
       {/* Main Content Workspace */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Slide Thumbnails Rail */}
-        <aside className="hidden md:flex w-52 shrink-0 flex-col border-e border-[rgba(214,181,109,0.18)] bg-[#101A38] overflow-y-auto p-3 space-y-2.5">
+        <aside className="hidden md:flex w-52 shrink-0 flex-col border-e border-white/10 bg-[#14171C] overflow-y-auto p-3 space-y-2.5">
           {slides.map((s, idx) => {
             const active = idx === currentIndex;
             return (
@@ -225,16 +225,16 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
                 onClick={() => setCurrentIndex(idx)}
                 className={`text-start rounded-lg border p-1.5 transition-all ${
                   active
-                    ? 'border-[#D6B56D] bg-[#D6B56D]/10'
-                    : 'border-[rgba(214,181,109,0.18)] bg-[#141F3D] hover:border-white/25'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15'
+                    : 'border-white/10 bg-[#1D2128] hover:border-white/25'
                 }`}
               >
-                <div className="rounded overflow-hidden border border-[rgba(214,181,109,0.18)] pointer-events-none">
+                <div className="rounded overflow-hidden border border-white/10 pointer-events-none">
                   <PptxSlideRenderer slide={s} widthPt={deck?.widthPt} heightPt={deck?.heightPt} />
                 </div>
                 <div className="flex items-center justify-between text-[11px] mt-1.5 px-0.5">
                   <span className="font-mono-tabular text-slate-400">#{s.slideNumber}</span>
-                  <span className="truncate text-slate-300 max-w-[120px]">{s.title}</span>
+                  <span className="truncate text-slate-200 max-w-[120px]">{s.title}</span>
                 </div>
               </button>
             );
@@ -242,7 +242,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
         </aside>
 
         {/* Active Slide Stage (or Presenter Split Mode) */}
-        <div className="flex-1 flex flex-col min-w-0 bg-[#070A10] overflow-auto">
+        <div className="flex-1 flex flex-col min-w-0 bg-[#0B0D10] overflow-auto">
           {!currentSlide ? (
             <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
               {lang === 'ar' ? 'لا توجد شرائح للعرض.' : 'No slides found in this presentation.'}
@@ -252,7 +252,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
               <div className="lg:col-span-7 space-y-3">
                 <div className="text-xs text-slate-400 flex items-center justify-between">
                   <span>{lang === 'ar' ? 'الشريحة الحالية' : 'Current Slide'}</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[#D6B56D]">
+                  <span className="inline-flex items-center gap-1.5 font-mono-tabular text-amber-300">
                     <Clock className="w-3.5 h-3.5" />
                     {formatDurationClock(elapsedSec)}
                   </span>
@@ -267,12 +267,12 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
               </div>
 
               <div className="lg:col-span-5 space-y-4">
-                <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-2">
+                <div className="bg-[#14171C] border border-white/10 rounded-xl p-4 space-y-2">
                   <div className="text-xs font-medium text-slate-400">
                     {lang === 'ar' ? 'الشريحة التالية' : 'Next Slide'}
                   </div>
                   {nextSlide ? (
-                    <div className="rounded-lg overflow-hidden border border-[rgba(214,181,109,0.18)]">
+                    <div className="rounded-lg overflow-hidden border border-white/10">
                       <PptxSlideRenderer
                         slide={nextSlide}
                         widthPt={deck?.widthPt}
@@ -280,14 +280,14 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
                       />
                     </div>
                   ) : (
-                    <div className="py-10 text-center text-xs text-slate-500 bg-[#101A38] rounded-lg">
+                    <div className="py-10 text-center text-xs text-slate-500 bg-[#1D2128] rounded-lg">
                       {lang === 'ar' ? 'نهاية العرض التقديمي' : 'End of Presentation'}
                     </div>
                   )}
                 </div>
 
-                <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-2">
-                  <div className="text-xs font-semibold text-[#D6B56D]">
+                <div className="bg-[#14171C] border border-white/10 rounded-xl p-4 space-y-2">
+                  <div className="text-xs font-semibold text-white">
                     {lang === 'ar' ? 'ملاحظات المحاضر' : 'Speaker Notes'}
                   </div>
                   <p className="text-sm text-slate-200 whitespace-pre-line leading-relaxed min-h-[120px]">
@@ -321,13 +321,13 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
           )}
 
           {/* Bottom Navigation Bar */}
-          <footer className="px-5 py-3 border-t border-[rgba(214,181,109,0.18)] bg-[#141F3D] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <footer className="px-5 py-3 border-t border-white/10 bg-[#14171C] flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 disabled={currentIndex <= 0}
                 onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#1D2128] border border-white/15 rounded-lg text-slate-200 hover:border-white/30 disabled:opacity-40"
               >
                 <ChevronRight className="w-4 h-4" />
                 <span>{lang === 'ar' ? 'السابق' : 'Previous'}</span>
@@ -336,7 +336,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
                 type="button"
                 disabled={currentIndex >= slides.length - 1}
                 onClick={() => setCurrentIndex((i) => Math.min(slides.length - 1, i + 1))}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg disabled:opacity-40"
+                className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg disabled:opacity-40"
               >
                 <span>{lang === 'ar' ? 'التالي' : 'Next'}</span>
                 <ChevronLeft className="w-4 h-4" />
@@ -349,7 +349,7 @@ export const PowerPointViewer: React.FC<PowerPointViewerProps> = ({
                 aria-label="Select slide"
                 value={currentIndex}
                 onChange={(e) => setCurrentIndex(Number(e.target.value))}
-                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                className="bg-[#1D2128] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
               >
                 {slides.map((s, idx) => (
                   <option key={s.slideNumber} value={idx}>

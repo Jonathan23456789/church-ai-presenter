@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Palette, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
+import { useToast } from './ui/ToastProvider';
 import { DEFAULT_PRESENTATION_THEME } from '../shared/presentationThemes';
 import type {
   PresentationSlide,
@@ -37,6 +38,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
   onRefreshPresentation,
 }) => {
   const isAr = lang === 'ar';
+  const { pushToast } = useToast();
   const [templates, setTemplates] = useState<PresentationTemplateRecord[]>([]);
   const [catFilter, setCatFilter] = useState<PresentationTemplateCategory | 'all'>('all');
   const [selectedId, setSelectedId] = useState<number>(0);
@@ -112,7 +114,9 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
     if (res.ok) {
       const created = (await res.json()) as PresentationTemplateRecord;
       setSelectedId(created.id);
-      setStatusMsg(isAr ? 'تم حفظ القالب المخصص الجديد' : 'Custom template saved');
+      const msg = isAr ? 'تم حفظ القالب المخصص الجديد' : 'Custom template saved';
+      setStatusMsg(msg);
+      pushToast(msg, 'success');
       await loadTemplates();
     }
   };
@@ -125,7 +129,9 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
       body: JSON.stringify({ name: name.trim(), category, config }),
     });
     if (res.ok) {
-      setStatusMsg(isAr ? 'تم تحديث القالب' : 'Template updated');
+      const msg = isAr ? 'تم تحديث القالب' : 'Template updated';
+      setStatusMsg(msg);
+      pushToast(msg, 'success');
       await loadTemplates();
     }
   };
@@ -134,7 +140,9 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
     const res = await fetch(`/api/templates/${id}`, { method: 'DELETE' });
     if (res.ok) {
       setSelectedId(0);
-      setStatusMsg(isAr ? 'تم حذف القالب' : 'Template deleted');
+      const msg = isAr ? 'تم حذف القالب' : 'Template deleted';
+      setStatusMsg(msg);
+      pushToast(msg, 'info');
       await loadTemplates();
     }
   };
@@ -144,19 +152,21 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
     const res = await fetch(`/api/templates/${selectedId}/apply`, { method: 'POST' });
     if (res.ok) {
       onRefreshPresentation();
-      setStatusMsg(isAr ? 'تم تطبيق القالب على العرض المباشر!' : 'Template applied to live output!');
+      const msg = isAr ? 'تم تطبيق القالب على العرض المباشر!' : 'Template applied to live output!';
+      setStatusMsg(msg);
+      pushToast(msg, 'success');
     }
   };
 
   return (
     <div className="space-y-5">
-      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-[#F8F7F2] flex items-center gap-2">
-            <Palette className="w-5 h-5 text-[#D6B56D]" />
+          <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <Palette className="w-5 h-5 text-[var(--accent-primary)]" />
             <span>{isAr ? 'استوديو قوالب العرض الكنسية' : 'Presentation Templates Studio'}</span>
           </h2>
-          <p className="text-xs text-[#AAB4C9] mt-0.5">
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             {isAr
               ? 'قوالب جاهزة ومخصصة للآيات والترانيم والعظات والإعلانات مع معاينة وتطبيق فوري'
               : 'Built-in and custom layouts for Scripture, Hymns, Sermons & Announcements with instant live apply.'}
@@ -168,9 +178,9 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             type="button"
             data-testid="template-save-new-btn"
             onClick={handleSaveAsNew}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-xs font-medium text-[#F8F7F2] hover:border-[#D6B56D]"
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
           >
-            <Plus className="w-3.5 h-3.5 text-[#D6B56D]" />
+            <Plus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span>{isAr ? 'حفظ كقالب جديد' : 'Save as New'}</span>
           </button>
           <button
@@ -178,7 +188,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             data-testid="template-apply-live-btn"
             onClick={handleApplyLive}
             disabled={!selectedId}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs hover:bg-[#B8954E] disabled:opacity-50"
+            className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs disabled:opacity-50"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>{isAr ? 'تطبيق على العرض المباشر' : 'Apply to Live'}</span>
@@ -187,7 +197,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
       </div>
 
       {statusMsg && (
-        <div className="px-4 py-2.5 rounded-xl bg-[#38B982]/15 border border-[#38B982]/40 text-xs text-[#38B982] flex items-center gap-2">
+        <div className="px-4 py-2.5 rounded-xl bg-[var(--semantic-success)]/12 border border-[var(--semantic-success)]/35 text-xs font-medium text-[var(--semantic-success)] flex items-center gap-2">
           <Check className="w-4 h-4" />
           <span>{statusMsg}</span>
         </div>
@@ -200,10 +210,10 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             key={c.id}
             type="button"
             onClick={() => setCatFilter(c.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs border ${
+            className={`px-3 py-1.5 rounded-lg text-xs border transition-colors ${
               catFilter === c.id
-                ? 'bg-[#D6B56D] border-[#D6B56D] text-slate-950 font-semibold'
-                : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] text-[#AAB4C9] hover:text-[#F8F7F2]'
+                ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
+                : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
             }`}
           >
             {isAr ? c.labelAr : c.labelEn}
@@ -213,25 +223,25 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Templates Gallery */}
-        <aside className="xl:col-span-4 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-4 space-y-2 max-h-[580px] overflow-y-auto">
+        <aside className="xl:col-span-4 studio-surface rounded-2xl p-4 space-y-2 max-h-[580px] overflow-y-auto">
           {filtered.map((tpl) => (
             <div
               key={tpl.id}
               onClick={() => handleSelect(tpl)}
-              className={`p-3 rounded-xl border cursor-pointer flex items-center justify-between gap-2 ${
+              className={`p-3 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition-colors ${
                 selectedId === tpl.id
-                  ? 'bg-[#1C2B50] border-[#D6B56D]'
-                  : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50'
+                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                  : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-6 h-6 rounded-md border border-white/20 shrink-0"
+                  className="w-6 h-6 rounded-md border border-black/20 shrink-0"
                   style={{ backgroundColor: tpl.config.backgroundColor || '#101A38' }}
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#F8F7F2] truncate">{tpl.name}</div>
-                  <div className="text-[10px] text-[#8994AA]">
+                  <div className="text-xs font-bold text-[var(--text-primary)] truncate">{tpl.name}</div>
+                  <div className="text-[10px] text-[var(--text-muted)]">
                     {tpl.category} · {tpl.is_builtin ? (isAr ? 'افتراضي' : 'Built-in') : isAr ? 'مخصص' : 'Custom'}
                   </div>
                 </div>
@@ -243,7 +253,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                     e.stopPropagation();
                     handleDeleteCustom(tpl.id);
                   }}
-                  className="p-1 rounded text-[#E36B70] hover:bg-[#141F3D]"
+                  className="p-1 rounded text-[var(--semantic-danger)] hover:bg-[var(--bg-surface)]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -253,8 +263,8 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
         </aside>
 
         {/* Live Preview & Style Customizer */}
-        <section className="xl:col-span-8 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5 space-y-4">
-          <div className="aspect-video w-full rounded-xl overflow-hidden border border-[rgba(214,181,109,0.18)]">
+        <section className="xl:col-span-8 studio-surface rounded-2xl p-5 space-y-4">
+          <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10]">
             <SlideCanvas
               slide={sampleSlide}
               theme={previewTheme}
@@ -267,25 +277,25 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'اسم القالب' : 'Template Name'}
               </label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'التصنيف' : 'Category'}
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as PresentationTemplateCategory)}
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
               >
                 {TEMPLATE_CATEGORIES.filter((c) => c.id !== 'all').map((c) => (
                   <option key={c.id} value={c.id}>
@@ -296,7 +306,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'الخط' : 'Font Family'}
               </label>
               <select
@@ -304,7 +314,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                 onChange={(e) =>
                   setConfig((c) => ({ ...c, fontFamily: e.target.value as ProjectorFontFamily }))
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
               >
                 <option value="amiri">Amiri (نسخ)</option>
                 <option value="cairo">Cairo (حديث)</option>
@@ -314,7 +324,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'حجم الخط' : 'Font Size'} ({config.fontSize || 48}px)
               </label>
               <input
@@ -323,12 +333,12 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                 max={76}
                 value={config.fontSize || 48}
                 onChange={(e) => setConfig((c) => ({ ...c, fontSize: Number(e.target.value) }))}
-                className="w-full accent-[#D6B56D]"
+                className="w-full accent-[var(--accent-primary)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'موضع النص' : 'Text Position'}
               </label>
               <select
@@ -336,7 +346,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                 onChange={(e) =>
                   setConfig((c) => ({ ...c, textPosition: e.target.value as ProjectorTextPosition }))
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
               >
                 <option value="top">{isAr ? 'أعلى' : 'Top'}</option>
                 <option value="center">{isAr ? 'وسط' : 'Center'}</option>
@@ -345,7 +355,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#AAB4C9] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'محاذاة النص' : 'Alignment'}
               </label>
               <select
@@ -353,7 +363,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                 onChange={(e) =>
                   setConfig((c) => ({ ...c, textAlign: e.target.value as 'center' | 'start' }))
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
               >
                 <option value="center">{isAr ? 'توسيط' : 'Center'}</option>
                 <option value="start">{isAr ? 'بداية السطر' : 'Start'}</option>
@@ -362,36 +372,36 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
 
             <div className="flex items-center gap-3">
               <div>
-                <label className="block text-[10px] text-[#AAB4C9] mb-1">
+                <label className="block text-[10px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'الخلفية' : 'Bg'}
                 </label>
                 <input
                   type="color"
                   value={config.backgroundColor || '#101A38'}
                   onChange={(e) => setConfig((c) => ({ ...c, backgroundColor: e.target.value }))}
-                  className="w-10 h-8 rounded bg-transparent cursor-pointer"
+                  className="w-10 h-8 rounded border border-[var(--border-hairline)] bg-transparent cursor-pointer"
                 />
               </div>
               <div>
-                <label className="block text-[10px] text-[#AAB4C9] mb-1">
+                <label className="block text-[10px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'النص' : 'Text'}
                 </label>
                 <input
                   type="color"
                   value={config.textColor || '#F8F7F2'}
                   onChange={(e) => setConfig((c) => ({ ...c, textColor: e.target.value }))}
-                  className="w-10 h-8 rounded bg-transparent cursor-pointer"
+                  className="w-10 h-8 rounded border border-[var(--border-hairline)] bg-transparent cursor-pointer"
                 />
               </div>
               <div>
-                <label className="block text-[10px] text-[#AAB4C9] mb-1">
+                <label className="block text-[10px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'التمييز' : 'Accent'}
                 </label>
                 <input
                   type="color"
                   value={config.accentColor || '#D6B56D'}
                   onChange={(e) => setConfig((c) => ({ ...c, accentColor: e.target.value }))}
-                  className="w-10 h-8 rounded bg-transparent cursor-pointer"
+                  className="w-10 h-8 rounded border border-[var(--border-hairline)] bg-transparent cursor-pointer"
                 />
               </div>
             </div>
@@ -401,7 +411,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                 <button
                   type="button"
                   onClick={handleUpdateExisting}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#38B982] text-slate-950 font-semibold text-xs"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--semantic-success)] text-white font-semibold text-xs hover:opacity-90"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{isAr ? 'حفظ التعديلات على القالب' : 'Update Template'}</span>

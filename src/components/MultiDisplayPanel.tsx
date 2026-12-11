@@ -14,7 +14,7 @@ import {
   openStageWindow,
   type DetectedDisplayInfo,
 } from '../hooks/usePresentationSync';
-import type { DisplayConfig, MultiDisplayMode, PresentationState, UILanguage } from '../shared/types';
+import type { DisplayConfig, PresentationState, UILanguage } from '../shared/types';
 
 interface MultiDisplayPanelProps {
   lang: UILanguage;
@@ -84,15 +84,15 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
   return (
     <section
       data-testid="multi-display-panel"
-      className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-5"
+      className="studio-surface rounded-2xl p-5 space-y-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-            <Monitor className="w-4 h-4 text-[#D6B56D]" />
+          <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <Monitor className="w-4 h-4 text-[var(--accent-primary)]" />
             <span>{lang === 'ar' ? 'إدارة الشاشات المتعددة والبروجكتور' : 'Multi-Display & Projector Configuration'}</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             {lang === 'ar'
               ? `الشاشات المتصلة حالياً بالعرض: ${state.connectedProjectors} · تم اكتشاف ${displays.length} شاشة`
               : `Connected audience windows: ${state.connectedProjectors} · ${displays.length} display(s) detected`}
@@ -103,7 +103,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
           type="button"
           onClick={scanDisplays}
           disabled={scanning}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+          className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
           <span>{lang === 'ar' ? 'اكتشاف الشاشات' : 'Detect Displays'}</span>
@@ -115,17 +115,17 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
         <button
           type="button"
           onClick={() => onUpdateDisplayConfig({ multiDisplayMode: 'mirror' })}
-          className={`p-3.5 rounded-xl border text-start transition-colors ${
+          className={`p-3.5 rounded-xl border text-start transition-colors cursor-pointer ${
             mode === 'mirror'
-              ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-slate-100'
-              : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300 hover:border-white/25'
+              ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--text-primary)]'
+              : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
           }`}
         >
-          <div className="text-xs font-semibold flex items-center justify-between">
+          <div className="text-xs font-semibold flex items-center justify-between text-[var(--text-primary)]">
             <span>{lang === 'ar' ? 'شاشات متطابقة (Mirror)' : 'Identical Mirror Output'}</span>
-            {mode === 'mirror' && <CheckCircle2 className="w-4 h-4 text-[#D6B56D]" />}
+            {mode === 'mirror' && <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)]" />}
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">
+          <p className="text-[11px] text-[var(--text-secondary)] mt-1">
             {lang === 'ar'
               ? 'تعرض جميع شاشات البروجكتور نفس المحتوى المباشر بالضبط.'
               : 'All connected audience projectors display the exact same live content.'}
@@ -135,17 +135,17 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
         <button
           type="button"
           onClick={() => onUpdateDisplayConfig({ multiDisplayMode: 'independent' })}
-          className={`p-3.5 rounded-xl border text-start transition-colors ${
+          className={`p-3.5 rounded-xl border text-start transition-colors cursor-pointer ${
             mode === 'independent'
-              ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-slate-100'
-              : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300 hover:border-white/25'
+              ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--text-primary)]'
+              : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
           }`}
         >
-          <div className="text-xs font-semibold flex items-center justify-between">
+          <div className="text-xs font-semibold flex items-center justify-between text-[var(--text-primary)]">
             <span>{lang === 'ar' ? 'مخرجان مستقلان (Primary + Stage)' : 'Independent Dual Outputs'}</span>
-            {mode === 'independent' && <CheckCircle2 className="w-4 h-4 text-[#D6B56D]" />}
+            {mode === 'independent' && <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)]" />}
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">
+          <p className="text-[11px] text-[var(--text-secondary)] mt-1">
             {lang === 'ar'
               ? 'الشاشة الرئيسية للجمهور والشاشة الثانية تعرض محتوى مستقلاً من المعاينة.'
               : 'Primary audience display shows LIVE while the 2nd output can show independent content.'}
@@ -155,15 +155,15 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
 
       {/* Display Target Assignments & Launch Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-3">
-          <div className="text-xs font-semibold text-[#D6B56D]">
+        <div className="studio-well rounded-xl p-4 space-y-3">
+          <div className="text-xs font-semibold text-[var(--accent-primary)]">
             {lang === 'ar' ? 'شاشة الجمهور الرئيسية (Output 1)' : 'Primary Audience Output (/present)'}
           </div>
           <select
             value={state.displayConfig.primaryDisplayLabel || primaryDisplay?.id || ''}
             onChange={(e) => onUpdateDisplayConfig({ primaryDisplayLabel: e.target.value })}
             aria-label="Primary audience display target"
-            className="w-full bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
+            className="w-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)]"
           >
             {displays.map((d) => (
               <option key={d.id} value={d.id}>
@@ -175,7 +175,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
             <button
               type="button"
               onClick={() => onOpenProjector('primary', primaryDisplay)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
+              className="studio-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'فتح الشاشة ١' : 'Open Output 1'}</span>
@@ -183,7 +183,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
             <button
               type="button"
               onClick={() => onFullscreenProjector('primary')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg hover:border-white/25 whitespace-nowrap"
+              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}</span>
@@ -191,7 +191,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
             <button
               type="button"
               onClick={() => onCloseProjector('primary')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-slate-300 rounded-lg hover:text-red-300 whitespace-nowrap"
+              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg hover:text-[var(--semantic-danger)] hover:border-[var(--semantic-danger)] whitespace-nowrap cursor-pointer"
             >
               <XCircle className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'إغلاق' : 'Close'}</span>
@@ -199,8 +199,8 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-3">
-          <div className="text-xs font-semibold text-sky-300">
+        <div className="studio-well rounded-xl p-4 space-y-3">
+          <div className="text-xs font-semibold text-[var(--accent-secondary)]">
             {lang === 'ar'
               ? 'شاشة العرض الثانية (Output 2)'
               : 'Secondary Audience Output (/present?channel=secondary)'}
@@ -209,7 +209,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
             value={state.displayConfig.secondaryDisplayLabel || secondaryDisplay?.id || ''}
             onChange={(e) => onUpdateDisplayConfig({ secondaryDisplayLabel: e.target.value })}
             aria-label="Secondary audience display target"
-            className="w-full bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
+            className="w-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)]"
           >
             {displays.map((d) => (
               <option key={`sec-${d.id}`} value={d.id}>
@@ -221,7 +221,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
             <button
               type="button"
               onClick={() => onOpenProjector('secondary', secondaryDisplay)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#141F3D] border border-sky-400/50 text-sky-200 rounded-lg hover:bg-sky-500/15 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[color-mix(in_srgb,var(--accent-secondary)_14%,transparent)] border border-[var(--accent-secondary)] text-[var(--accent-secondary)] rounded-lg hover:opacity-90 whitespace-nowrap cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'فتح الشاشة ٢' : 'Open Output 2'}</span>
@@ -232,7 +232,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
                   type="button"
                   disabled={!state.preview}
                   onClick={onSendPreviewToSecondary}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-600/20 border border-emerald-500/40 text-emerald-200 rounded-lg disabled:opacity-40 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[color-mix(in_srgb,var(--semantic-success)_14%,transparent)] border border-[var(--semantic-success)] text-[var(--semantic-success)] rounded-lg disabled:opacity-40 whitespace-nowrap cursor-pointer"
                 >
                   <span>{lang === 'ar' ? 'إرسال المعاينة للشاشة ٢' : 'Send Preview to Output 2'}</span>
                 </button>
@@ -243,7 +243,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
                       onClick={() =>
                         onControlSecondary({ isBlackScreen: !state.secondaryOutput?.isBlackScreen })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200"
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg cursor-pointer"
                     >
                       <Square className="w-3 h-3" />
                       <span>{lang === 'ar' ? 'أسود ٢' : 'Black 2'}</span>
@@ -251,7 +251,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
                     <button
                       type="button"
                       onClick={onClearSecondary}
-                      className="px-2.5 py-1.5 text-xs bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-400 hover:text-white"
+                      className="studio-btn-secondary px-2.5 py-1.5 text-xs rounded-lg cursor-pointer"
                     >
                       {lang === 'ar' ? 'تفريغ ٢' : 'Clear 2'}
                     </button>
@@ -264,12 +264,12 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
       </div>
 
       {/* Dedicated Stage Display Output (/stage) */}
-      <div className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="studio-well rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-xs font-semibold text-[#38B982]">
+          <div className="text-xs font-semibold text-[var(--semantic-success)]">
             {lang === 'ar' ? 'شاشة المنصة / المتكلم (/stage)' : 'Stage Display Output (/stage)'}
           </div>
-          <p className="text-[11px] text-slate-400 mt-0.5">
+          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
             {lang === 'ar'
               ? 'تعرض الشريحة الحالية والتالية ومؤقت الخدمة والملاحظات الخاصة للمتكلم (معزولة تماماً عن شاشة الجمهور).'
               : 'Shows Current & Next slide, countdown timer, and private speaker notes (strictly isolated from Audience SHOWSCREEN).'}
@@ -278,7 +278,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
         <button
           type="button"
           onClick={() => openStageWindow({ display: secondaryDisplay })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#38B982] text-slate-950 rounded-lg hover:opacity-90 whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[var(--semantic-success)] text-white rounded-lg hover:opacity-90 whitespace-nowrap cursor-pointer"
         >
           <ExternalLink className="w-3.5 h-3.5" />
           <span>{lang === 'ar' ? 'فتح شاشة المنصة' : 'Open Stage Display'}</span>
@@ -286,21 +286,21 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
       </div>
 
       {/* Remember Displays + Browser Multi-Monitor Limitation Explanation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[rgba(214,181,109,0.18)] text-xs">
-        <label className="inline-flex items-center gap-2 cursor-pointer text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-hairline)] text-xs">
+        <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--text-secondary)]">
           <input
             type="checkbox"
             checked={state.displayConfig.rememberDisplays}
             onChange={(e) => onUpdateDisplayConfig({ rememberDisplays: e.target.checked })}
-            className="w-4 h-4 accent-[#D6B56D]"
+            className="w-4 h-4 accent-[var(--accent-primary)] rounded cursor-pointer"
           />
           <span>
             {lang === 'ar' ? 'تذكر إعدادات الشاشات تلقائياً' : 'Remember display preferences'}
           </span>
         </label>
 
-        <div className="flex items-start gap-2 text-[11px] text-slate-400 max-w-2xl">
-          <Info className="w-3.5 h-3.5 text-[#D6B56D] shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 text-[11px] text-[var(--text-muted)] max-w-2xl">
+          <Info className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0 mt-0.5" />
           <span>
             {lang === 'ar'
               ? `ملاحظة المتصفح (حالة الإذن: ${permState}): في ويندوز فعّل وضع التمديد (Win+P ← Extend). إذا لم يسمح المتصفح بنقل النافذة تلقائياً، اسحب نافذة العرض إلى البروجكتور واضغط F أو انقر نقراً مزدوجاً لملء الشاشة.`

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Bot,
   Edit3,
   LayoutDashboard,
   ListChecks,
@@ -16,8 +15,9 @@ import { QuickServiceWorkspace } from '../QuickServiceWorkspace';
 import { ServicePlannerView } from '../ServicePlannerView';
 import { MultiDisplayPanel } from '../MultiDisplayPanel';
 import { VoiceAssistantView } from '../VoiceAssistantView';
-import { ChurchlyAssistantPanel } from '../ChurchlyAssistantPanel';
 import { openStageWindow, type DetectedDisplayInfo } from '../../hooks/usePresentationSync';
+import { AnimatedModal, AnimatedTabBar, SectionTransition } from '../ui/MotionPrimitives';
+import { useToast } from '../ui/ToastProvider';
 import type {
   AIMode,
   AiRequestStatus,
@@ -31,7 +31,7 @@ import type {
   UILanguage,
 } from '../../shared/types';
 
-export type LiveSubTab = 'console' | 'servicePlanner' | 'quickService' | 'displays' | 'voice' | 'assistant';
+export type LiveSubTab = 'console' | 'servicePlanner' | 'quickService' | 'displays' | 'voice';
 
 interface LiveControlSectionProps {
   lang: UILanguage;
@@ -130,6 +130,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
   onJumpToThemes,
   onRefreshPresentation,
 }) => {
+  const { pushToast } = useToast();
   const [editTarget, setEditTarget] = useState<'live' | 'preview' | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftSubtitle, setDraftSubtitle] = useState('');
@@ -158,6 +159,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
         body: draftBody,
         secondaryBody: draftSecondary || undefined,
       });
+      pushToast(lang === 'ar' ? 'تم تحديث نص الشاشة المباشرة' : 'Live slide text updated', 'success');
     } else if (editTarget === 'preview' && state.preview) {
       onEditPreviewSlide(state.preview.currentSlideIndex, {
         title: draftTitle,
@@ -165,40 +167,41 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
         body: draftBody,
         secondaryBody: draftSecondary || undefined,
       });
+      pushToast(lang === 'ar' ? 'تم تحديث نص المعاينة' : 'Preview slide text updated', 'success');
     }
     setEditTarget(null);
   };
 
-  const tabs: Array<{ id: LiveSubTab; label: string; icon: typeof LayoutDashboard }> = [
+  const tabs: Array<{ id: LiveSubTab; label: string; icon: typeof LayoutDashboard; testId: string }> = [
     {
       id: 'console',
       label: lang === 'ar' ? 'لوحة البث المباشر' : 'Live Control',
       icon: LayoutDashboard,
+      testId: 'live-subtab-console',
     },
     {
       id: 'servicePlanner',
       label: lang === 'ar' ? 'مخطط الخدمة (Planner)' : 'Service Planner',
       icon: ListChecks,
+      testId: 'live-subtab-servicePlanner',
     },
     {
       id: 'quickService',
       label: lang === 'ar' ? 'وضع الخدمة السريع' : 'Quick Service Mode',
       icon: Zap,
+      testId: 'live-subtab-quickService',
     },
     {
       id: 'displays',
       label: lang === 'ar' ? 'تعدد الشاشات والبروجكتور' : 'Displays & Outputs',
       icon: Monitor,
+      testId: 'live-subtab-displays',
     },
     {
       id: 'voice',
       label: lang === 'ar' ? 'المساعد الصوتي الذكي' : 'AI Voice Listener',
       icon: Mic,
-    },
-    {
-      id: 'assistant',
-      label: lang === 'ar' ? 'مساعد الذكاء الاصطناعي (أوفلاين)' : 'AI Agent (Offline)',
-      icon: Bot,
+      testId: 'live-subtab-voice',
     },
   ];
 
@@ -206,28 +209,12 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
     <div className="space-y-5">
       {/* Sub-view Bar + Quick Live/Preview Inline Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`live-subtab-${tab.id}`}
-                onClick={() => onChangeSubTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[#D6B56D] text-slate-950 font-semibold'
-                    : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <AnimatedTabBar
+          layoutId="churchly-live-subtabs"
+          tabs={tabs}
+          activeId={subTab}
+          onChange={onChangeSubTab}
+        />
 
         {subTab === 'console' && (
           <div className="flex flex-wrap items-center gap-2">
@@ -239,9 +226,9 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => openEditor('live')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-[#D6B56D]" />
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{lang === 'ar' ? 'تعديل نص المباشر' : 'Edit Live Text'}</span>
                 </button>
               )}
@@ -254,9 +241,9 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => openEditor('preview')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] hover:border-emerald-400 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
                   <span>{lang === 'ar' ? 'تعديل نص المعاينة' : 'Edit Preview Text'}</span>
                 </button>
               )}
@@ -264,203 +251,209 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
             <button
               type="button"
               onClick={onJumpToThemes}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#D6B56D]" />
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{lang === 'ar' ? 'الخلفيات والخطوط' : 'Background & Theme'}</span>
             </button>
           </div>
         )}
       </div>
 
-      {subTab === 'console' && (
-        <DashboardView
-          lang={lang}
-          state={state}
-          defaultTranslation={defaultTranslation}
-          onNext={onNext}
-          onPrev={onPrev}
-          onGoto={onGoto}
-          onUpdateControls={onUpdateControls}
-          onConfirmSuggestion={onConfirmSuggestion}
-          onDismissSuggestion={onDismissSuggestion}
-          onPresentBibleVerse={onPresentBibleVerse}
-          onPreviewBibleVerse={onPreviewBibleVerse}
-          onPresentHymn={onPresentHymn}
-          onPreviewHymn={onPreviewHymn}
-          onOpenProjector={() => onOpenProjector('primary')}
-          onCloseProjector={() => onCloseProjector('all')}
-          onFullscreenProjector={() => onFullscreenProjector('primary')}
-          onControlVideo={onControlVideo}
-          onGotoPreview={onGotoPreview}
-          onSendPreviewLive={onSendPreviewLive}
-          onClearPreview={onClearPreview}
-          onAddPlaylistCue={onAddPlaylistCue}
-          onActivatePlaylistCue={onActivatePlaylistCue}
-          onMovePlaylistCue={onMovePlaylistCue}
-          onRemovePlaylistCue={onRemovePlaylistCue}
-          onClearPlaylist={onClearPlaylist}
-          onNavigateTab={(target) => {
-            if (target === 'bible') onJumpToBible();
-            else if (target === 'hymns') onJumpToHymns();
-            else if (target === 'voice') onChangeSubTab('voice');
-            else if (target === 'presentation') onJumpToThemes();
-            else if (target === 'remote') onChangeSubTab('displays');
-          }}
-        />
-      )}
+      <SectionTransition transitionKey={subTab}>
+        {subTab === 'console' && (
+          <DashboardView
+            lang={lang}
+            state={state}
+            defaultTranslation={defaultTranslation}
+            onNext={onNext}
+            onPrev={onPrev}
+            onGoto={onGoto}
+            onUpdateControls={onUpdateControls}
+            onConfirmSuggestion={onConfirmSuggestion}
+            onDismissSuggestion={onDismissSuggestion}
+            onPresentBibleVerse={onPresentBibleVerse}
+            onPreviewBibleVerse={onPreviewBibleVerse}
+            onPresentHymn={onPresentHymn}
+            onPreviewHymn={onPreviewHymn}
+            onOpenProjector={() => onOpenProjector('primary')}
+            onCloseProjector={() => onCloseProjector('all')}
+            onFullscreenProjector={() => onFullscreenProjector('primary')}
+            onControlVideo={onControlVideo}
+            onGotoPreview={onGotoPreview}
+            onSendPreviewLive={onSendPreviewLive}
+            onClearPreview={onClearPreview}
+            onAddPlaylistCue={onAddPlaylistCue}
+            onActivatePlaylistCue={onActivatePlaylistCue}
+            onMovePlaylistCue={onMovePlaylistCue}
+            onRemovePlaylistCue={onRemovePlaylistCue}
+            onClearPlaylist={onClearPlaylist}
+            onNavigateTab={(target) => {
+              if (target === 'bible') onJumpToBible();
+              else if (target === 'hymns') onJumpToHymns();
+              else if (target === 'voice') onChangeSubTab('voice');
+              else if (target === 'presentation') onJumpToThemes();
+              else if (target === 'remote') onChangeSubTab('displays');
+            }}
+          />
+        )}
 
-      {subTab === 'servicePlanner' && (
-        <ServicePlannerView
-          lang={lang}
-          onRefreshPresentation={() => onRefreshPresentation?.()}
-          onOpenStageDisplay={() => openStageWindow()}
-        />
-      )}
+        {subTab === 'servicePlanner' && (
+          <ServicePlannerView
+            lang={lang}
+            onRefreshPresentation={() => onRefreshPresentation?.()}
+            onOpenStageDisplay={() => openStageWindow()}
+          />
+        )}
 
-      {subTab === 'quickService' && (
-        <QuickServiceWorkspace
-          lang={lang}
-          state={state}
-          defaultTranslation={defaultTranslation}
-          onNext={onNext}
-          onPrev={onPrev}
-          onGoto={onGoto}
-          onGotoPreview={onGotoPreview}
-          onSendPreviewLive={onSendPreviewLive}
-          onClearPreview={onClearPreview}
-          onUpdateControls={onUpdateControls}
-          onOpenProjector={() => onOpenProjector('primary')}
-          onCloseProjector={() => onCloseProjector('all')}
-          onFullscreenProjector={() => onFullscreenProjector('primary')}
-          onControlVideo={onControlVideo}
-          onPresentVerse={onPresentBibleVerse}
-          onPreviewVerse={onPreviewBibleVerse}
-          onPresentHymn={onPresentHymn}
-          onPreviewHymn={onPreviewHymn}
-          onPresentMedia={onPresentMedia}
-          onPreviewMedia={onPreviewMedia}
-          onPresentCustom={onPresentCustom}
-          onAddPlaylistCue={onAddPlaylistCue}
-          onActivatePlaylistCue={onActivatePlaylistCue}
-          onMovePlaylistCue={onMovePlaylistCue}
-          onRemovePlaylistCue={onRemovePlaylistCue}
-          onClearPlaylist={onClearPlaylist}
-          onEditLiveSlide={onEditLiveSlide}
-          onEditPreviewSlide={onEditPreviewSlide}
-        />
-      )}
+        {subTab === 'quickService' && (
+          <QuickServiceWorkspace
+            lang={lang}
+            state={state}
+            defaultTranslation={defaultTranslation}
+            onNext={onNext}
+            onPrev={onPrev}
+            onGoto={onGoto}
+            onGotoPreview={onGotoPreview}
+            onSendPreviewLive={onSendPreviewLive}
+            onClearPreview={onClearPreview}
+            onUpdateControls={onUpdateControls}
+            onOpenProjector={() => onOpenProjector('primary')}
+            onCloseProjector={() => onCloseProjector('all')}
+            onFullscreenProjector={() => onFullscreenProjector('primary')}
+            onControlVideo={onControlVideo}
+            onPresentVerse={onPresentBibleVerse}
+            onPreviewVerse={onPreviewBibleVerse}
+            onPresentHymn={onPresentHymn}
+            onPreviewHymn={onPreviewHymn}
+            onPresentMedia={onPresentMedia}
+            onPreviewMedia={onPreviewMedia}
+            onPresentCustom={onPresentCustom}
+            onAddPlaylistCue={onAddPlaylistCue}
+            onActivatePlaylistCue={onActivatePlaylistCue}
+            onMovePlaylistCue={onMovePlaylistCue}
+            onRemovePlaylistCue={onRemovePlaylistCue}
+            onClearPlaylist={onClearPlaylist}
+            onEditLiveSlide={onEditLiveSlide}
+            onEditPreviewSlide={onEditPreviewSlide}
+          />
+        )}
 
-      {subTab === 'displays' && (
-        <MultiDisplayPanel
-          lang={lang}
-          state={state}
-          onOpenProjector={onOpenProjector}
-          onFullscreenProjector={onFullscreenProjector}
-          onCloseProjector={onCloseProjector}
-          onUpdateDisplayConfig={onUpdateDisplayConfig}
-          onSendPreviewToSecondary={onSendPreviewToSecondary}
-          onControlSecondary={onControlSecondary}
-          onClearSecondary={onClearSecondary}
-        />
-      )}
+        {subTab === 'displays' && (
+          <MultiDisplayPanel
+            lang={lang}
+            state={state}
+            onOpenProjector={onOpenProjector}
+            onFullscreenProjector={onFullscreenProjector}
+            onCloseProjector={onCloseProjector}
+            onUpdateDisplayConfig={onUpdateDisplayConfig}
+            onSendPreviewToSecondary={onSendPreviewToSecondary}
+            onControlSecondary={onControlSecondary}
+            onClearSecondary={onClearSecondary}
+          />
+        )}
 
-      {subTab === 'voice' && (
-        <VoiceAssistantView
-          lang={lang}
-          state={state}
-          defaultTranslation={defaultTranslation}
-          aiMode={aiMode}
-          aiStatus={aiStatus}
-          onUpdateControls={onUpdateControls}
-          onConfirmSuggestion={onConfirmSuggestion}
-          onDismissSuggestion={onDismissSuggestion}
-          onChangeAIMode={onChangeAIMode}
-        />
-      )}
-
-      {subTab === 'assistant' && (
-        <ChurchlyAssistantPanel
-          lang={lang}
-          state={state}
-          defaultTranslation={defaultTranslation}
-        />
-      )}
+        {subTab === 'voice' && (
+          <VoiceAssistantView
+            lang={lang}
+            state={state}
+            defaultTranslation={defaultTranslation}
+            aiMode={aiMode}
+            aiStatus={aiStatus}
+            onUpdateControls={onUpdateControls}
+            onConfirmSuggestion={onConfirmSuggestion}
+            onDismissSuggestion={onDismissSuggestion}
+            onChangeAIMode={onChangeAIMode}
+          />
+        )}
+      </SectionTransition>
 
       {/* Inline Slide Text Editor Modal */}
-      {editTarget && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog">
-          <form
-            onSubmit={handleSaveEdit}
-            className="w-full max-w-lg bg-[#141F3D] border border-white/15 rounded-xl p-5 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-100">
-                {editTarget === 'live'
-                  ? lang === 'ar'
-                    ? 'تعديل نص الشاشة المباشرة (LIVE)'
-                    : 'Edit Live Slide Text'
-                  : lang === 'ar'
-                  ? 'تعديل نص شاشة المعاينة (PREVIEW)'
-                  : 'Edit Preview Slide Text'}
-              </h3>
-              <button type="button" onClick={() => setEditTarget(null)} className="text-slate-400 hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <AnimatedModal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        ariaLabel={
+          editTarget === 'live'
+            ? lang === 'ar'
+              ? 'تعديل نص الشاشة المباشرة'
+              : 'Edit Live Slide Text'
+            : lang === 'ar'
+            ? 'تعديل نص شاشة المعاينة'
+            : 'Edit Preview Slide Text'
+        }
+      >
+        <form onSubmit={handleSaveEdit} className="p-5 space-y-3.5">
+          <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-hairline)]">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              {editTarget === 'live'
+                ? lang === 'ar'
+                  ? 'تعديل نص الشاشة المباشرة (LIVE)'
+                  : 'Edit Live Slide Text'
+                : lang === 'ar'
+                ? 'تعديل نص شاشة المعاينة (PREVIEW)'
+                : 'Edit Preview Slide Text'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setEditTarget(null)}
+              aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <input
-                type="text"
-                value={draftTitle}
-                onChange={(e) => setDraftTitle(e.target.value)}
-                placeholder={lang === 'ar' ? 'العنوان' : 'Title'}
-                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-slate-100"
-              />
-              <input
-                type="text"
-                value={draftSubtitle}
-                onChange={(e) => setDraftSubtitle(e.target.value)}
-                placeholder={lang === 'ar' ? 'العنوان الفرعي' : 'Subtitle'}
-                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-slate-100"
-              />
-            </div>
-
-            <textarea
-              rows={4}
-              value={draftBody}
-              onChange={(e) => setDraftBody(e.target.value)}
-              placeholder={lang === 'ar' ? 'النص المعروض على البروجكتور...' : 'Primary display text...'}
-              className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-sm text-slate-100"
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <input
+              type="text"
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              placeholder={lang === 'ar' ? 'العنوان' : 'Title'}
+              className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3 py-2 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
-
-            <textarea
-              rows={2}
-              value={draftSecondary}
-              onChange={(e) => setDraftSecondary(e.target.value)}
-              placeholder={lang === 'ar' ? 'النص الثانوي / الترجمة (اختياري)' : 'Secondary text (optional)'}
-              className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
+            <input
+              type="text"
+              value={draftSubtitle}
+              onChange={(e) => setDraftSubtitle(e.target.value)}
+              placeholder={lang === 'ar' ? 'العنوان الفرعي' : 'Subtitle'}
+              className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3 py-2 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
+          </div>
 
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setEditTarget(null)}
-                className="px-3.5 py-2 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300"
-              >
-                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'حفظ وتحديث' : 'Save & Apply'}</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <textarea
+            rows={4}
+            value={draftBody}
+            onChange={(e) => setDraftBody(e.target.value)}
+            placeholder={lang === 'ar' ? 'النص المعروض على البروجكتور...' : 'Primary display text...'}
+            className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+          />
+
+          <textarea
+            rows={2}
+            value={draftSecondary}
+            onChange={(e) => setDraftSecondary(e.target.value)}
+            placeholder={lang === 'ar' ? 'النص الثانوي / الترجمة (اختياري)' : 'Secondary text (optional)'}
+            className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+          />
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+            <button
+              type="button"
+              onClick={() => setEditTarget(null)}
+              className="studio-btn-secondary px-3.5 py-2 text-xs rounded-lg font-medium cursor-pointer"
+            >
+              {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              className="studio-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'حفظ وتحديث' : 'Save & Apply'}</span>
+            </button>
+          </div>
+        </form>
+      </AnimatedModal>
     </div>
   );
 };

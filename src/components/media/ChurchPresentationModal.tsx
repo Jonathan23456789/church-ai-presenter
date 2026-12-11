@@ -178,8 +178,8 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
   };
 
   const renderIcon = (type: MediaItem['media_type']) => {
-    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[#D6B56D]" />;
-    if (type === 'pdf') return <FileText className="w-4 h-4 text-[#E36B70]" />;
+    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-primary)]" />;
+    if (type === 'pdf') return <FileText className="w-4 h-4 text-[var(--semantic-danger)]" />;
     if (type === 'image') return <ImageIcon className="w-4 h-4 text-sky-400" />;
     if (type === 'video') return <Film className="w-4 h-4 text-emerald-400" />;
     return <Music className="w-4 h-4 text-amber-300" />;
@@ -214,7 +214,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
 
         {activeItem.media_type === 'presentation' && !currentSlide && (
           <div className="text-center space-y-2 text-slate-300">
-            <Presentation className="w-12 h-12 text-[#D6B56D] mx-auto" />
+            <Presentation className="w-12 h-12 text-[var(--accent-primary)] mx-auto" />
             <div className="text-lg font-semibold">{activeItem.title}</div>
           </div>
         )}
@@ -260,7 +260,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
         )}
 
         {activeItem.media_type === 'audio' && (
-          <div className="w-full h-full bg-[#060910] flex flex-col items-center justify-center p-8 text-center space-y-6">
+          <div className="w-full h-full bg-[#0B0D10] flex flex-col items-center justify-center p-8 text-center space-y-6">
             <audio
               ref={audioRef}
               src={activeItem.stream_url}
@@ -270,19 +270,19 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
               onPlay={() => setMediaPlaying(true)}
               onPause={() => setMediaPlaying(false)}
             />
-            <div className="w-48 h-48 rounded-2xl overflow-hidden bg-[#141F3D] border border-white/15 flex items-center justify-center shadow-2xl">
+            <div className="w-48 h-48 rounded-2xl overflow-hidden bg-[#14171C] border border-white/15 flex items-center justify-center shadow-2xl">
               {activeItem.cover_url ? (
                 <img src={activeItem.cover_url} alt="" className="w-full h-full object-cover" />
               ) : (
                 <Disc3
-                  className={`w-20 h-20 text-[#D6B56D] ${mediaPlaying ? 'animate-spin' : ''}`}
+                  className={`w-20 h-20 text-[var(--accent-primary)] ${mediaPlaying ? 'animate-spin' : ''}`}
                   style={{ animationDuration: '7s' }}
                 />
               )}
             </div>
             <div className="space-y-2 max-w-2xl">
               <h2 className="text-3xl font-bold text-white">{activeItem.title}</h2>
-              {activeItem.artist && <p className="text-lg text-[#D6B56D]">{activeItem.artist}</p>}
+              {activeItem.artist && <p className="text-lg text-slate-300">{activeItem.artist}</p>}
               <div className="text-sm font-mono-tabular text-slate-400">
                 {formatDurationClock(mediaTime)} / {formatDurationClock(mediaDuration || activeItem.duration_ms / 1000)}
               </div>
@@ -319,10 +319,10 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           <button
             type="button"
             onClick={() => setBlackScreen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
               blackScreen
-                ? 'bg-[#D6B56D] text-slate-950 border-[#D6B56D]'
-                : 'bg-black/70 border-white/20 text-white hover:border-[#D6B56D]'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border-[var(--accent-primary)]'
+                : 'bg-black/70 border-white/20 text-white hover:border-white/40'
             }`}
           >
             <EyeOff className="w-3.5 h-3.5" />
@@ -332,10 +332,10 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           <button
             type="button"
             onClick={() => setSwitcherOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
               switcherOpen
-                ? 'bg-[#D6B56D] text-slate-950 border-[#D6B56D]'
-                : 'bg-black/70 border-white/20 text-white hover:border-[#D6B56D]'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border-[var(--accent-primary)]'
+                : 'bg-black/70 border-white/20 text-white hover:border-white/40'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -346,7 +346,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
             type="button"
             onClick={toggleFullscreen}
             aria-label="Toggle Fullscreen"
-            className="p-2 rounded-lg bg-black/70 border border-white/20 text-white hover:border-[#D6B56D]"
+            className="p-2 rounded-lg bg-black/70 border border-white/20 text-white hover:border-white/40"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -372,7 +372,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           type="button"
           onClick={stepBackward}
           aria-label="Previous"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-black/75 border border-white/20 text-xs font-medium hover:border-[#D6B56D]"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-black/75 border border-white/20 text-xs font-medium hover:border-white/40"
         >
           <ChevronRight className="w-4 h-4" />
           <span>{lang === 'ar' ? 'السابق' : 'Previous'}</span>
@@ -387,7 +387,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
               if (mediaEl.paused) mediaEl.play().catch(() => {});
               else mediaEl.pause();
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D6B56D] text-slate-950 text-xs font-semibold"
+            className="studio-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold"
           >
             {mediaPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             <span>{mediaPlaying ? (lang === 'ar' ? 'إيقاف' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}</span>
@@ -398,7 +398,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           type="button"
           onClick={stepForward}
           aria-label="Next"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D6B56D] text-slate-950 text-xs font-semibold hover:bg-amber-400"
+          className="studio-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold"
         >
           <span>{lang === 'ar' ? 'التالي' : 'Next'}</span>
           <ChevronLeft className="w-4 h-4" />
@@ -407,10 +407,10 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
 
       {/* Media & Recent Switcher Drawer */}
       {switcherOpen && (
-        <aside className="fixed top-16 end-4 bottom-20 w-80 max-w-[90vw] bg-[#141F3D]/95 border border-white/15 rounded-xl p-4 overflow-y-auto space-y-4 shadow-2xl">
+        <aside className="fixed top-16 end-4 bottom-20 w-80 max-w-[90vw] bg-[#14171C]/95 border border-white/15 rounded-xl p-4 overflow-y-auto space-y-4 shadow-2xl">
           {recentItems.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-[#D6B56D]">
+              <div className="text-xs font-semibold text-white">
                 {lang === 'ar' ? 'الوسائط المفتوحة حديثاً' : 'Recent Media'}
               </div>
               <div className="space-y-1.5">
@@ -421,8 +421,8 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
                     onClick={() => switchToItem(item, 0)}
                     className={`w-full flex items-center gap-2.5 p-2 rounded-lg border text-start text-xs ${
                       item.id === activeItem.id
-                        ? 'bg-[#D6B56D]/15 border-[#D6B56D]'
-                        : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] hover:border-white/25'
+                        ? 'bg-[var(--accent-primary)]/20 border-[var(--accent-primary)]'
+                        : 'bg-[#1D2128] border-white/10 hover:border-white/25'
                     }`}
                   >
                     {renderIcon(item.media_type)}
@@ -445,8 +445,8 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
                   onClick={() => switchToItem(item, 0)}
                   className={`w-full flex items-center gap-2.5 p-2 rounded-lg border text-start text-xs ${
                     item.id === activeItem.id
-                      ? 'bg-[#D6B56D]/15 border-[#D6B56D]'
-                      : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] hover:border-white/25'
+                      ? 'bg-[var(--accent-primary)]/20 border-[var(--accent-primary)]'
+                      : 'bg-[#1D2128] border-white/10 hover:border-white/25'
                   }`}
                 >
                   {renderIcon(item.media_type)}

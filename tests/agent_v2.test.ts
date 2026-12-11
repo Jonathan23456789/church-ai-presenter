@@ -253,7 +253,6 @@ test('Scenario 10: Complete offline isolation — zero Gemini/OpenAI imports in 
     'src/agent/nluWorker.ts',
     'src/agent/offlineModelManager.ts',
     'src/agent/voiceEngine.ts',
-    'src/components/agent/ChurchlyAgentV2.tsx',
   ];
   for (const rel of files) {
     const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');

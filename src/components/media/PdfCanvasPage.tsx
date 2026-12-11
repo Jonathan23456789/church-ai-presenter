@@ -131,15 +131,15 @@ export const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-[#090D18] flex items-center justify-center overflow-hidden select-none"
+      className="relative w-full h-full bg-[#0B0D10] flex items-center justify-center overflow-hidden select-none"
     >
       {error ? (
-        <div className="text-center px-6 py-4 space-y-1.5 text-[#AAB4C9]">
-          <FileText className="w-8 h-8 text-[#E36B70] mx-auto" />
-          <div className="text-xs font-semibold text-[#F8F7F2] truncate max-w-xs mx-auto">
+        <div className="text-center px-6 py-4 space-y-1.5 text-slate-300">
+          <FileText className="w-8 h-8 text-rose-400 mx-auto" />
+          <div className="text-xs font-semibold text-white truncate max-w-xs mx-auto">
             {title || 'PDF Document'}
           </div>
-          <div className="text-[11px] text-[#E36B70]">
+          <div className="text-[11px] text-rose-300">
             تعذر عرض صفحة الـ PDF · {error}
           </div>
         </div>
@@ -152,7 +152,7 @@ export const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
           />
           {loading && !compact && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/25 pointer-events-none">
-              <div className="w-7 h-7 rounded-full border-2 border-[#D6B56D] border-t-transparent animate-spin" />
+              <div className="w-7 h-7 rounded-full border-2 border-[var(--accent-primary)] border-t-transparent animate-spin" />
             </div>
           )}
         </>
@@ -179,16 +179,16 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
       role="dialog"
       aria-label={item.title}
     >
-      <div className="w-full max-w-5xl h-[86vh] bg-[#141F3D] border border-[rgba(214,181,109,0.28)] rounded-xl flex flex-col overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[rgba(214,181,109,0.18)] flex items-center justify-between gap-3">
+      <div className="w-full max-w-5xl h-[86vh] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <FileText className="w-4 h-4 text-[#D6B56D] shrink-0" />
-            <h3 className="text-sm font-bold text-[#F8F7F2] truncate">{item.title}</h3>
-            <span className="text-xs font-mono-tabular text-[#D6B56D] bg-[#101A38] px-2.5 py-0.5 rounded-md border border-[rgba(214,181,109,0.18)]">
+            <FileText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+            <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">{item.title}</h3>
+            <span className="text-xs font-mono-tabular text-[var(--text-secondary)]">
               {pageNumber} / {totalPages}
             </span>
           </div>
@@ -197,7 +197,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             <button
               type="button"
               onClick={() => onProjectToScreen(item, pageNumber - 1)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#D6B56D] text-[#101A38] rounded-lg hover:bg-[#B8954E]"
+              className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg"
             >
               <MonitorPlay className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'عرض هذه الصفحة' : 'Project This Page'}</span>
@@ -206,14 +206,14 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close PDF viewer"
-              className="p-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[#AAB4C9] hover:text-[#F8F7F2]"
+              className="studio-btn-secondary p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 p-4 bg-[#090D18]">
+        <div className="flex-1 min-h-0 p-4 bg-[#0B0D10]">
           <PdfCanvasPage
             pdfUrl={item.stream_url}
             pageNumber={pageNumber}
@@ -222,24 +222,24 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
           />
         </div>
 
-        <div className="px-5 py-3 border-t border-[rgba(214,181,109,0.18)] flex items-center justify-between gap-3 bg-[#101A38]">
+        <div className="px-5 py-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3 bg-[var(--bg-surface-subtle)]">
           <button
             type="button"
             disabled={pageNumber <= 1}
             onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-[#F8F7F2] disabled:opacity-40"
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg disabled:opacity-40"
           >
             <ChevronRight className="w-4 h-4" />
             <span>{lang === 'ar' ? 'الصفحة السابقة' : 'Previous Page'}</span>
           </button>
-          <span className="text-xs font-mono-tabular text-[#AAB4C9]">
+          <span className="text-xs font-mono-tabular text-[var(--text-secondary)]">
             {lang === 'ar' ? `صفحة ${pageNumber} من ${totalPages}` : `Page ${pageNumber} of ${totalPages}`}
           </span>
           <button
             type="button"
             disabled={pageNumber >= totalPages}
             onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#D6B56D] text-[#101A38] rounded-lg disabled:opacity-40"
+            className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg disabled:opacity-40"
           >
             <span>{lang === 'ar' ? 'الصفحة التالية' : 'Next Page'}</span>
             <ChevronLeft className="w-4 h-4" />

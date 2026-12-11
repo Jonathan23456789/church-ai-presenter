@@ -3,6 +3,7 @@ import { BookOpen, Compass, Music } from 'lucide-react';
 import { BibleLibraryView } from '../BibleLibraryView';
 import { HymnLibraryView } from '../HymnLibraryView';
 import { UniversalHymnFinderView } from '../UniversalHymnFinderView';
+import { AnimatedTabBar, SectionTransition, type TabOption } from '../ui/MotionPrimitives';
 import type {
   BibleTranslationCode,
   BibleVerse,
@@ -47,80 +48,69 @@ export const BibleHymnsSection: React.FC<BibleHymnsSectionProps> = ({
   onAddPlaylistCue,
   onRefreshState,
 }) => {
-  const tabs: Array<{ id: BibleHymnsSubTab; label: string; icon: typeof BookOpen }> = [
+  const tabs: Array<TabOption<BibleHymnsSubTab>> = [
     {
       id: 'bible',
       label: lang === 'ar' ? 'الكتاب المقدس (٦٦ سفراً)' : 'Holy Bible (66 Books)',
       icon: BookOpen,
+      testId: 'bible-hymns-subtab-bible',
     },
     {
       id: 'hymns',
       label: lang === 'ar' ? 'مكتبة الترانيم والتعديل' : 'Hymn Library & Editor',
       icon: Music,
+      testId: 'bible-hymns-subtab-hymns',
     },
     {
       id: 'smartSearch',
       label: lang === 'ar' ? 'البحث الذكي والأونلاين والصوتي' : 'Smart, Online & Audio Search',
       icon: Compass,
+      testId: 'bible-hymns-subtab-smartSearch',
     },
   ];
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1 w-fit">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              data-testid={`bible-hymns-subtab-${tab.id}`}
-              onClick={() => onChangeSubTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-[#D6B56D] text-slate-950 font-semibold'
-                  : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <AnimatedTabBar
+        layoutId="churchly-bible-hymns-tabs"
+        tabs={tabs}
+        activeId={subTab}
+        onChange={onChangeSubTab}
+      />
 
-      {subTab === 'bible' && (
-        <BibleLibraryView
-          lang={lang}
-          defaultTranslation={defaultTranslation}
-          onPresentVerses={onPresentVerses}
-          onPreviewVerses={onPreviewVerses}
-          onAddPlaylistCue={onAddPlaylistCue}
-          onRefreshState={onRefreshState}
-        />
-      )}
+      <SectionTransition transitionKey={subTab}>
+        {subTab === 'bible' && (
+          <BibleLibraryView
+            lang={lang}
+            defaultTranslation={defaultTranslation}
+            onPresentVerses={onPresentVerses}
+            onPreviewVerses={onPreviewVerses}
+            onAddPlaylistCue={onAddPlaylistCue}
+            onRefreshState={onRefreshState}
+          />
+        )}
 
-      {subTab === 'hymns' && (
-        <HymnLibraryView
-          lang={lang}
-          state={state}
-          onPresentHymn={onPresentHymn}
-          onPreviewHymn={onPreviewHymn}
-          onAddPlaylistCue={onAddPlaylistCue}
-          onRefreshPresentation={onRefreshState}
-        />
-      )}
+        {subTab === 'hymns' && (
+          <HymnLibraryView
+            lang={lang}
+            state={state}
+            onPresentHymn={onPresentHymn}
+            onPreviewHymn={onPreviewHymn}
+            onAddPlaylistCue={onAddPlaylistCue}
+            onRefreshPresentation={onRefreshState}
+          />
+        )}
 
-      {subTab === 'smartSearch' && (
-        <UniversalHymnFinderView
-          lang={lang}
-          providerStatuses={providerStatuses}
-          liveUniversalSearch={liveUniversalSearch}
-          onRefreshState={onRefreshState}
-          onOpenHymnLibrary={() => onChangeSubTab('hymns')}
-        />
-      )}
+        {subTab === 'smartSearch' && (
+          <UniversalHymnFinderView
+            lang={lang}
+            providerStatuses={providerStatuses}
+            liveUniversalSearch={liveUniversalSearch}
+            onRefreshState={onRefreshState}
+            onOpenHymnLibrary={() => onChangeSubTab('hymns')}
+          />
+        )}
+      </SectionTransition>
     </div>
   );
 };

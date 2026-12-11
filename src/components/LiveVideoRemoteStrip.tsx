@@ -28,14 +28,14 @@ export const LiveVideoRemoteStrip: React.FC<LiveVideoRemoteStripProps> = ({
   return (
     <div
       data-testid="live-video-remote"
-      className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg p-3 space-y-2"
+      className="studio-well rounded-xl p-3 space-y-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => onControl({ playing: !videoControl.playing })}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-md hover:bg-amber-400 whitespace-nowrap"
+            className="studio-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer"
           >
             {videoControl.playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             <span>
@@ -57,7 +57,7 @@ export const LiveVideoRemoteStrip: React.FC<LiveVideoRemoteStripProps> = ({
             </span>
           </button>
 
-          <span className="text-xs font-mono-tabular text-slate-300">
+          <span className="text-xs font-mono-tabular text-[var(--text-secondary)]">
             {formatDurationClock(current)} / {formatDurationClock(videoControl.durationSec || 0)}
           </span>
         </div>
@@ -67,7 +67,7 @@ export const LiveVideoRemoteStrip: React.FC<LiveVideoRemoteStripProps> = ({
             type="button"
             onClick={() => onControl({ muted: !videoControl.muted })}
             aria-label={videoControl.muted ? 'Unmute projector video' : 'Mute projector video'}
-            className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-md text-slate-200 hover:border-white/25"
+            className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] transition-colors cursor-pointer"
           >
             {videoControl.muted || videoControl.volume === 0 ? (
               <VolumeX className="w-3.5 h-3.5" />
@@ -87,17 +87,17 @@ export const LiveVideoRemoteStrip: React.FC<LiveVideoRemoteStripProps> = ({
               onControl({ volume: v, muted: v === 0 });
             }}
             aria-label="Projector video volume"
-            className="w-20 accent-[#D6B56D]"
+            className="w-20 accent-[var(--accent-primary)] cursor-pointer"
           />
 
           <button
             type="button"
             onClick={() => onControl({ loop: !videoControl.loop })}
             aria-label="Toggle loop"
-            className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-md border ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors cursor-pointer ${
               videoControl.loop
-                ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]'
-                : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] text-slate-400'
+                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Repeat className="w-3 h-3" />
@@ -114,7 +114,7 @@ export const LiveVideoRemoteStrip: React.FC<LiveVideoRemoteStripProps> = ({
         value={current}
         onChange={(e) => onControl({ seekToSec: Number(e.target.value) })}
         aria-label="Projector video timeline"
-        className="w-full accent-[#D6B56D] cursor-pointer"
+        className="w-full accent-[var(--accent-primary)] cursor-pointer"
       />
     </div>
   );

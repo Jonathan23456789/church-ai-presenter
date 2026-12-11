@@ -96,11 +96,11 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
 
   if (items.length === 0) {
     return (
-      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-10 text-center space-y-2">
-        <p className="text-sm font-medium text-slate-200">
+      <div className="studio-surface rounded-xl p-10 text-center space-y-2">
+        <p className="text-sm font-medium text-[var(--text-primary)]">
           {lang === 'ar' ? 'لا توجد صور مطابقة حالياً.' : 'No images match your current filters.'}
         </p>
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-[var(--text-muted)]">
           {lang === 'ar'
             ? 'ارفع صور JPG أو PNG أو WEBP أو GIF أو SVG لعرضها بجودة عالية هنا.'
             : 'Upload JPG, JPEG, PNG, WEBP, GIF, or SVG images to view and project them in full quality.'}
@@ -113,15 +113,17 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
     <div className="space-y-4">
       {/* Gallery Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-slate-400 tabular-nums">
+        <div className="text-xs text-[var(--text-secondary)] tabular-nums">
           {items.length} {lang === 'ar' ? 'صورة عالية الجودة' : 'high-resolution images'}
         </div>
-        <div className="flex items-center gap-1 p-1 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg">
+        <div className="flex items-center gap-1 p-1 studio-surface rounded-lg">
           <button
             type="button"
             onClick={() => setLayoutMode('grid')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-              layoutMode === 'grid' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300 hover:text-white'
+              layoutMode === 'grid'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
@@ -131,7 +133,9 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
             type="button"
             onClick={() => setLayoutMode('masonry')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-              layoutMode === 'masonry' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300 hover:text-white'
+              layoutMode === 'masonry'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Columns className="w-3.5 h-3.5" />
@@ -143,7 +147,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
               openLightbox(0);
               setSlideshowPlaying(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#D6B56D] hover:bg-[#1C2B50] rounded-md"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-surface-subtle)] rounded-md transition-colors"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'عرض شرائح' : 'Slideshow'}</span>
@@ -164,11 +168,11 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
           return (
             <div
               key={img.id}
-              className={`group bg-[#141F3D] border rounded-xl overflow-hidden transition-colors break-inside-avoid ${
-                isChecked ? 'border-[#D6B56D]' : 'border-[rgba(214,181,109,0.18)] hover:border-white/25'
+              className={`group studio-surface rounded-xl overflow-hidden transition-colors break-inside-avoid ${
+                isChecked ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/35' : 'hover:border-[var(--border-strong)]'
               }`}
             >
-              <div className="relative bg-[#101A38] overflow-hidden">
+              <div className="relative bg-[#0B0D10] overflow-hidden border-b border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => openLightbox(idx)}
@@ -186,13 +190,13 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                   />
                 </button>
 
-                <label className="absolute top-2.5 start-2.5 bg-black/70 rounded p-1 cursor-pointer">
+                <label className="absolute top-2.5 start-2.5 bg-black/75 rounded-md p-1 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={isChecked}
                     onChange={() => onToggleSelect(img.id)}
                     aria-label={`Select ${img.title}`}
-                    className="w-4 h-4 accent-[#D6B56D] block"
+                    className="w-4 h-4 accent-[var(--accent-primary)] block"
                   />
                 </label>
 
@@ -200,8 +204,8 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                   type="button"
                   onClick={() => onToggleFavorite(img)}
                   aria-label={`Favorite ${img.title}`}
-                  className={`absolute top-2.5 end-2.5 p-1.5 rounded-lg bg-black/70 ${
-                    img.is_favorite ? 'text-[#D6B56D]' : 'text-slate-300 hover:text-white'
+                  className={`absolute top-2.5 end-2.5 p-1.5 rounded-lg bg-black/75 ${
+                    img.is_favorite ? 'text-amber-300' : 'text-slate-200 hover:text-white'
                   }`}
                 >
                   <Star className="w-4 h-4" fill={img.is_favorite ? 'currentColor' : 'none'} />
@@ -211,8 +215,8 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
               <div className="p-3.5 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-slate-100 truncate">{img.title}</div>
-                    <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 truncate">
+                    <div className="text-sm font-medium text-[var(--text-primary)] truncate">{img.title}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5 truncate">
                       {img.file_ext.replace('.', '').toUpperCase()} · {formatBytes(img.file_size)}
                       {img.width > 0 && img.height > 0 ? ` · ${img.width}×${img.height}` : ''}
                     </div>
@@ -223,7 +227,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => openLightbox(idx)}
-                    className="flex-1 px-2.5 py-1.5 text-xs font-medium bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-white/25 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                    className="studio-btn-secondary flex-1 px-2.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0"
                   >
                     {lang === 'ar' ? 'فتح' : 'Open'}
                   </button>
@@ -233,7 +237,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                       onClick={() => onPreviewImage(img)}
                       title={lang === 'ar' ? 'تجهيز في المعاينة' : 'Stage in Preview'}
                       aria-label={`Preview ${img.title}`}
-                      className="p-1.5 bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-sky-400/50 text-sky-300 rounded-lg shrink-0"
+                      className="studio-btn-secondary p-1.5 text-[var(--accent-secondary)] rounded-lg shrink-0"
                     >
                       <Eye className="w-3.5 h-3.5" />
                     </button>
@@ -244,7 +248,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                       onClick={() => onAddPlaylistCue(img)}
                       title={lang === 'ar' ? 'إضافة لقائمة الاجتماع' : 'Add to Playlist'}
                       aria-label={`Queue ${img.title}`}
-                      className="p-1.5 bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50 text-[#D6B56D] rounded-lg shrink-0"
+                      className="studio-btn-secondary p-1.5 text-[var(--accent-primary)] rounded-lg shrink-0"
                     >
                       <ListPlus className="w-3.5 h-3.5" />
                     </button>
@@ -252,7 +256,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onProjectImage(img)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap shrink-0"
+                    className="studio-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
                   >
                     <MonitorPlay className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'عرض' : 'Project'}</span>
@@ -264,7 +268,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
         })}
       </div>
 
-      {/* Full-Screen Lightbox Image Viewer */}
+      {/* Full-Screen Lightbox Image Viewer (High-contrast studio stage) */}
       {activeImage && lightboxIndex !== null && (
         <div
           ref={lightboxRef}
@@ -273,7 +277,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
           aria-label={activeImage.title}
         >
           {/* Top Bar */}
-          <header className="px-4 py-3 border-b border-[rgba(214,181,109,0.18)] bg-[#101A38]/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <header className="px-4 py-3 border-b border-white/10 bg-[#14171C]/95 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="min-w-0">
               <div className="text-sm font-semibold text-slate-100 truncate">{activeImage.title}</div>
               <div className="text-[11px] text-slate-400 tabular-nums">
@@ -284,7 +288,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               {/* Zoom */}
-              <div className="inline-flex items-center gap-1 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg px-2 py-1">
+              <div className="inline-flex items-center gap-1 bg-[#1D2128] border border-white/10 rounded-lg px-2 py-1">
                 <button
                   type="button"
                   onClick={() => setZoomScale((z) => Math.max(0.25, +(z - 0.25).toFixed(2)))}
@@ -320,8 +324,8 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                 onClick={() => setSlideshowPlaying((p) => !p)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap ${
                   slideshowPlaying
-                    ? 'bg-[#D6B56D] text-slate-950 border-[#D6B56D]'
-                    : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] text-slate-200'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border-[var(--accent-primary)]'
+                    : 'bg-[#1D2128] border-white/15 text-slate-200'
                 }`}
               >
                 {slideshowPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -331,7 +335,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                 value={slideshowSec}
                 onChange={(e) => setSlideshowSec(Number(e.target.value))}
                 aria-label="Slideshow speed"
-                className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg px-2 py-1.5 text-xs text-slate-200"
+                className="bg-[#1D2128] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-slate-200"
               >
                 <option value={3}>3s</option>
                 <option value={4}>4s</option>
@@ -344,7 +348,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                 onClick={() => setShowMeta((v) => !v)}
                 aria-label="Image metadata"
                 className={`p-2 rounded-lg border ${
-                  showMeta ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]' : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] text-slate-300'
+                  showMeta ? 'bg-white/10 border-white/30 text-white' : 'bg-[#1D2128] border-white/15 text-slate-300'
                 }`}
               >
                 <Info className="w-4 h-4" />
@@ -353,7 +357,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenChurchMode(activeImage)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1D2128] border border-white/15 text-slate-200 hover:border-white/30 rounded-lg whitespace-nowrap"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'وضع الكنيسة' : 'Church Mode'}</span>
@@ -362,7 +366,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
               <button
                 type="button"
                 onClick={() => onProjectImage(activeImage)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg whitespace-nowrap"
+                className="studio-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap"
               >
                 <MonitorPlay className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'عرض على الشاشة' : 'Project'}</span>
@@ -378,7 +382,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                   }
                 }}
                 aria-label="Toggle Fullscreen"
-                className="p-2 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300 hover:text-white"
+                className="p-2 bg-[#1D2128] border border-white/15 rounded-lg text-slate-300 hover:text-white"
               >
                 <Maximize2 className="w-4 h-4" />
               </button>
@@ -386,7 +390,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
               <a
                 href={activeImage.download_url}
                 aria-label="Download original image"
-                className="p-2 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300 hover:text-white"
+                className="p-2 bg-[#1D2128] border border-white/15 rounded-lg text-slate-300 hover:text-white"
               >
                 <Download className="w-4 h-4" />
               </a>
@@ -395,7 +399,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                 type="button"
                 onClick={() => setLightboxIndex(null)}
                 aria-label="Close lightbox"
-                className="p-2 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300 hover:text-red-300"
+                className="p-2 bg-[#1D2128] border border-white/15 rounded-lg text-slate-300 hover:text-red-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -431,7 +435,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                       setLightboxIndex((lightboxIndex - 1 + items.length) % items.length);
                     }}
                     aria-label="Previous image"
-                    className="absolute start-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/75 border border-white/15 text-slate-100 hover:border-[#D6B56D]"
+                    className="absolute start-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/75 border border-white/15 text-slate-100 hover:border-white/40"
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
@@ -442,7 +446,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                       setLightboxIndex((lightboxIndex + 1) % items.length);
                     }}
                     aria-label="Next image"
-                    className="absolute end-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/75 border border-white/15 text-slate-100 hover:border-[#D6B56D]"
+                    className="absolute end-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/75 border border-white/15 text-slate-100 hover:border-white/40"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
@@ -451,8 +455,8 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
             </div>
 
             {showMeta && (
-              <aside className="hidden md:flex w-72 shrink-0 flex-col border-s border-[rgba(214,181,109,0.18)] bg-[#141F3D] p-4 space-y-3 text-xs overflow-y-auto">
-                <div className="font-semibold text-[#D6B56D]">
+              <aside className="hidden md:flex w-72 shrink-0 flex-col border-s border-white/10 bg-[#14171C] p-4 space-y-3 text-xs overflow-y-auto">
+                <div className="font-semibold text-white">
                   {lang === 'ar' ? 'بيانات الصورة' : 'Image Metadata'}
                 </div>
                 <div className="space-y-2 text-slate-300">
@@ -496,7 +500,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
           </div>
 
           {/* Thumbnail Filmstrip */}
-          <footer className="px-4 py-2.5 border-t border-[rgba(214,181,109,0.18)] bg-[#101A38] flex items-center gap-2 overflow-x-auto shrink-0">
+          <footer className="px-4 py-2.5 border-t border-white/10 bg-[#14171C] flex items-center gap-2 overflow-x-auto shrink-0">
             {items.map((thumb, tIdx) => (
               <button
                 key={thumb.id}
@@ -507,7 +511,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                 }}
                 aria-label={`Thumbnail ${thumb.title}`}
                 className={`w-16 h-12 rounded-lg overflow-hidden border shrink-0 transition-all ${
-                  tIdx === lightboxIndex ? 'border-[#D6B56D] ring-2 ring-[#D6B56D]/40' : 'border-[rgba(214,181,109,0.18)] opacity-60 hover:opacity-100'
+                  tIdx === lightboxIndex ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/40' : 'border-white/15 opacity-60 hover:opacity-100'
                 }`}
               >
                 <img

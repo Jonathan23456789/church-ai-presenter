@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
+import { useToast } from './ui/ToastProvider';
 import { DEFAULT_PRESENTATION_THEME } from '../shared/presentationThemes';
 import type {
   AnnouncementItem,
@@ -43,6 +44,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
   onAddPlaylistCue,
 }) => {
   const isAr = lang === 'ar';
+  const { pushToast } = useToast();
   const [items, setItems] = useState<AnnouncementItem[]>([]);
   const [images, setImages] = useState<MediaItem[]>([]);
   const [plans, setPlans] = useState<ServicePlanV2[]>([]);
@@ -150,7 +152,9 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
     if (res.ok) {
       const saved = (await res.json()) as AnnouncementItem;
       setSelectedId(saved.id);
-      setStatusText(isAr ? 'تم حفظ الإعلان' : 'Announcement saved');
+      const msg = isAr ? 'تم حفظ الإعلان' : 'Announcement saved';
+      setStatusText(msg);
+      pushToast(msg, 'success');
       await loadAll();
       return saved;
     }
@@ -162,6 +166,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
     if (res.ok) {
       const copy = (await res.json()) as AnnouncementItem;
       handleSelectItem(copy);
+      pushToast(isAr ? 'تم نسخ الإعلان' : 'Announcement duplicated', 'info');
       await loadAll();
     }
   };
@@ -169,11 +174,12 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
   const handleDelete = async (id: number) => {
     await fetch(`/api/announcements/${id}`, { method: 'DELETE' });
     if (selectedId === id) handleNew();
+    pushToast(isAr ? 'تم حذف الإعلان' : 'Announcement deleted', 'info');
     loadAll();
   };
 
   const handlePresent = async (target: 'live' | 'preview') => {
-    const saved = selectedId ? await saveAnnouncement() : await saveAnnouncement();
+    const saved = await saveAnnouncement();
     const id = saved?.id || selectedId;
     if (!id) return;
     await fetch(`/api/announcements/${id}/present`, {
@@ -182,26 +188,27 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
       body: JSON.stringify({ target }),
     });
     onRefreshPresentation();
-    setStatusText(
+    const msg =
       target === 'live'
         ? isAr
           ? 'تم عرض الإعلان على الشاشة المباشرة'
           : 'Announcement is LIVE on Audience Display'
         : isAr
         ? 'تم إرسال الإعلان لشاشة المعاينة'
-        : 'Announcement staged in Preview'
-    );
+        : 'Announcement staged in Preview';
+    setStatusText(msg);
+    pushToast(msg, target === 'live' ? 'success' : 'info');
   };
 
   return (
     <div className="space-y-5">
-      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-[#F8F7F2] flex items-center gap-2">
-            <Megaphone className="w-5 h-5 text-[#D6B56D]" />
+          <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <Megaphone className="w-5 h-5 text-[var(--accent-primary)]" />
             <span>{isAr ? 'نظام الإعلانات الكنسية' : 'Church Announcements Studio'}</span>
           </h2>
-          <p className="text-xs text-[#AAB4C9] mt-0.5">
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             {isAr
               ? 'صمّم شرائح الإعلانات بـ ٤ قوالب عرض احترافية مع صور من المكتبة ومعاينة مباشرة'
               : 'Create visual announcement slides with 4 layout presets, Media Library photos, and live preview.'}
@@ -212,7 +219,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
           type="button"
           data-testid="announcement-new-btn"
           onClick={handleNew}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs hover:bg-[#B8954E]"
+          className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>{isAr ? 'إعلان جديد' : 'New Announcement'}</span>
@@ -220,16 +227,16 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
       </div>
 
       {statusText && (
-        <div className="px-4 py-2.5 rounded-xl bg-[#38B982]/15 border border-[#38B982]/40 text-xs text-[#38B982]">
+        <div className="px-4 py-2.5 rounded-xl bg-[var(--semantic-success)]/12 border border-[var(--semantic-success)]/35 text-xs font-medium text-[var(--semantic-success)]">
           {statusText}
         </div>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Saved Announcements List */}
-        <aside className="xl:col-span-4 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-4 space-y-2 max-h-[600px] overflow-y-auto">
+        <aside className="xl:col-span-4 studio-surface rounded-2xl p-4 space-y-2 max-h-[600px] overflow-y-auto">
           {items.length === 0 ? (
-            <p className="text-xs text-[#8994AA] py-8 text-center">
+            <p className="text-xs text-[var(--text-muted)] py-8 text-center">
               {isAr ? 'لا توجد إعلانات محفوظة بعد' : 'No announcements yet'}
             </p>
           ) : (
@@ -237,29 +244,29 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
               <div
                 key={item.id}
                 onClick={() => handleSelectItem(item)}
-                className={`p-3 rounded-xl border cursor-pointer space-y-1.5 ${
+                className={`p-3 rounded-xl border cursor-pointer space-y-1.5 transition-colors ${
                   selectedId === item.id
-                    ? 'bg-[#1C2B50] border-[#D6B56D]'
-                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#F8F7F2] truncate">{item.title}</div>
-                    <div className="text-[11px] text-[#8994AA] line-clamp-1">{item.body}</div>
+                    <div className="text-xs font-bold text-[var(--text-primary)] truncate">{item.title}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] line-clamp-1">{item.body}</div>
                   </div>
-                  <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[#D6B56D]/15 text-[#D6B56D] shrink-0">
+                  <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[var(--accent-tint)] text-[var(--accent-primary)] font-semibold shrink-0">
                     {item.display_duration_sec}s
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-[#AAB4C9] pt-1">
+                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] pt-1">
                   <span className="font-mono-tabular">{item.event_date || item.layout_preset}</span>
                   <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
                       onClick={() => handleDuplicate(item.id)}
                       title={isAr ? 'نسخ' : 'Duplicate'}
-                      className="p-1 rounded hover:bg-[#141F3D]"
+                      className="p-1 rounded hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       <Copy className="w-3 h-3" />
                     </button>
@@ -267,7 +274,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                       type="button"
                       onClick={() => handleDelete(item.id)}
                       title={isAr ? 'حذف' : 'Delete'}
-                      className="p-1 rounded text-[#E36B70] hover:bg-[#141F3D]"
+                      className="p-1 rounded text-[var(--semantic-danger)] hover:bg-[var(--bg-surface)]"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -279,11 +286,11 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
         </aside>
 
         {/* Editor & Live Slide Preview */}
-        <section className="xl:col-span-8 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5 space-y-5">
+        <section className="xl:col-span-8 studio-surface rounded-2xl p-5 space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-6 space-y-3">
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'عنوان الإعلان' : 'Announcement Title'}
                 </label>
                 <input
@@ -291,36 +298,36 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                   type="text"
                   value={draft.title}
                   onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'نص الإعلان' : 'Message Body'}
                 </label>
                 <textarea
                   rows={3}
                   value={draft.body}
                   onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                     {isAr ? 'تاريخ المناسبة' : 'Event Date'}
                   </label>
                   <input
                     type="date"
                     value={draft.event_date}
                     onChange={(e) => setDraft((d) => ({ ...d, event_date: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] font-mono-tabular"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                     {isAr ? 'مدة العرض (ثانية)' : 'Duration (sec)'}
                   </label>
                   <input
@@ -331,14 +338,14 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, display_duration_sec: Math.max(3, Number(e.target.value) || 15) }))
                     }
-                    className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] font-mono-tabular"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                     {isAr ? 'قالب التصميم' : 'Layout Preset'}
                   </label>
                   <select
@@ -346,7 +353,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, layout_preset: e.target.value as AnnouncementLayoutPreset }))
                     }
-                    className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                   >
                     {PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -357,7 +364,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                     {isAr ? 'صورة من المكتبة' : 'Library Image'}
                   </label>
                   <select
@@ -371,7 +378,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                         image_url: found ? found.stream_url : '',
                       }));
                     }}
-                    className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                   >
                     <option value="">{isAr ? '— بدون صورة —' : '— No Image —'}</option>
                     {images.map((im) => (
@@ -384,7 +391,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'ربط بخطة خدمة (اختياري)' : 'Target Service Plan (optional)'}
                 </label>
                 <select
@@ -395,7 +402,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                       target_service_plan_id: e.target.value ? Number(e.target.value) : null,
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 >
                   <option value="">{isAr ? '— عام —' : '— General —'}</option>
                   {plans.map((pl) => (
@@ -409,10 +416,10 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
 
             {/* Live Slide Preview */}
             <div className="lg:col-span-6 flex flex-col justify-between gap-3">
-              <div className="text-xs font-bold text-[#D6B56D]">
+              <div className="text-xs font-bold text-[var(--accent-primary)]">
                 {isAr ? 'معاينة الشريحة المباشرة' : 'Live Slide Preview'}
               </div>
-              <div className="aspect-video w-full rounded-xl overflow-hidden border border-[rgba(214,181,109,0.18)]">
+              <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10]">
                 <SlideCanvas
                   slide={previewSlide}
                   theme={theme}
@@ -428,15 +435,15 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                   type="button"
                   data-testid="announcement-save-btn"
                   onClick={saveAnnouncement}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-xs font-semibold text-[#F8F7F2] hover:border-[#D6B56D]"
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
                 >
-                  <Save className="w-3.5 h-3.5 text-[#D6B56D]" />
+                  <Save className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{isAr ? 'حفظ' : 'Save'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePresent('preview')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1C2B50] border border-[#38B982]/40 text-xs font-medium text-[#38B982]"
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-[var(--semantic-success)]"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>{isAr ? 'معاينة' : 'Stage Preview'}</span>
@@ -445,7 +452,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                   type="button"
                   data-testid="announcement-present-live-btn"
                   onClick={() => handlePresent('live')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs hover:bg-[#B8954E]"
+                  className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs"
                 >
                   <MonitorPlay className="w-3.5 h-3.5" />
                   <span>{isAr ? 'عرض مباشر' : 'Present Live'}</span>
@@ -453,10 +460,11 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 {onAddPlaylistCue && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const title = draft.title || (isAr ? 'إعلان' : 'Announcement');
                       onAddPlaylistCue({
                         itemType: 'announcement',
-                        title: draft.title || (isAr ? 'إعلان' : 'Announcement'),
+                        title,
                         subtitle: draft.event_date,
                         announcementId: selectedId || undefined,
                         customSlide: {
@@ -466,9 +474,10 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                           announcementLayout: draft.layout_preset,
                           announcementDate: draft.event_date,
                         },
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#AAB4C9] hover:text-[#F8F7F2]"
+                      });
+                      pushToast(isAr ? `تمت إضافة "${title}" إلى قائمة الخدمة` : `Added "${title}" to Service Order`);
+                    }}
+                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
                   >
                     <ListPlus className="w-3.5 h-3.5" />
                     <span>{isAr ? 'للقائمة' : 'Playlist'}</span>

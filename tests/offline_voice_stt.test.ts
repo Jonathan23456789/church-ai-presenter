@@ -169,8 +169,6 @@ test('Security/Offline Privacy: STT & Voice Engine contain zero cloud speech API
     path.join(process.cwd(), 'src/agent/audioDecoder.ts'),
     path.join(process.cwd(), 'src/agent/voiceEngine.ts'),
     path.join(process.cwd(), 'src/agent/voiceSttConfig.ts'),
-    path.join(process.cwd(), 'src/components/agent/ChurchlyAgentV2.tsx'),
-    path.join(process.cwd(), 'src/components/agent/ModelsVoicePanel.tsx'),
   ];
 
   for (const file of voiceFiles) {

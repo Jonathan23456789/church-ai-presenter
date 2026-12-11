@@ -11,6 +11,8 @@ import {
   Upload,
 } from 'lucide-react';
 import { buildMonthGridDates, buildWeekDates } from '../shared/calendarUtils';
+import { AnimatedModal, AnimatedTabBar, SectionTransition } from './ui/MotionPrimitives';
+import { useToast } from './ui/ToastProvider';
 import type {
   CalendarEvent,
   CalendarEventCategory,
@@ -33,6 +35,7 @@ const CATEGORIES: Array<{ id: CalendarEventCategory; labelAr: string; labelEn: s
 
 export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) => {
   const isAr = lang === 'ar';
+  const { pushToast } = useToast();
   const todayStr = new Date().toISOString().slice(0, 10);
 
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'day'>('month');
@@ -137,16 +140,22 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
 
     if (res.ok) {
       setEditing(null);
-      setStatusMsg({ ok: true, text: isAr ? 'تم حفظ المناسبة في التقويم' : 'Calendar event saved' });
+      const msg = isAr ? 'تم حفظ المناسبة في التقويم' : 'Calendar event saved';
+      setStatusMsg({ ok: true, text: msg });
+      pushToast(msg, 'success');
       loadData();
     } else {
-      setStatusMsg({ ok: false, text: isAr ? 'تعذر حفظ المناسبة' : 'Failed to save event' });
+      const msg = isAr ? 'تعذر حفظ المناسبة' : 'Failed to save event';
+      setStatusMsg({ ok: false, text: msg });
+      pushToast(msg, 'error');
     }
   };
 
   const handleDeleteEvent = async (id: number) => {
     await fetch(`/api/calendar/events/${id}`, { method: 'DELETE' });
-    setStatusMsg({ ok: true, text: isAr ? 'تم حذف المناسبة' : 'Event removed' });
+    const msg = isAr ? 'تم حذف المناسبة' : 'Event removed';
+    setStatusMsg({ ok: true, text: msg });
+    pushToast(msg, 'info');
     loadData();
   };
 
@@ -163,15 +172,16 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
     });
     const data = await res.json();
     if (res.ok) {
-      setStatusMsg({
-        ok: true,
-        text: isAr
-          ? `تم استيراد ${data.importedCount || 0} مناسبة بنجاح`
-          : `Imported ${data.importedCount || 0} calendar events`,
-      });
+      const msg = isAr
+        ? `تم استيراد ${data.importedCount || 0} مناسبة بنجاح`
+        : `Imported ${data.importedCount || 0} calendar events`;
+      setStatusMsg({ ok: true, text: msg });
+      pushToast(msg, 'success');
       loadData();
     } else {
-      setStatusMsg({ ok: false, text: data.error || 'Import failed' });
+      const msg = data.error || 'Import failed';
+      setStatusMsg({ ok: false, text: msg });
+      pushToast(msg, 'error');
     }
   };
 
@@ -193,13 +203,13 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
   return (
     <div className="space-y-5">
       {/* Header & Controls */}
-      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-[#F8F7F2] flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-[#D6B56D]" />
+          <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <CalendarIcon className="w-5 h-5 text-[var(--accent-primary)]" />
             <span>{isAr ? 'التقويم الكنسي والمناسبات' : 'Church Calendar & Events'}</span>
           </h2>
-          <p className="text-xs text-[#AAB4C9] mt-0.5">
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             {isAr
               ? 'جدولة الاجتماعات والمناسبات وربطها بخطط الخدمة مع تصدير واستيراد ICS و JSON'
               : 'Schedule worship services & special events, link Service Plans, and export/import .ics & JSON.'}
@@ -209,20 +219,20 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
         <div className="flex flex-wrap items-center gap-2">
           <a
             href="/api/calendar/export/ics"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#AAB4C9] hover:text-[#F8F7F2]"
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>ICS</span>
           </a>
           <a
             href="/api/calendar/export/json"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#AAB4C9] hover:text-[#F8F7F2]"
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>JSON</span>
           </a>
-          <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] hover:border-[#D6B56D]">
-            <Upload className="w-3.5 h-3.5 text-[#D6B56D]" />
+          <label className="studio-btn-secondary cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span>{isAr ? 'استيراد' : 'Import'}</span>
             <input type="file" accept=".ics,.json" onChange={handleImportFile} className="hidden" />
           </label>
@@ -230,7 +240,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
             type="button"
             data-testid="calendar-new-event-btn"
             onClick={() => openNewModal()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs hover:bg-[#B8954E]"
+            className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{isAr ? 'إضافة مناسبة' : 'New Event'}</span>
@@ -240,10 +250,10 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
 
       {statusMsg && (
         <div
-          className={`px-4 py-2.5 rounded-xl border text-xs ${
+          className={`px-4 py-2.5 rounded-xl border text-xs font-medium ${
             statusMsg.ok
-              ? 'bg-[#38B982]/15 border-[#38B982]/40 text-[#38B982]'
-              : 'bg-[#E36B70]/15 border-[#E36B70]/40 text-[#E36B70]'
+              ? 'bg-[var(--semantic-success)]/12 border-[var(--semantic-success)]/35 text-[var(--semantic-success)]'
+              : 'bg-[var(--semantic-danger)]/12 border-[var(--semantic-danger)]/35 text-[var(--semantic-danger)]'
           }`}
         >
           {statusMsg.text}
@@ -251,22 +261,24 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
       )}
 
       {/* Filter & View Toolbar */}
-      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="studio-surface rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#8994AA] absolute top-2.5 start-3" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
             <input
               type="text"
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
               placeholder={isAr ? 'بحث في المناسبات...' : 'Search events...'}
-              className="ps-9 pe-3 py-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+              aria-label={isAr ? 'بحث في المناسبات' : 'Search events'}
+              className="ps-9 pe-3 py-1.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
             />
           </div>
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-3 py-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+            aria-label={isAr ? 'تصفية حسب التصنيف' : 'Filter by category'}
+            className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
           >
             <option value="all">{isAr ? 'كل التصنيفات' : 'All Categories'}</option>
             {CATEGORIES.map((c) => (
@@ -277,221 +289,252 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
           </select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => stepAnchor(-1)}
             aria-label="Previous period"
-            className="p-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[#F8F7F2]"
+            className="studio-btn-secondary p-1.5 rounded-lg cursor-pointer"
           >
             {isAr ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
-          <span className="text-xs font-bold text-[#F8F7F2] min-w-[140px] text-center">
+          <span className="text-xs font-bold text-[var(--text-primary)] min-w-[140px] text-center tabular-nums">
             {viewMode === 'day' ? anchorDate : currentMonthStr}
           </span>
           <button
             type="button"
             onClick={() => stepAnchor(1)}
             aria-label="Next period"
-            className="p-1.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-[#F8F7F2]"
+            className="studio-btn-secondary p-1.5 rounded-lg cursor-pointer"
           >
             {isAr ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
           </button>
           <button
             type="button"
             onClick={() => setAnchorDate(todayStr)}
-            className="px-2.5 py-1 rounded-lg bg-[#1C2B50] text-[11px] text-[#D6B56D]"
+            className="studio-btn-secondary px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[var(--accent-primary)] whitespace-nowrap cursor-pointer"
           >
             {isAr ? 'اليوم' : 'Today'}
           </button>
 
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] ms-2">
-            {(['month', 'week', 'day'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setViewMode(m)}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium ${
-                  viewMode === m ? 'bg-[#D6B56D] text-slate-950 font-semibold' : 'text-[#AAB4C9]'
-                }`}
-              >
-                {m === 'month' ? (isAr ? 'شهري' : 'Month') : m === 'week' ? (isAr ? 'أسبوعي' : 'Week') : isAr ? 'يومي' : 'Day'}
-              </button>
-            ))}
-          </div>
+          <AnimatedTabBar
+            layoutId="churchly-calendar-view-tabs"
+            activeId={viewMode}
+            onChange={setViewMode}
+            className="ms-1"
+            tabs={[
+              { id: 'month', label: isAr ? 'شهري' : 'Month' },
+              { id: 'week', label: isAr ? 'أسبوعي' : 'Week' },
+              { id: 'day', label: isAr ? 'يومي' : 'Day' },
+            ]}
+          />
         </div>
       </div>
 
       {/* Calendar Views */}
-      {viewMode === 'month' ? (
-        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-4">
-          <div className="grid grid-cols-7 gap-2 mb-2 text-center text-[11px] font-bold text-[#D6B56D]">
-            {dayNames.map((d) => (
-              <div key={d} className="py-1">
-                {d}
-              </div>
-            ))}
+      <SectionTransition transitionKey={viewMode}>
+        {viewMode === 'month' ? (
+          <div className="studio-surface rounded-2xl p-4">
+            <div className="grid grid-cols-7 gap-2 mb-2 text-center text-[11px] font-bold text-[var(--accent-primary)]">
+              {dayNames.map((d) => (
+                <div key={d} className="py-1">
+                  {d}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-2">
+              {monthGrid.map((dateStr) => {
+                const dayEvents = eventsByDate.get(dateStr) || [];
+                const inMonth = dateStr.slice(0, 7) === anchorDate.slice(0, 7);
+                const isToday = dateStr === todayStr;
+                return (
+                  <div
+                    key={dateStr}
+                    onClick={() => {
+                      setAnchorDate(dateStr);
+                      if (dayEvents.length === 0) openNewModal(dateStr);
+                    }}
+                    className={`min-h-[96px] p-2 rounded-xl border cursor-pointer transition-colors flex flex-col gap-1 ${
+                      isToday
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                        : inMonth
+                        ? 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                        : 'bg-[var(--bg-surface-subtle)]/45 border-[var(--border-hairline)] opacity-55'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-mono-tabular">
+                      <span
+                        className={
+                          isToday
+                            ? 'text-[var(--accent-primary)] font-bold'
+                            : 'text-[var(--text-secondary)] font-medium'
+                        }
+                      >
+                        {Number(dateStr.slice(8, 10))}
+                      </span>
+                      {dayEvents.length > 0 && (
+                        <span className="text-[10px] font-bold text-[var(--accent-primary)] tabular-nums">
+                          {dayEvents.length}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-1 overflow-hidden">
+                      {dayEvents.slice(0, 2).map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditing(ev);
+                          }}
+                          className="w-full text-start px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-primary)] truncate hover:bg-[var(--accent-primary)] hover:text-[var(--accent-primary-fg)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                        >
+                          {ev.start_time} {ev.title}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <div className="grid grid-cols-7 gap-2">
-            {monthGrid.map((dateStr) => {
+        ) : viewMode === 'week' ? (
+          <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
+            {weekDates.map((dateStr) => {
               const dayEvents = eventsByDate.get(dateStr) || [];
-              const inMonth = dateStr.slice(0, 7) === anchorDate.slice(0, 7);
-              const isToday = dateStr === todayStr;
               return (
                 <div
                   key={dateStr}
-                  onClick={() => {
-                    setAnchorDate(dateStr);
-                    if (dayEvents.length === 0) openNewModal(dateStr);
-                  }}
-                  className={`min-h-[96px] p-2 rounded-xl border cursor-pointer transition-colors flex flex-col gap-1 ${
-                    isToday
-                      ? 'bg-[#D6B56D]/10 border-[#D6B56D]'
-                      : inMonth
-                      ? 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50'
-                      : 'bg-[#101A38]/40 border-white/5 opacity-60'
+                  className={`studio-surface p-3 rounded-xl space-y-2 ${
+                    dateStr === todayStr ? '!border-[var(--accent-primary)]' : ''
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[11px] font-mono-tabular">
-                    <span className={isToday ? 'text-[#D6B56D] font-bold' : 'text-[#AAB4C9]'}>
-                      {Number(dateStr.slice(8, 10))}
+                  <div className="flex items-center justify-between pb-2 border-b border-[var(--border-hairline)]">
+                    <span className="text-xs font-mono-tabular font-bold text-[var(--accent-primary)]">
+                      {dateStr}
                     </span>
-                    {dayEvents.length > 0 && (
-                      <span className="text-[10px] px-1.5 rounded bg-[#D6B56D]/20 text-[#D6B56D]">
-                        {dayEvents.length}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => openNewModal(dateStr)}
+                      aria-label={isAr ? `إضافة مناسبة في ${dateStr}` : `Add event on ${dateStr}`}
+                      className="studio-btn-secondary p-1 rounded text-[var(--accent-primary)] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
                   </div>
-                  <div className="space-y-1 overflow-hidden">
-                    {dayEvents.slice(0, 2).map((ev) => (
-                      <div
-                        key={ev.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditing(ev);
-                        }}
-                        className="px-1.5 py-0.5 rounded bg-[#1C2B50] text-[10px] text-[#F8F7F2] truncate hover:bg-[#D6B56D] hover:text-slate-950"
-                      >
-                        {ev.start_time} {ev.title}
+                  {dayEvents.length === 0 ? (
+                    <p className="text-[11px] text-[var(--text-muted)]">{isAr ? 'لا مناسبات' : 'No events'}</p>
+                  ) : (
+                    dayEvents.map((ev) => (
+                      <div key={ev.id} className="studio-well p-2 rounded-lg space-y-1">
+                        <div className="text-xs font-semibold text-[var(--text-primary)]">{ev.title}</div>
+                        <div className="text-[11px] font-mono-tabular text-[var(--accent-primary)]">
+                          {ev.start_time} - {ev.end_time}
+                        </div>
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditing(ev)}
+                            className="text-[10px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            {isAr ? 'تعديل' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEvent(ev.id)}
+                            className="text-[10px] font-medium text-[var(--semantic-danger)] hover:opacity-80 cursor-pointer"
+                          >
+                            {isAr ? 'حذف' : 'Delete'}
+                          </button>
+                        </div>
                       </div>
-                    ))}
-                  </div>
+                    ))
+                  )}
                 </div>
               );
             })}
           </div>
-        </div>
-      ) : viewMode === 'week' ? (
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
-          {weekDates.map((dateStr) => {
-            const dayEvents = eventsByDate.get(dateStr) || [];
-            return (
-              <div
-                key={dateStr}
-                className={`p-3 rounded-xl border bg-[#141F3D] space-y-2 ${
-                  dateStr === todayStr ? 'border-[#D6B56D]' : 'border-[rgba(214,181,109,0.18)]'
-                }`}
+        ) : (
+          <div className="studio-surface rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[var(--text-primary)] font-mono-tabular">{anchorDate}</h3>
+              <button
+                type="button"
+                onClick={() => openNewModal(anchorDate)}
+                className="studio-btn-primary px-3 py-1.5 rounded-lg font-semibold text-xs whitespace-nowrap cursor-pointer"
               >
-                <div className="flex items-center justify-between pb-2 border-b border-[rgba(214,181,109,0.18)]">
-                  <span className="text-xs font-mono-tabular font-bold text-[#D6B56D]">{dateStr}</span>
-                  <button
-                    type="button"
-                    onClick={() => openNewModal(dateStr)}
-                    className="p-1 rounded bg-[#1C2B50] text-[#D6B56D]"
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
-                {dayEvents.length === 0 ? (
-                  <p className="text-[11px] text-[#8994AA]">{isAr ? 'لا مناسبات' : 'No events'}</p>
-                ) : (
-                  dayEvents.map((ev) => (
-                    <div key={ev.id} className="p-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] space-y-1">
-                      <div className="text-xs font-semibold text-[#F8F7F2]">{ev.title}</div>
-                      <div className="text-[11px] font-mono-tabular text-[#D6B56D]">
+                {isAr ? '+ إضافة لهذا اليوم' : '+ Add for Day'}
+              </button>
+            </div>
+            {(eventsByDate.get(anchorDate) || []).length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)] py-6 text-center">
+                {isAr ? 'لا توجد مناسبات مجدولة في هذا اليوم' : 'No events scheduled for this day'}
+              </p>
+            ) : (
+              (eventsByDate.get(anchorDate) || []).map((ev) => (
+                <div
+                  key={ev.id}
+                  className="studio-well p-4 rounded-xl flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-semibold text-[var(--accent-primary)]">
+                        {getCategoryLabel(ev.category)}
+                      </span>
+                      <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                      <span className="font-mono-tabular text-[var(--text-secondary)]">
                         {ev.start_time} - {ev.end_time}
-                      </div>
-                      <div className="flex gap-1 pt-1">
-                        <button type="button" onClick={() => setEditing(ev)} className="text-[10px] text-[#AAB4C9] hover:text-white">
-                          {isAr ? 'تعديل' : 'Edit'}
-                        </button>
-                        <button type="button" onClick={() => handleDeleteEvent(ev.id)} className="text-[10px] text-[#E36B70]">
-                          {isAr ? 'حذف' : 'Delete'}
-                        </button>
-                      </div>
+                      </span>
                     </div>
-                  ))
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#F8F7F2] font-mono-tabular">{anchorDate}</h3>
-            <button
-              type="button"
-              onClick={() => openNewModal(anchorDate)}
-              className="px-3 py-1.5 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs"
-            >
-              {isAr ? '+ إضافة لهذا اليوم' : '+ Add for Day'}
-            </button>
-          </div>
-          {(eventsByDate.get(anchorDate) || []).length === 0 ? (
-            <p className="text-xs text-[#8994AA] py-6 text-center">
-              {isAr ? 'لا توجد مناسبات مجدولة في هذا اليوم' : 'No events scheduled for this day'}
-            </p>
-          ) : (
-            (eventsByDate.get(anchorDate) || []).map((ev) => (
-              <div
-                key={ev.id}
-                className="p-4 rounded-xl bg-[#101A38] border border-[rgba(214,181,109,0.18)] flex flex-wrap items-center justify-between gap-3"
-              >
-                <div>
+                    <div className="text-sm font-bold text-[var(--text-primary)] mt-1">{ev.title}</div>
+                    <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      {ev.location}
+                      {ev.service_plan_name ? ` · ${ev.service_plan_name}` : ''}
+                    </div>
+                  </div>
                   <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-[#D6B56D]/20 text-[#D6B56D] text-[11px]">
-                      {getCategoryLabel(ev.category)}
-                    </span>
-                    <span className="text-xs font-mono-tabular text-[#AAB4C9]">
-                      {ev.start_time} - {ev.end_time}
-                    </span>
-                  </div>
-                  <div className="text-sm font-bold text-[#F8F7F2] mt-1">{ev.title}</div>
-                  <div className="text-xs text-[#8994AA] mt-0.5">
-                    {ev.location} {ev.service_plan_name ? `· 📋 ${ev.service_plan_name}` : ''}
+                    <button
+                      type="button"
+                      onClick={() => setEditing(ev)}
+                      aria-label={isAr ? `تعديل ${ev.title}` : `Edit ${ev.title}`}
+                      className="studio-btn-secondary p-2 rounded-lg cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEvent(ev.id)}
+                      aria-label={isAr ? `حذف ${ev.title}` : `Delete ${ev.title}`}
+                      className="studio-btn-secondary p-2 rounded-lg text-[var(--semantic-danger)] hover:border-[var(--semantic-danger)] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(ev)}
-                    className="p-2 rounded-lg bg-[#1C2B50] text-[#F8F7F2]"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteEvent(ev.id)}
-                    className="p-2 rounded-lg bg-[#1C2B50] text-[#E36B70]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      )}
+              ))
+            )}
+          </div>
+        )}
+      </SectionTransition>
 
       {/* Create / Edit Event Modal */}
-      {editing && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveEvent}
-            className="w-full max-w-lg bg-[#141F3D] border border-[#D6B56D]/40 rounded-2xl p-5 space-y-4"
-          >
-            <h3 className="text-sm font-bold text-[#F8F7F2]">
+      <AnimatedModal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        maxWidthClass="max-w-lg"
+        ariaLabel={
+          editing?.id
+            ? isAr
+              ? 'تعديل مناسبة'
+              : 'Edit Calendar Event'
+            : isAr
+            ? 'مناسبة كنسية جديدة'
+            : 'New Calendar Event'
+        }
+      >
+        {editing && (
+          <form onSubmit={handleSaveEvent} className="p-5 space-y-4">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
               {editing.id
                 ? isAr
                   ? 'تعديل مناسبة'
@@ -503,7 +546,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'العنوان' : 'Event Title'}
                 </label>
                 <input
@@ -512,12 +555,12 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                   type="text"
                   value={editing.title || ''}
                   onChange={(e) => setEditing((p) => ({ ...p, title: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'التاريخ' : 'Date'}
                 </label>
                 <input
@@ -525,12 +568,12 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                   type="date"
                   value={editing.event_date || todayStr}
                   onChange={(e) => setEditing((p) => ({ ...p, event_date: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] font-mono-tabular"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'التصنيف' : 'Category'}
                 </label>
                 <select
@@ -538,7 +581,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                   onChange={(e) =>
                     setEditing((p) => ({ ...p, category: e.target.value as CalendarEventCategory }))
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -549,43 +592,43 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'يبدأ الساعة' : 'Start Time'}
                 </label>
                 <input
                   type="time"
                   value={editing.start_time || '18:00'}
                   onChange={(e) => setEditing((p) => ({ ...p, start_time: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] font-mono-tabular"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'ينتهي الساعة' : 'End Time'}
                 </label>
                 <input
                   type="time"
                   value={editing.end_time || '20:00'}
                   onChange={(e) => setEditing((p) => ({ ...p, end_time: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2] font-mono-tabular"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'المكان' : 'Location'}
                 </label>
                 <input
                   type="text"
                   value={editing.location || ''}
                   onChange={(e) => setEditing((p) => ({ ...p, location: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'ربط بخطة خدمة' : 'Link Service Plan'}
                 </label>
                 <select
@@ -596,7 +639,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                       service_plan_id: e.target.value ? Number(e.target.value) : null,
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 >
                   <option value="">{isAr ? '— بدون ربط —' : '— None —'}</option>
                   {plans.map((pl) => (
@@ -608,37 +651,37 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-[#AAB4C9] mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   {isAr ? 'الوصف / التفاصيل' : 'Description'}
                 </label>
                 <textarea
                   rows={2}
                   value={editing.description || ''}
                   onChange={(e) => setEditing((p) => ({ ...p, description: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#F8F7F2]"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[rgba(214,181,109,0.18)]">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="px-3 py-2 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-xs text-[#AAB4C9]"
+                className="studio-btn-secondary px-3 py-2 rounded-lg text-xs font-medium cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
               <button
                 type="submit"
                 data-testid="calendar-save-event"
-                className="px-4 py-2 rounded-lg bg-[#D6B56D] text-slate-950 font-semibold text-xs"
+                className="studio-btn-primary px-4 py-2 rounded-lg font-semibold text-xs cursor-pointer"
               >
                 {isAr ? 'حفظ' : 'Save'}
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </AnimatedModal>
     </div>
   );
 };

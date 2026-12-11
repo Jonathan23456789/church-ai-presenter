@@ -11,9 +11,12 @@ import {
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useT } from '../i18n';
 import { transcribeBlobOffline } from '../agent/offlineSttEngine';
 import { loadVoiceSttSettings } from '../agent/voiceSttConfig';
+import { EDITORIAL_EASE, LiveBeacon } from './ui/MotionPrimitives';
+import { useToast } from './ui/ToastProvider';
 import type {
   AIMode,
   AiRequestStatus,
@@ -218,6 +221,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   onChangeAIMode,
 }) => {
   const t = useT(lang);
+  const { pushToast } = useToast();
   const [speechLang, setSpeechLang] = useState<'ar-EG' | 'en-US'>('ar-EG');
   const [testText, setTestText] = useState('');
   const [interimText, setInterimText] = useState('');
@@ -470,12 +474,12 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Mic & Context Controls */}
-      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
+      <div className="studio-surface rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-100">{t.voice.title}</h2>
-            <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t.voice.title}</h2>
+            <p className="text-xs text-[var(--text-secondary)] mt-1 flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--semantic-success)] shrink-0" />
               <span>{t.voice.privacyNote}</span>
             </p>
           </div>
@@ -485,7 +489,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               value={speechLang}
               onChange={(e) => setSpeechLang(e.target.value as 'ar-EG' | 'en-US')}
               aria-label="Speech Recognition Language"
-              className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-200"
+              className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] cursor-pointer"
             >
               <option value="ar-EG">العربية المصرية (ar-EG)</option>
               <option value="en-US">English (en-US)</option>
@@ -495,7 +499,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               value={aiMode}
               onChange={(e) => onChangeAIMode(e.target.value as AIMode)}
               aria-label={t.voice.engineLabel}
-              className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-200"
+              className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] cursor-pointer"
             >
               <option value="hybrid">{lang === 'ar' ? 'هجين (Gemini + محلي)' : 'Hybrid (Gemini + Offline)'}</option>
               <option value="offline">{lang === 'ar' ? 'محلي بدون إنترنت (Offline)' : 'Offline Local Engine'}</option>
@@ -505,31 +509,32 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
             <button
               type="button"
               onClick={state.isMicListening ? stopListening : startListening}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 state.isMicListening
-                  ? 'bg-red-500/20 border border-red-500/50 text-red-200 hover:bg-red-500/30'
-                  : 'bg-[#D6B56D] text-slate-950 hover:bg-amber-400'
+                  ? 'bg-[color-mix(in_srgb,var(--semantic-danger)_14%,transparent)] border border-[var(--semantic-danger)] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_20%,transparent)]'
+                  : 'studio-btn-primary'
               }`}
             >
-              {state.isMicListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              {state.isMicListening ? <LiveBeacon active /> : <Mic className="w-4 h-4" />}
+              {state.isMicListening && <MicOff className="w-4 h-4" />}
               <span>{state.isMicListening ? t.actions.stopMic : t.actions.startMic}</span>
             </button>
           </div>
         </div>
 
         {/* Auto-display safeguard toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[rgba(214,181,109,0.18)]">
-          <label className="inline-flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-hairline)]">
+          <label className="inline-flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer">
             <input
               type="checkbox"
               checked={state.autoDisplayAI}
               onChange={(e) => onUpdateControls({ autoDisplayAI: e.target.checked })}
-              className="w-4 h-4 accent-[#D6B56D]"
+              className="w-4 h-4 accent-[var(--accent-primary)] rounded cursor-pointer"
             />
             <span>{t.voice.autoDisplayLabel}</span>
           </label>
           {interimText && (
-            <div className="inline-flex items-center gap-2 text-xs text-amber-200">
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--accent-primary)]">
               <AudioLines className="w-3.5 h-3.5" />
               <span>{interimText}</span>
             </div>
@@ -539,8 +544,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
 
       {/* Utterance Context Analyzer & Egyptian Arabic Presets */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-7 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-slate-100">{t.voice.testPromptLabel}</h3>
+        <section className="lg:col-span-7 studio-surface rounded-2xl p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t.voice.testPromptLabel}</h3>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -554,12 +559,12 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               onChange={(e) => setTestText(e.target.value)}
               placeholder={t.voice.testPlaceholder}
               aria-label={t.voice.testPromptLabel}
-              className="flex-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#D6B56D]"
+              className="flex-1 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
             <button
               type="submit"
               disabled={!testText.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="studio-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               {analyzing ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -589,7 +594,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   setTestText(preset.text);
                   sendUtterance(preset.text);
                 }}
-                className="px-3 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/60 text-slate-300 rounded-lg transition-colors"
+                className="px-3 py-1.5 text-xs font-medium bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-lg transition-colors cursor-pointer"
               >
                 {preset.label}
               </button>
@@ -597,76 +602,82 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           </div>
 
           {/* Live Loading & Retry / Queue / Fallback Status */}
-          {(analyzing || transcribing) && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-start gap-3"
-            >
-              <Loader2 className="w-4 h-4 text-[#D6B56D] animate-spin shrink-0 mt-0.5" />
-              <div className="flex-1 space-y-1 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 font-medium text-amber-200">
-                  <span>
-                    {currentAiStatus
-                      ? lang === 'ar'
-                        ? currentAiStatus.messageAr
-                        : currentAiStatus.messageEn
-                      : transcribing
-                      ? lang === 'ar'
-                        ? 'جاري تحويل الصوت إلى نص...'
-                        : 'Transcribing audio...'
-                      : lang === 'ar'
-                      ? 'جاري تحليل السياق...'
-                      : 'Analyzing utterance context...'}
-                  </span>
-                  {currentAiStatus && currentAiStatus.attempt > 0 && (
-                    <span className="font-mono-tabular text-[11px] text-amber-300/90">
-                      {currentAiStatus.attempt}/{currentAiStatus.maxAttempts} · {currentAiStatus.model}
+          <AnimatePresence>
+            {(analyzing || transcribing) && (
+              <motion.div
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: EDITORIAL_EASE }}
+                role="status"
+                aria-live="polite"
+                className="p-3.5 bg-[color-mix(in_srgb,var(--semantic-warning)_12%,transparent)] border border-[color-mix(in_srgb,var(--semantic-warning)_40%,transparent)] rounded-xl flex items-start gap-3"
+              >
+                <Loader2 className="w-4 h-4 text-[var(--semantic-warning)] animate-spin shrink-0 mt-0.5" />
+                <div className="flex-1 space-y-1 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[var(--semantic-warning)]">
+                    <span>
+                      {currentAiStatus
+                        ? lang === 'ar'
+                          ? currentAiStatus.messageAr
+                          : currentAiStatus.messageEn
+                        : transcribing
+                        ? lang === 'ar'
+                          ? 'جاري تحويل الصوت إلى نص...'
+                          : 'Transcribing audio...'
+                        : lang === 'ar'
+                        ? 'جاري تحليل السياق...'
+                        : 'Analyzing utterance context...'}
                     </span>
+                    {currentAiStatus && currentAiStatus.attempt > 0 && (
+                      <span className="font-mono-tabular text-[11px] opacity-90">
+                        {currentAiStatus.attempt}/{currentAiStatus.maxAttempts} · {currentAiStatus.model}
+                      </span>
+                    )}
+                  </div>
+                  {currentAiStatus && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {lang === 'ar' ? currentAiStatus.messageEn : currentAiStatus.messageAr}
+                    </p>
+                  )}
+                  {activeRequests > 1 && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {lang === 'ar'
+                        ? `يوجد ${activeRequests - 1} طلب إضافي في قائمة الانتظار لتجنب الضغط على الخدمة.`
+                        : `${activeRequests - 1} additional request(s) queued to prevent API overload.`}
+                    </p>
                   )}
                 </div>
-                {currentAiStatus && (
-                  <p className="text-[11px] text-slate-300/90">
-                    {lang === 'ar' ? currentAiStatus.messageEn : currentAiStatus.messageAr}
-                  </p>
-                )}
-                {activeRequests > 1 && (
-                  <p className="text-[11px] text-amber-300/80">
-                    {lang === 'ar'
-                      ? `يوجد ${activeRequests - 1} طلب إضافي في قائمة الانتظار لتجنب الضغط على الخدمة.`
-                      : `${activeRequests - 1} additional request(s) queued to prevent API overload.`}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Friendly Bilingual Arabic & English Error Display */}
           {errorInfo && (
             <div
               role="alert"
-              className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2.5"
+              className="p-4 bg-[color-mix(in_srgb,var(--semantic-danger)_10%,transparent)] border border-[color-mix(in_srgb,var(--semantic-danger)_38%,transparent)] rounded-xl space-y-2.5"
             >
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 text-[var(--semantic-danger)] shrink-0 mt-0.5" />
                 <div className="flex-1 space-y-1.5 text-xs">
-                  <div className="font-semibold text-red-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-[var(--semantic-danger)] flex flex-wrap items-center justify-between gap-2">
                     <span>
                       {lang === 'ar'
                         ? 'تعذر الاتصال بخدمة Gemini AI مؤقتاً'
                         : 'Gemini AI Service Temporarily Unavailable'}
                     </span>
                     {errorInfo.statusCode && (
-                      <span className="font-mono-tabular text-[11px] text-red-300/80">
+                      <span className="font-mono-tabular text-[11px] opacity-85">
                         HTTP {errorInfo.statusCode}
                         {errorInfo.attempts ? ` · ${errorInfo.attempts} attempts` : ''}
                       </span>
                     )}
                   </div>
-                  <p dir="rtl" className="text-red-100 leading-relaxed text-start">
+                  <p dir="rtl" className="text-[var(--text-primary)] leading-relaxed text-start">
                     {errorInfo.messageAr}
                   </p>
-                  <p dir="ltr" className="text-red-200/85 leading-relaxed text-start">
+                  <p dir="ltr" className="text-[var(--text-secondary)] leading-relaxed text-start">
                     {errorInfo.messageEn}
                   </p>
                 </div>
@@ -677,7 +688,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     type="button"
                     disabled={analyzing}
                     onClick={() => sendUtterance(testText.trim() || lastUtteranceSubmitted)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 rounded-md transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[color-mix(in_srgb,var(--semantic-danger)_16%,transparent)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_24%,transparent)] border border-[color-mix(in_srgb,var(--semantic-danger)_45%,transparent)] text-[var(--semantic-danger)] rounded-lg transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry Request'}</span>
@@ -687,7 +698,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeAIMode('offline')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1C2B50] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-md transition-colors"
+                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
                   >
                     <span>
                       {lang === 'ar'
@@ -702,39 +713,39 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
 
           {/* Hybrid Degraded Warning (if Gemini exhausted retries + fallback and fell back to Offline Engine) */}
           {lastResponse?.geminiWarning && (
-            <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-lg space-y-1 text-xs">
-              <div className="font-semibold text-amber-200 flex items-center gap-2">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <div className="p-3.5 bg-[color-mix(in_srgb,var(--semantic-warning)_12%,transparent)] border border-[color-mix(in_srgb,var(--semantic-warning)_38%,transparent)] rounded-xl space-y-1 text-xs">
+              <div className="font-semibold text-[var(--semantic-warning)] flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {lang === 'ar'
                     ? 'تم التحويل تلقائياً إلى المحرك المحلي بعد تعذر Gemini'
                     : 'Used Offline Local Engine after Gemini remained unavailable'}
                 </span>
               </div>
-              <p dir="rtl" className="text-amber-100/90 text-start">
+              <p dir="rtl" className="text-[var(--text-primary)] text-start">
                 {lastResponse.geminiWarning.messageAr}
               </p>
-              <p dir="ltr" className="text-amber-200/80 text-start">
+              <p dir="ltr" className="text-[var(--text-secondary)] text-start">
                 {lastResponse.geminiWarning.messageEn}
               </p>
             </div>
           )}
 
           {lastResponse && (
-            <div className="p-4 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg space-y-2">
+            <div className="p-4 studio-well rounded-xl space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#D6B56D]">
+                <span className="font-semibold text-[var(--accent-primary)]">
                   {lastResponse.intent} · {lastResponse.command}
                 </span>
-                <span className="font-mono-tabular text-slate-400">
+                <span className="font-mono-tabular text-[var(--text-muted)]">
                   {Math.round(lastResponse.confidence * 100)}% · {lastResponse.engineUsed}
                   {lastResponse.modelUsed
                     ? ` (${lastResponse.modelUsed}${lastResponse.fallbackUsed ? ' fallback' : ''})`
                     : ''}
                 </span>
               </div>
-              <p className="text-xs text-slate-300">{lastResponse.reason}</p>
-              <div className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--text-primary)]">{lastResponse.reason}</p>
+              <div className="text-xs text-[var(--text-secondary)]">
                 {lastResponse.autoExecuted
                   ? lang === 'ar'
                     ? 'تم التنفيذ على الشاشة'
@@ -752,26 +763,32 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
         </section>
 
         {/* Pending Confirmations */}
-        <section className="lg:col-span-5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-100">{t.dashboard.pendingApprovals}</h3>
+        <section className="lg:col-span-5 studio-surface rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t.dashboard.pendingApprovals}</h3>
           {state.pendingSuggestions.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">{t.dashboard.noPending}</p>
+            <p className="text-xs text-[var(--text-muted)] py-4">{t.dashboard.noPending}</p>
           ) : (
-            <div className="space-y-3 max-h-[340px] overflow-y-auto">
+            <div className="space-y-3 max-h-[340px] overflow-y-auto pe-1">
               {state.pendingSuggestions.map((sug) => (
-                <div key={sug.id} className="p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#D6B56D] font-medium">{sug.referenceLabel}</span>
-                    <span className="font-mono-tabular text-slate-400">
+                <div
+                  key={sug.id}
+                  className="p-3.5 studio-well rounded-xl space-y-2"
+                >
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="text-[var(--accent-primary)] font-semibold truncate">{sug.referenceLabel}</span>
+                    <span className="font-mono-tabular text-[var(--text-muted)] shrink-0">
                       {sug.intent} · {Math.round(sug.confidence * 100)}%
                     </span>
                   </div>
-                  <p className="text-xs text-slate-300">{sug.reason}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">{sug.reason}</p>
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => onConfirmSuggestion(sug.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#D6B56D] text-slate-950 rounded-md"
+                      onClick={() => {
+                        onConfirmSuggestion(sug.id);
+                        pushToast(lang === 'ar' ? 'تم عرض الاقتراح على الشاشة' : 'Suggestion confirmed', 'success');
+                      }}
+                      className="studio-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>{t.actions.confirm}</span>
@@ -779,7 +796,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onDismissSuggestion(sug.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#1C2B50] text-slate-300 rounded-md"
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                       <span>{t.actions.dismiss}</span>
@@ -793,12 +810,12 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
       </div>
 
       {/* Action History Table */}
-      <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5">
-        <h3 className="text-sm font-semibold text-slate-100 mb-3">{t.voice.actionHistory}</h3>
+      <section className="studio-surface rounded-2xl p-5">
+        <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3">{t.voice.actionHistory}</h3>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-start border-collapse">
             <thead>
-              <tr className="border-b border-[rgba(214,181,109,0.18)] text-slate-400">
+              <tr className="border-b border-[var(--border-hairline)] text-[var(--text-muted)]">
                 <th className="py-2 px-3 text-start font-medium">{lang === 'ar' ? 'التصنيف' : 'Intent'}</th>
                 <th className="py-2 px-3 text-start font-medium">{lang === 'ar' ? 'الثقة' : 'Confidence'}</th>
                 <th className="py-2 px-3 text-start font-medium">{lang === 'ar' ? 'الإجراء' : 'Action'}</th>
@@ -808,12 +825,15 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
             </thead>
             <tbody>
               {history.slice(0, 15).map((row) => (
-                <tr key={row.id} className="border-b border-white/5 text-slate-300">
-                  <td className="py-2.5 px-3 font-medium text-[#D6B56D]">{row.intent}</td>
+                <tr
+                  key={row.id}
+                  className="border-b border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-subtle)] transition-colors"
+                >
+                  <td className="py-2.5 px-3 font-semibold text-[var(--accent-primary)]">{row.intent}</td>
                   <td className="py-2.5 px-3 font-mono-tabular">{Math.round(row.confidence * 100)}%</td>
-                  <td className="py-2.5 px-3">{row.action_taken}</td>
+                  <td className="py-2.5 px-3 text-[var(--text-primary)]">{row.action_taken}</td>
                   <td className="py-2.5 px-3">{row.reference || '—'}</td>
-                  <td className="py-2.5 px-3 text-slate-400 max-w-md truncate">{row.transcript}</td>
+                  <td className="py-2.5 px-3 text-[var(--text-muted)] max-w-md truncate">{row.transcript}</td>
                 </tr>
               ))}
             </tbody>
@@ -823,4 +843,3 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     </div>
   );
 };
-

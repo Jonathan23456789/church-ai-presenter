@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { formatBytes, formatDurationClock } from '../../shared/mediaUtils';
+import { AnimatedTabBar } from '../ui/MotionPrimitives';
 import type { HymnAudioTrack, MediaItem, MediaPlaylist, UILanguage } from '../../shared/types';
 
 export interface ActiveAudioTrack {
@@ -227,9 +228,9 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
       {/* Main Audio Player Console & Track List (8 cols) */}
       <section className="lg:col-span-8 space-y-4">
         {/* Now Playing Deck */}
-        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
+        <div className="studio-surface rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center gap-4">
-            <div className="relative w-24 h-24 rounded-xl bg-[#101A38] border border-[rgba(214,181,109,0.18)] overflow-hidden flex items-center justify-center shrink-0">
+            <div className="relative w-24 h-24 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] overflow-hidden flex items-center justify-center shrink-0">
               {activeTrack?.coverUrl ? (
                 <img
                   src={activeTrack.coverUrl}
@@ -240,12 +241,12 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <Disc3 className={`w-10 h-10 text-[#D6B56D] ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
+                <Disc3 className={`w-10 h-10 text-[var(--accent-primary)] ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
               )}
             </div>
 
             <div className="flex-1 min-w-0 space-y-1">
-              <div className="text-xs text-[#D6B56D] font-medium">
+              <div className="text-xs text-[var(--accent-primary)] font-medium">
                 {activeTrack
                   ? isPlaying
                     ? lang === 'ar'
@@ -258,10 +259,10 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   ? 'اختر مقطعاً صوتياً للتشغيل'
                   : 'Select an audio track to play'}
               </div>
-              <h3 className="text-base font-semibold text-slate-100 truncate">
+              <h3 className="text-base font-semibold text-[var(--text-primary)] truncate">
                 {activeTrack?.title || (lang === 'ar' ? 'مشغل الصوتيات الكنسي' : 'Sanctuary Audio Player')}
               </h3>
-              <p className="text-xs text-slate-400 truncate tabular-nums">
+              <p className="text-xs text-[var(--text-secondary)] truncate tabular-nums">
                 {activeTrack
                   ? `${activeTrack.artist}${activeTrack.subtitleMeta ? ` · ${activeTrack.subtitleMeta}` : ''}`
                   : lang === 'ar'
@@ -281,7 +282,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => coverInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-md text-slate-300 hover:border-white/25"
+                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-md"
                   >
                     <ImagePlus className="w-3 h-3" />
                     <span>{lang === 'ar' ? 'صورة غلاف مخصصة' : 'Custom Cover'}</span>
@@ -289,7 +290,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   {activeTrack.downloadUrl && (
                     <a
                       href={activeTrack.downloadUrl}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-md text-slate-300 hover:border-white/25"
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-md"
                     >
                       <Download className="w-3 h-3" />
                       <span>{lang === 'ar' ? 'تنزيل الأصل' : 'Download'}</span>
@@ -310,9 +311,9 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
               value={Math.min(currentTime, Math.max(1, effectiveDuration))}
               onChange={(e) => onSeek(Number(e.target.value))}
               aria-label="Audio progress"
-              className="w-full accent-[#D6B56D] cursor-pointer"
+              className="w-full accent-[var(--accent-primary)] cursor-pointer"
             />
-            <div className="flex items-center justify-between text-[11px] font-mono-tabular text-slate-400">
+            <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[var(--text-muted)]">
               <span>{formatDurationClock(currentTime)}</span>
               <span>{formatDurationClock(effectiveDuration)}</span>
             </div>
@@ -325,10 +326,10 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 type="button"
                 onClick={onToggleShuffle}
                 aria-label="Toggle shuffle"
-                className={`p-2 rounded-lg border ${
+                className={`p-2 rounded-lg border transition-colors ${
                   shuffle
-                    ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]'
-                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-400'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Shuffle className="w-4 h-4" />
@@ -337,7 +338,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 type="button"
                 onClick={onPrev}
                 aria-label="Previous track"
-                className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 hover:border-white/25"
+                className="studio-btn-secondary p-2 rounded-lg"
               >
                 <SkipBack className="w-4 h-4" />
               </button>
@@ -351,7 +352,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   }
                 }}
                 aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D6B56D] text-slate-950 font-semibold text-xs rounded-lg hover:bg-amber-400"
+                className="studio-btn-primary inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-xs rounded-lg"
               >
                 {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 <span>{isPlaying ? (lang === 'ar' ? 'إيقاف' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}</span>
@@ -360,7 +361,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 type="button"
                 onClick={onNext}
                 aria-label="Next track"
-                className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 hover:border-white/25"
+                className="studio-btn-secondary p-2 rounded-lg"
               >
                 <SkipForward className="w-4 h-4" />
               </button>
@@ -368,10 +369,10 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 type="button"
                 onClick={onCycleRepeat}
                 aria-label={`Repeat mode ${repeatMode}`}
-                className={`p-2 rounded-lg border ${
+                className={`p-2 rounded-lg border transition-colors ${
                   repeatMode !== 'off'
-                    ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]'
-                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-400'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
@@ -383,7 +384,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 type="button"
                 onClick={onToggleMute}
                 aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300"
+                className="studio-btn-secondary p-2 rounded-lg text-[var(--text-secondary)]"
               >
                 {muted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
@@ -395,13 +396,13 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 value={muted ? 0 : volume}
                 onChange={(e) => onVolumeChange(Number(e.target.value))}
                 aria-label="Audio volume"
-                className="w-24 accent-[#D6B56D]"
+                className="w-24 accent-[var(--accent-primary)]"
               />
               <select
                 value={playbackRate}
                 onChange={(e) => onRateChange(Number(e.target.value))}
                 aria-label="Audio playback speed"
-                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-2 py-1.5 text-xs text-slate-200 font-mono-tabular"
+                className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)] font-mono-tabular"
               >
                 {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
                   <option key={r} value={r}>
@@ -414,42 +415,32 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
         </div>
 
         {/* Audio Source Subtabs: Uploaded Audio | Hymns Library Audio (Zero duplication) | Recently Played */}
-        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-3">
+        <div className="studio-surface rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1 p-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg">
-              <button
-                type="button"
-                onClick={() => setSourceFilter('uploaded')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  sourceFilter === 'uploaded' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300'
-                }`}
-              >
-                {lang === 'ar' ? `الصوتيات المرفوعة (${items.length})` : `Uploaded Audio (${items.length})`}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSourceFilter('hymns')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  sourceFilter === 'hymns' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300'
-                }`}
-              >
-                {lang === 'ar' ? `صوتيات مكتبة الترانيم (${hymnTracks.length})` : `Hymns Library Audio (${hymnTracks.length})`}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSourceFilter('recent')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  sourceFilter === 'recent' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300'
-                }`}
-              >
-                {lang === 'ar' ? `شُغِّلت حديثاً (${recentTracks.length})` : `Recently Played (${recentTracks.length})`}
-              </button>
-            </div>
+            <AnimatedTabBar
+              layoutId="churchly-audio-source-tabs"
+              activeId={sourceFilter}
+              onChange={setSourceFilter}
+              tabs={[
+                {
+                  id: 'uploaded',
+                  label: lang === 'ar' ? `الصوتيات المرفوعة (${items.length})` : `Uploaded Audio (${items.length})`,
+                },
+                {
+                  id: 'hymns',
+                  label: lang === 'ar' ? `صوتيات مكتبة الترانيم (${hymnTracks.length})` : `Hymns Library Audio (${hymnTracks.length})`,
+                },
+                {
+                  id: 'recent',
+                  label: lang === 'ar' ? `شُغِّلت حديثاً (${recentTracks.length})` : `Recently Played (${recentTracks.length})`,
+                },
+              ]}
+            />
           </div>
 
           {sourceFilter === 'uploaded' && (
             items.length === 0 ? (
-              <p className="text-xs text-slate-400 py-8 text-center">
+              <p className="text-xs text-[var(--text-muted)] py-8 text-center">
                 {lang === 'ar'
                   ? 'لا توجد ملفات صوتية مرفوعة بعد. ارفع MP3 أو WAV أو M4A أو AAC أو OGG أو FLAC.'
                   : 'No audio files uploaded yet. Upload MP3, WAV, M4A, AAC, OGG, or FLAC tracks above.'}
@@ -463,8 +454,10 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   return (
                     <div
                       key={aud.id}
-                      className={`p-3 rounded-lg border flex items-center gap-3 ${
-                        active ? 'bg-[#1C2B50] border-[#D6B56D]' : 'bg-[#101A38] border-[rgba(214,181,109,0.18)]'
+                      className={`p-3 rounded-lg border flex items-center gap-3 transition-colors ${
+                        active
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                          : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                       }`}
                     >
                       <input
@@ -472,7 +465,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                         checked={checked}
                         onChange={() => onToggleSelect(aud.id)}
                         aria-label={`Select ${aud.title}`}
-                        className="w-3.5 h-3.5 accent-[#D6B56D]"
+                        className="w-3.5 h-3.5 accent-[var(--accent-primary)]"
                       />
                       <button
                         type="button"
@@ -482,16 +475,16 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                         }}
                         className="flex items-center gap-3 flex-1 text-start min-w-0"
                       >
-                        <div className="w-9 h-9 rounded-lg bg-[#141F3D] border border-[rgba(214,181,109,0.18)] overflow-hidden flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden flex items-center justify-center shrink-0">
                           {aud.cover_url ? (
                             <img src={aud.cover_url} alt="" className="w-full h-full object-cover" />
                           ) : (
-                            <Music className="w-4 h-4 text-[#D6B56D]" />
+                            <Music className="w-4 h-4 text-[var(--accent-primary)]" />
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-slate-100 truncate">{aud.title}</div>
-                          <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                          <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{aud.title}</div>
+                          <div className="text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
                             {aud.artist || aud.category} · {aud.file_ext.replace('.', '').toUpperCase()} · {formatBytes(aud.file_size)}
                           </div>
                         </div>
@@ -502,7 +495,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                           onClick={() => onPreviewAudio(aud)}
                           title={lang === 'ar' ? 'معاينة على الخلفية' : 'Preview on stage'}
                           aria-label={`Preview audio ${aud.title}`}
-                          className="p-1.5 text-sky-300 hover:text-sky-200"
+                          className="p-1.5 text-[var(--accent-secondary)] hover:opacity-80"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
@@ -513,7 +506,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                           onClick={() => onProjectAudio(aud)}
                           title={lang === 'ar' ? 'تشغيل على شاشة العرض' : 'Project audio'}
                           aria-label={`Project audio ${aud.title}`}
-                          className="p-1.5 text-[#D6B56D] hover:text-amber-300"
+                          className="p-1.5 text-[var(--accent-primary)] hover:opacity-80"
                         >
                           <MonitorPlay className="w-4 h-4" />
                         </button>
@@ -523,7 +516,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                           type="button"
                           onClick={() => handleAddTrackToActivePlaylist(track)}
                           aria-label={`Add ${aud.title} to playlist`}
-                          className="p-1.5 text-slate-400 hover:text-[#D6B56D]"
+                          className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
                         >
                           <ListPlus className="w-4 h-4" />
                         </button>
@@ -532,7 +525,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                         type="button"
                         onClick={() => onToggleFavorite(aud)}
                         aria-label={`Favorite ${aud.title}`}
-                        className={`p-1.5 ${aud.is_favorite ? 'text-[#D6B56D]' : 'text-slate-500'}`}
+                        className={`p-1.5 ${aud.is_favorite ? 'text-[var(--semantic-warning)]' : 'text-[var(--text-muted)]'}`}
                       >
                         <Star className="w-4 h-4" fill={aud.is_favorite ? 'currentColor' : 'none'} />
                       </button>
@@ -545,7 +538,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
 
           {sourceFilter === 'hymns' && (
             <div className="space-y-2 max-h-[380px] overflow-y-auto">
-              <div className="text-[11px] text-slate-400">
+              <div className="text-[11px] text-[var(--text-muted)]">
                 {lang === 'ar'
                   ? 'مرتبطة مباشرة بقاعدة بيانات مكتبة الترانيم بدون تكرار الملفات.'
                   : 'Streamed directly from your Hymns Library SQLite tracks with zero file duplication.'}
@@ -556,8 +549,10 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 return (
                   <div
                     key={ht.id}
-                    className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${
-                      active ? 'bg-[#1C2B50] border-[#D6B56D]' : 'bg-[#101A38] border-[rgba(214,181,109,0.18)]'
+                    className={`p-3 rounded-lg border flex items-center justify-between gap-3 transition-colors ${
+                      active
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                     }`}
                   >
                     <button
@@ -565,12 +560,12 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                       onClick={() => onPlayTrack(track, hymnQueue)}
                       className="flex items-center gap-3 flex-1 text-start min-w-0"
                     >
-                      <Play className="w-4 h-4 text-[#D6B56D] shrink-0" />
+                      <Play className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-slate-100 truncate">
+                        <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                           {ht.hymn_title} — {ht.title}
                         </div>
-                        <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                        <div className="text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
                           {ht.hymn_category} · {ht.language.toUpperCase()} · {formatDurationClock(ht.duration_ms / 1000)}
                         </div>
                       </div>
@@ -580,7 +575,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                         type="button"
                         onClick={() => handleAddTrackToActivePlaylist(track)}
                         aria-label={`Add ${ht.hymn_title} to playlist`}
-                        className="p-1.5 text-slate-400 hover:text-[#D6B56D]"
+                        className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
                       >
                         <ListPlus className="w-4 h-4" />
                       </button>
@@ -593,7 +588,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
 
           {sourceFilter === 'recent' && (
             recentTracks.length === 0 ? (
-              <p className="text-xs text-slate-400 py-8 text-center">
+              <p className="text-xs text-[var(--text-muted)] py-8 text-center">
                 {lang === 'ar' ? 'لم يتم تشغيل مقاطع صوتية في هذه الجلسة بعد.' : 'No tracks played yet in this session.'}
               </p>
             ) : (
@@ -603,12 +598,12 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                     key={t.key}
                     type="button"
                     onClick={() => onPlayTrack(t, recentTracks)}
-                    className="w-full p-3 rounded-lg border border-[rgba(214,181,109,0.18)] bg-[#101A38] hover:border-[#D6B56D]/50 flex items-center gap-3 text-start"
+                    className="w-full p-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] hover:border-[var(--border-strong)] flex items-center gap-3 text-start transition-colors"
                   >
-                    <Play className="w-4 h-4 text-[#D6B56D] shrink-0" />
+                    <Play className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-medium text-slate-100 truncate">{t.title}</div>
-                      <div className="text-[11px] text-slate-400 truncate">{t.artist}</div>
+                      <div className="text-xs font-medium text-[var(--text-primary)] truncate">{t.title}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">{t.artist}</div>
                     </div>
                   </button>
                 ))}
@@ -619,10 +614,10 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
       </section>
 
       {/* Audio Playlists Sidebar (4 cols) */}
-      <aside className="lg:col-span-4 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-3">
+      <aside className="lg:col-span-4 studio-surface rounded-xl p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5">
-            <ListMusic className="w-4 h-4 text-[#D6B56D]" />
+          <h3 className="text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+            <ListMusic className="w-4 h-4 text-[var(--accent-primary)]" />
             <span>{lang === 'ar' ? 'قوائم التشغيل الصوتية' : 'Audio Playlists'}</span>
           </h3>
         </div>
@@ -633,19 +628,19 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
             value={newPlaylistName}
             onChange={(e) => setNewPlaylistName(e.target.value)}
             placeholder={lang === 'ar' ? 'اسم قائمة صوتية جديدة...' : 'New audio playlist...'}
-            className="flex-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-1.5 text-xs text-slate-100"
+            className="flex-1 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
           <button
             type="submit"
             aria-label="Create audio playlist"
-            className="px-3 py-1.5 bg-[#D6B56D] text-slate-950 rounded-lg text-xs font-semibold"
+            className="studio-btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
         </form>
 
         {audioPlaylists.length === 0 ? (
-          <p className="text-xs text-slate-500 py-4 text-center">
+          <p className="text-xs text-[var(--text-muted)] py-4 text-center">
             {lang === 'ar'
               ? 'أنشئ قائمة تشغيل لتجميع الترانيم والتسجيلات الصوتية.'
               : 'Create a playlist to combine uploaded audio and Hymns Library tracks.'}
@@ -657,15 +652,17 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
               return (
                 <div
                   key={pl.id}
-                  className={`p-3 rounded-lg border space-y-2 ${
-                    selected ? 'bg-[#1C2B50] border-[#D6B56D]' : 'bg-[#101A38] border-[rgba(214,181,109,0.18)]'
+                  className={`p-3 rounded-lg border space-y-2 transition-colors ${
+                    selected
+                      ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                      : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => setActivePlaylistId(selected ? null : pl.id)}
-                      className="flex-1 text-start text-xs font-semibold text-slate-100 truncate"
+                      className="flex-1 text-start text-xs font-semibold text-[var(--text-primary)] truncate"
                     >
                       {pl.name} ({pl.items.length})
                     </button>
@@ -684,7 +681,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                         }));
                         if (q[0]) onPlayTrack(q[0], q);
                       }}
-                      className="px-2 py-1 text-[11px] font-semibold bg-[#D6B56D] text-slate-950 rounded disabled:opacity-40"
+                      className="studio-btn-primary px-2.5 py-1 text-[11px] font-semibold rounded disabled:opacity-40"
                     >
                       {lang === 'ar' ? 'تشغيل' : 'Play'}
                     </button>
@@ -692,23 +689,23 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                       type="button"
                       onClick={() => handleDeletePlaylist(pl.id)}
                       aria-label={`Delete playlist ${pl.name}`}
-                      className="text-slate-500 hover:text-red-400"
+                      className="text-[var(--text-muted)] hover:text-[var(--semantic-danger)]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
                   {selected && (
-                    <div className="space-y-1 pt-1 border-t border-[rgba(214,181,109,0.18)]">
+                    <div className="space-y-1 pt-1 border-t border-[var(--border-hairline)]">
                       {pl.items.length === 0 ? (
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-[var(--text-muted)]">
                           {lang === 'ar'
                             ? 'اضغط زر (+) بجانب أي مقطع لإضافته هنا.'
                             : 'Click the (+) icon beside any track to add it here.'}
                         </div>
                       ) : (
                         pl.items.map((pi) => (
-                          <div key={pi.id} className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                          <div key={pi.id} className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
                             <button
                               type="button"
                               onClick={() => {
@@ -723,7 +720,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                                 };
                                 onPlayTrack(targetTrack, activePlaylistQueue);
                               }}
-                              className="flex-1 text-start truncate hover:text-[#D6B56D]"
+                              className="flex-1 text-start truncate hover:text-[var(--accent-primary)]"
                             >
                               {pi.title}
                             </button>
@@ -731,7 +728,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                               type="button"
                               onClick={() => handleRemovePlaylistItem(pi.id)}
                               aria-label="Remove from playlist"
-                              className="text-slate-500 hover:text-red-400"
+                              className="text-[var(--text-muted)] hover:text-[var(--semantic-danger)]"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>

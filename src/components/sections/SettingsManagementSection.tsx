@@ -7,6 +7,7 @@ import { MobileRemoteSetupView } from '../MobileRemoteSetupView';
 import { DatabaseView } from '../DatabaseView';
 import { ReportsAnalyticsView } from '../ReportsAnalyticsView';
 import { AboutView } from '../AboutView';
+import { AnimatedTabBar, SectionTransition } from '../ui/MotionPrimitives';
 import { formatBytes } from '../../shared/mediaUtils';
 import type { DetectedDisplayInfo } from '../../hooks/usePresentationSync';
 import type {
@@ -70,128 +71,120 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
       .catch(() => {});
   }, [subTab]);
 
-  const tabs: Array<{ id: SettingsSubTab; label: string; icon: typeof Settings }> = [
+  const tabs: Array<{ id: SettingsSubTab; label: string; icon: typeof Settings; testId: string }> = [
     {
       id: 'general',
       label: lang === 'ar' ? 'الإعدادات العامة والذكاء' : 'General, Language & AI',
       icon: Settings,
+      testId: 'settings-subtab-general',
     },
     {
       id: 'displays',
       label: lang === 'ar' ? 'إعدادات الشاشات المتعددة' : 'Multi-Display Config',
       icon: Monitor,
+      testId: 'settings-subtab-displays',
     },
     {
       id: 'remote',
       label: lang === 'ar' ? 'ربط الموبايل عن بُعد' : 'Mobile Remote Setup',
       icon: Smartphone,
+      testId: 'settings-subtab-remote',
     },
     {
       id: 'reports',
       label: lang === 'ar' ? 'التقارير والإحصائيات' : 'Reports & Analytics',
       icon: BarChart3,
+      testId: 'settings-subtab-reports',
     },
     {
       id: 'database',
       label: lang === 'ar' ? 'النسخ الاحتياطي وقاعدة البيانات' : 'Backup, Database & Storage',
       icon: Database,
+      testId: 'settings-subtab-database',
     },
     {
       id: 'about',
       label: lang === 'ar' ? 'حول التطبيق وحقوق النشر' : 'About & Copyright',
       icon: Info,
+      testId: 'settings-subtab-about',
     },
   ];
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1 w-fit">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              data-testid={`settings-subtab-${tab.id}`}
-              onClick={() => setSubTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-[#D6B56D] text-slate-950 font-semibold'
-                  : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <AnimatedTabBar
+        layoutId="churchly-settings-tabs"
+        tabs={tabs}
+        activeId={subTab}
+        onChange={setSubTab}
+      />
 
-      {subTab === 'general' && (
-        <SettingsView
-          lang={lang}
-          defaultTranslation={defaultTranslation}
-          aiMode={aiMode}
-          autoDisplayAI={state.autoDisplayAI}
-          storeTranscripts={storeTranscripts}
-          onChangeLang={onChangeLang}
-          onChangeTranslation={onChangeTranslation}
-          onChangeAIMode={onChangeAIMode}
-          onToggleAutoDisplay={onToggleAutoDisplay}
-          onToggleStoreTranscripts={onToggleStoreTranscripts}
-        />
-      )}
+      <SectionTransition transitionKey={subTab}>
+        {subTab === 'general' && (
+          <SettingsView
+            lang={lang}
+            defaultTranslation={defaultTranslation}
+            aiMode={aiMode}
+            autoDisplayAI={state.autoDisplayAI}
+            storeTranscripts={storeTranscripts}
+            onChangeLang={onChangeLang}
+            onChangeTranslation={onChangeTranslation}
+            onChangeAIMode={onChangeAIMode}
+            onToggleAutoDisplay={onToggleAutoDisplay}
+            onToggleStoreTranscripts={onToggleStoreTranscripts}
+          />
+        )}
 
-      {subTab === 'displays' && (
-        <MultiDisplayPanel
-          lang={lang}
-          state={state}
-          onOpenProjector={onOpenProjector}
-          onFullscreenProjector={onFullscreenProjector}
-          onCloseProjector={onCloseProjector}
-          onUpdateDisplayConfig={onUpdateDisplayConfig}
-          onSendPreviewToSecondary={onSendPreviewToSecondary}
-          onControlSecondary={onControlSecondary}
-          onClearSecondary={onClearSecondary}
-        />
-      )}
+        {subTab === 'displays' && (
+          <MultiDisplayPanel
+            lang={lang}
+            state={state}
+            onOpenProjector={onOpenProjector}
+            onFullscreenProjector={onFullscreenProjector}
+            onCloseProjector={onCloseProjector}
+            onUpdateDisplayConfig={onUpdateDisplayConfig}
+            onSendPreviewToSecondary={onSendPreviewToSecondary}
+            onControlSecondary={onControlSecondary}
+            onClearSecondary={onClearSecondary}
+          />
+        )}
 
-      {subTab === 'remote' && <MobileRemoteSetupView lang={lang} state={state} />}
+        {subTab === 'remote' && <MobileRemoteSetupView lang={lang} state={state} />}
 
-      {subTab === 'reports' && <ReportsAnalyticsView lang={lang} />}
+        {subTab === 'reports' && <ReportsAnalyticsView lang={lang} />}
 
-      {subTab === 'database' && (
-        <div className="space-y-5">
-          {mediaStats && (
-            <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 max-w-3xl">
-              <div className="flex items-center gap-3">
-                <HardDrive className="w-5 h-5 text-[#D6B56D]" />
-                <div>
-                  <div className="text-sm font-semibold text-slate-100">
-                    {lang === 'ar' ? 'إحصائيات تخزين مركز الوسائط' : 'Media Center Storage Stats'}
-                  </div>
-                  <div className="text-xs text-slate-400 tabular-nums mt-0.5">
-                    {mediaStats.totalFiles} {lang === 'ar' ? 'ملف' : 'files'} ·{' '}
-                    {formatBytes(mediaStats.totalBytes)} {lang === 'ar' ? 'مستخدمة' : 'used'}
-                    {mediaStats.diskFreeBytes ? ` · ${formatBytes(mediaStats.diskFreeBytes)} free` : ''}
+        {subTab === 'database' && (
+          <div className="space-y-5">
+            {mediaStats && (
+              <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 max-w-3xl">
+                <div className="flex items-center gap-3">
+                  <HardDrive className="w-5 h-5 text-[var(--accent-primary)]" />
+                  <div>
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">
+                      {lang === 'ar' ? 'إحصائيات تخزين مركز الوسائط' : 'Media Center Storage Stats'}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
+                      {mediaStats.totalFiles} {lang === 'ar' ? 'ملف' : 'files'} ·{' '}
+                      {formatBytes(mediaStats.totalBytes)} {lang === 'ar' ? 'مستخدمة' : 'used'}
+                      {mediaStats.diskFreeBytes ? ` · ${formatBytes(mediaStats.diskFreeBytes)} free` : ''}
+                    </div>
                   </div>
                 </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] font-mono-tabular">
+                  <span>PPTX: {mediaStats.byType.presentation?.count || 0}</span>
+                  <span>PDF: {mediaStats.byType.pdf?.count || 0}</span>
+                  <span>IMG: {mediaStats.byType.image?.count || 0}</span>
+                  <span>VID: {mediaStats.byType.video?.count || 0}</span>
+                  <span>AUD: {mediaStats.byType.audio?.count || 0}</span>
+                </div>
               </div>
-              <div className="flex items-center gap-3 text-xs text-slate-300 tabular-nums">
-                <span>PPTX: {mediaStats.byType.presentation?.count || 0}</span>
-                <span>PDF: {mediaStats.byType.pdf?.count || 0}</span>
-                <span>IMG: {mediaStats.byType.image?.count || 0}</span>
-                <span>VID: {mediaStats.byType.video?.count || 0}</span>
-                <span>AUD: {mediaStats.byType.audio?.count || 0}</span>
-              </div>
-            </div>
-          )}
-          <DatabaseView lang={lang} />
-        </div>
-      )}
+            )}
+            <DatabaseView lang={lang} />
+          </div>
+        )}
 
-      {subTab === 'about' && <AboutView lang={lang} />}
+        {subTab === 'about' && <AboutView lang={lang} />}
+      </SectionTransition>
     </div>
   );
 };
