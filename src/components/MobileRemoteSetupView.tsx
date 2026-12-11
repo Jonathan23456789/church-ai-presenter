@@ -44,13 +44,13 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-      <section className="lg:col-span-7 bg-[#131A26] border border-white/10 rounded-xl p-6 space-y-5">
+      <section className="lg:col-span-7 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-6 space-y-5">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">{t.remote.title}</h2>
           <p className="text-sm text-slate-400 mt-1">{t.remote.subtitle}</p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center gap-6 p-5 bg-[#0B0F17] border border-white/10 rounded-xl">
+        <div className="flex flex-col sm:flex-row items-center gap-6 p-5 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-xl">
           {info?.qrDataUrl ? (
             <img
               src={info.qrDataUrl}
@@ -58,7 +58,7 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
               className="w-44 h-44 rounded-lg bg-white p-2 shrink-0"
             />
           ) : (
-            <div className="w-44 h-44 rounded-lg bg-[#1A2232] shrink-0" />
+            <div className="w-44 h-44 rounded-lg bg-[#1C2B50] shrink-0" />
           )}
 
           <div className="space-y-4 flex-1 min-w-0">
@@ -66,7 +66,7 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
               <div className="text-xs text-slate-400">{t.remote.pairingCode}</div>
               <div
                 data-testid="pairing-code-display"
-                className="font-mono-tabular text-3xl font-bold tracking-[0.2em] text-[#D4A853] mt-1"
+                className="font-mono-tabular text-3xl font-bold tracking-[0.2em] text-[#D6B56D] mt-1"
               >
                 {info?.pairingCode || state.pairingCode}
               </div>
@@ -74,7 +74,7 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
 
             <div>
               <div className="text-xs text-slate-400 mb-1">{t.remote.wifiUrl}</div>
-              <div className="text-xs font-mono-tabular text-slate-200 bg-[#131A26] px-3 py-2 rounded border border-white/10 truncate">
+              <div className="text-xs font-mono-tabular text-slate-200 bg-[#141F3D] px-3 py-2 rounded border border-[rgba(214,181,109,0.18)] truncate">
                 {info?.localWifiUrl || '...'}
               </div>
             </div>
@@ -84,7 +84,7 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
                 href={`/remote?code=${info?.pairingCode || state.pairingCode}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap shrink-0"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>{t.actions.openRemote}</span>
@@ -92,7 +92,7 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
               <button
                 type="button"
                 onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#1A2232] border border-white/10 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copied ? t.actions.copied : t.actions.copy}</span>
@@ -100,17 +100,23 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
               <button
                 type="button"
                 onClick={handleRegenerate}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#1A2232] border border-white/10 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{t.actions.regenerateCode}</span>
               </button>
             </div>
+
+            <div className="p-3 rounded-lg bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-[11px] text-[#AAB4C9] leading-relaxed">
+              {lang === 'ar'
+                ? 'ملاحظة: يجب أن يكون الهاتف وجهاز العرض متصلين بنفس شبكة الواي فاي المحلية (LAN) حتى يعمل التحكم عن بُعد الفوري.'
+                : 'Note: Your phone and operator computer must be connected to the same local Wi-Fi network for instant remote control.'}
+            </div>
           </div>
         </div>
       </section>
 
-      <section className="lg:col-span-5 bg-[#131A26] border border-white/10 rounded-xl p-6 space-y-4">
+      <section className="lg:col-span-5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-100">{t.remote.connectedDevices}</h3>
           <span className="font-mono-tabular text-xs text-slate-400">{state.connectedRemotes.length}</span>
@@ -130,10 +136,10 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
             {state.connectedRemotes.map((rem) => (
               <div
                 key={rem.id}
-                className="p-3 bg-[#0B0F17] border border-white/10 rounded-lg flex items-center justify-between"
+                className="p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg flex items-center justify-between"
               >
                 <div className="flex items-center gap-2.5">
-                  <Smartphone className="w-4 h-4 text-[#D4A853]" />
+                  <Smartphone className="w-4 h-4 text-[#D6B56D]" />
                   <div>
                     <div className="text-xs font-medium text-slate-100">{rem.deviceName}</div>
                     <div className="text-[11px] font-mono-tabular text-slate-400">{rem.id}</div>

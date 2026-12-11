@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { PptxSlideRenderer } from './media/PptxSlideRenderer';
+import { PdfCanvasPage } from './media/PdfCanvasPage';
 import { resolveFontStyle } from '../shared/presentationThemes';
 import {
   getTransitionAnimationSpec,
@@ -64,6 +65,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     if (slide.itemType === 'pptx_slide') {
       return `pptx-${slide.id}-${previewPulse}`;
     }
+    if (slide.itemType === 'pdf_page') {
+      return `pdf-${slide.id}-${slide.pdfUrl || ''}-${slide.pdfPageNumber || 1}-${previewPulse}`;
+    }
     if (slide.itemType === 'image') {
       const fitMode = slide.imageFit || theme.imageFit || 'contain';
       return `img-${slide.id}-${fitMode}-${previewPulse}`;
@@ -73,6 +77,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     }
     if (slide.itemType === 'audio') {
       return `aud-${slide.id}-${slide.audioUrl || ''}-${previewPulse}`;
+    }
+    if (slide.itemType === 'announcement') {
+      return `ann-${slide.id}-${slide.announcementLayout || 'classic_card'}-${previewPulse}`;
     }
     return `txt-${slide.id}-${slide.body.slice(0, 28)}-${previewPulse}`;
   }, [slide, theme.imageFit, previewPulse]);
@@ -241,6 +248,203 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       );
     }
 
+    if (s.itemType === 'pdf_page' && s.pdfUrl) {
+      return (
+        <div className="w-full h-full bg-[#090D18] flex items-center justify-center">
+          <PdfCanvasPage
+            pdfUrl={s.pdfUrl}
+            pageNumber={s.pdfPageNumber || 1}
+            compact={compact}
+            title={s.title}
+          />
+        </div>
+      );
+    }
+
+    if (s.itemType === 'announcement') {
+      const preset = s.announcementLayout || 'classic_card';
+      const fontStyle = resolveFontStyle(theme.fontFamily, s.direction);
+      const accent = theme.accentColor || '#D6B56D';
+      const textMain = theme.textColor || '#F8F7F2';
+      const isRtl = s.direction === 'rtl';
+
+      if (preset === 'split_image') {
+        return (
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className={`relative w-full h-full grid ${
+              s.imageUrl ? 'grid-cols-12' : 'grid-cols-1'
+            } items-center ${compact ? 'p-4 gap-3' : 'p-12 md:p-16 gap-8'}`}
+          >
+            <div className={`${s.imageUrl ? 'col-span-7' : 'col-span-1'} flex flex-col justify-center text-start ${compact ? 'gap-1.5' : 'gap-4'}`}>
+              {(s.announcementDate || s.label) && (
+                <span
+                  className={`${compact ? 'text-[9px] px-2 py-0.5' : 'text-sm px-3.5 py-1'} self-start rounded-full font-semibold border`}
+                  style={{ borderColor: accent, color: accent, backgroundColor: 'rgba(16,26,56,0.65)' }}
+                >
+                  {s.announcementDate || s.label}
+                </span>
+              )}
+              <h2
+                className={`font-bold leading-tight ${compact ? 'text-sm' : 'text-3xl md:text-5xl'}`}
+                style={{ color: textMain, fontFamily: fontStyle }}
+              >
+                {s.title}
+              </h2>
+              <p
+                className={`whitespace-pre-line opacity-90 ${compact ? 'text-[10px] leading-snug line-clamp-3' : 'text-lg md:text-2xl leading-relaxed'}`}
+                style={{ color: textMain, fontFamily: fontStyle }}
+              >
+                {s.body}
+              </p>
+            </div>
+            {s.imageUrl && (
+              <div className="col-span-5 h-full max-h-[82%] rounded-2xl overflow-hidden border border-[rgba(214,181,109,0.28)] shadow-2xl bg-[#101A38]">
+                <img src={s.imageUrl} alt={s.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (preset === 'banner_gold') {
+        return (
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className={`relative w-full h-full flex flex-col justify-end ${compact ? 'p-4' : 'p-12 md:p-16'}`}
+          >
+            {s.imageUrl && (
+              <img
+                src={s.imageUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover opacity-50 pointer-events-none"
+              />
+            )}
+            <div
+              className={`relative z-10 w-full rounded-2xl border-2 backdrop-blur-md ${
+                compact ? 'p-3' : 'p-7 md:p-10'
+              }`}
+              style={{
+                borderColor: accent,
+                backgroundColor: 'rgba(16, 26, 56, 0.88)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <h2
+                  className={`font-bold ${compact ? 'text-sm' : 'text-2xl md:text-4xl'}`}
+                  style={{ color: accent, fontFamily: fontStyle }}
+                >
+                  {s.title}
+                </h2>
+                {s.announcementDate && (
+                  <span
+                    className={`font-mono-tabular font-semibold ${compact ? 'text-[9px]' : 'text-base md:text-lg'}`}
+                    style={{ color: textMain }}
+                  >
+                    {s.announcementDate}
+                  </span>
+                )}
+              </div>
+              <p
+                className={`whitespace-pre-line mt-2 ${compact ? 'text-[10px] leading-snug line-clamp-2' : 'text-lg md:text-2xl leading-relaxed mt-3'}`}
+                style={{ color: textMain, fontFamily: fontStyle }}
+              >
+                {s.body}
+              </p>
+            </div>
+          </div>
+        );
+      }
+
+      if (preset === 'minimal_center') {
+        return (
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className={`relative w-full h-full flex flex-col items-center justify-center text-center ${
+              compact ? 'px-5 py-3 gap-1.5' : 'px-16 py-12 gap-5'
+            }`}
+          >
+            {s.imageUrl && (
+              <img
+                src={s.imageUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
+              />
+            )}
+            <div className="relative z-10 max-w-4xl space-y-4">
+              <div className={`w-16 h-0.5 mx-auto`} style={{ backgroundColor: accent }} />
+              <h2
+                className={`font-bold ${compact ? 'text-sm' : 'text-3xl md:text-5xl'}`}
+                style={{ color: textMain, fontFamily: fontStyle }}
+              >
+                {s.title}
+              </h2>
+              <p
+                className={`whitespace-pre-line opacity-90 ${compact ? 'text-[10px] leading-snug' : 'text-xl md:text-3xl leading-relaxed'}`}
+                style={{ color: textMain, fontFamily: fontStyle }}
+              >
+                {s.body}
+              </p>
+              {s.announcementDate && (
+                <div className={`${compact ? 'text-[9px]' : 'text-base md:text-xl'} font-semibold`} style={{ color: accent }}>
+                  {s.announcementDate}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      // classic_card default
+      return (
+        <div
+          dir={isRtl ? 'rtl' : 'ltr'}
+          className={`relative w-full h-full flex items-center justify-center ${compact ? 'p-4' : 'p-12 md:p-16'}`}
+        >
+          {s.imageUrl && (
+            <img
+              src={s.imageUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
+            />
+          )}
+          <div
+            className={`relative z-10 max-w-4xl w-full rounded-2xl border backdrop-blur-md text-center ${
+              compact ? 'p-3.5 space-y-1' : 'p-8 md:p-12 space-y-4'
+            }`}
+            style={{
+              backgroundColor: 'rgba(20, 31, 61, 0.86)',
+              borderColor: 'rgba(214, 181, 109, 0.35)',
+            }}
+          >
+            {s.announcementDate && (
+              <div
+                className={`font-semibold tracking-wide ${compact ? 'text-[9px]' : 'text-sm md:text-base'}`}
+                style={{ color: accent }}
+              >
+                {s.announcementDate}
+              </div>
+            )}
+            <h2
+              className={`font-bold ${compact ? 'text-sm' : 'text-3xl md:text-5xl'}`}
+              style={{ color: textMain, fontFamily: fontStyle }}
+            >
+              {s.title}
+            </h2>
+            <p
+              className={`whitespace-pre-line opacity-95 ${compact ? 'text-[10px] leading-snug line-clamp-3' : 'text-lg md:text-2xl leading-relaxed'}`}
+              style={{ color: textMain, fontFamily: fontStyle }}
+            >
+              {s.body}
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     if (s.itemType === 'image' && s.imageUrl) {
       const fitMode = s.imageFit || theme.imageFit || 'contain';
       return (
@@ -278,7 +482,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 py-2 flex items-center justify-between text-[11px] text-slate-200">
               <span className="truncate">{s.title}</span>
-              <span className="font-mono-tabular text-[#D4A853]">
+              <span className="font-mono-tabular text-[#D6B56D]">
                 {videoControl?.playing ? 'PLAYING' : 'PAUSED'}
               </span>
             </div>
@@ -356,7 +560,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           )}
           {videoBuffering && !videoError && compact && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
-              <div className="w-8 h-8 rounded-full border-2 border-[#D4A853] border-t-transparent animate-spin" />
+              <div className="w-8 h-8 rounded-full border-2 border-[#D6B56D] border-t-transparent animate-spin" />
             </div>
           )}
         </div>
@@ -368,7 +572,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       return (
         <div
           className="relative w-full h-full flex flex-col items-center justify-center overflow-hidden"
-          style={{ backgroundColor: theme.backgroundColor || '#0B0F17' }}
+          style={{ backgroundColor: theme.backgroundColor || '#101A38' }}
         >
           {audioCoverBg && (
             <img
@@ -401,7 +605,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                     videoControl?.playing ? 'animate-pulse' : 'opacity-40'
                   }`}
                   style={{
-                    backgroundColor: theme.accentColor || '#D4A853',
+                    backgroundColor: theme.accentColor || '#D6B56D',
                     height: `${Math.round(h * (compact ? 18 : 32))}px`,
                   }}
                 />
@@ -423,7 +627,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             {(s.artist || s.subtitle) && (
               <div
                 className={`${compact ? 'text-[11px]' : 'text-base md:text-xl'} opacity-90`}
-                style={{ color: theme.accentColor || '#D4A853' }}
+                style={{ color: theme.accentColor || '#D6B56D' }}
               >
                 {s.artist || s.subtitle}
               </div>
@@ -451,7 +655,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         className="relative w-full h-full flex flex-col justify-between overflow-hidden"
         style={
           isOpaqueSlideSurface
-            ? { backgroundColor: theme.backgroundColor || '#0B0F17' }
+            ? { backgroundColor: theme.backgroundColor || '#101A38' }
             : undefined
         }
       >
@@ -487,8 +691,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             className={`max-w-5xl w-full flex flex-col ${alignClass} ${
               textBoxOpacity > 0
                 ? compact
-                  ? 'px-4 py-3 rounded-xl backdrop-blur-md border border-white/10'
-                  : 'px-8 py-6 md:px-12 md:py-9 rounded-2xl backdrop-blur-md border border-white/10 shadow-2xl'
+                  ? 'px-4 py-3 rounded-xl backdrop-blur-md border border-[rgba(214,181,109,0.18)]'
+                  : 'px-8 py-6 md:px-12 md:py-9 rounded-2xl backdrop-blur-md border border-[rgba(214,181,109,0.18)] shadow-2xl'
                 : ''
             }`}
             style={
@@ -504,7 +708,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 className={`${
                   compact ? 'text-[10px] mb-1' : 'text-sm md:text-lg mb-3.5'
                 } font-semibold tracking-wide`}
-                style={{ color: theme.accentColor || '#D4A853' }}
+                style={{ color: theme.accentColor || '#D6B56D' }}
               >
                 {s.subtitle}
               </motion.div>
@@ -554,13 +758,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             layout={useMorph ? 'position' : false}
             layoutId={useMorph ? 'morph-slide-reference' : undefined}
             dir={s.direction === 'rtl' ? 'rtl' : 'ltr'}
-            className={`relative z-10 flex items-center justify-between border-t border-white/10 bg-black/40 backdrop-blur-sm ${
+            className={`relative z-10 flex items-center justify-between border-t border-[rgba(214,181,109,0.18)] bg-black/40 backdrop-blur-sm ${
               compact ? 'px-4 py-1 text-[9px]' : 'px-12 py-3.5 text-sm md:text-base'
             }`}
           >
             <span className="font-medium text-slate-100 truncate">{s.reference}</span>
             {s.label && s.label !== s.reference && (
-              <span className="text-xs opacity-75 truncate" style={{ color: theme.accentColor || '#D4A853' }}>
+              <span className="text-xs opacity-75 truncate" style={{ color: theme.accentColor || '#D6B56D' }}>
                 {s.label}
               </span>
             )}
@@ -584,7 +788,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       <div
         className={`relative overflow-hidden ${aspectFrameClass}`}
         style={{
-          backgroundColor: theme.backgroundColor || '#0B0F17',
+          backgroundColor: theme.backgroundColor || '#101A38',
           perspective: animSpec.perspective ? `${animSpec.perspective}px` : undefined,
         }}
       >

@@ -21,9 +21,10 @@ export interface DetectedDisplayInfo {
   isExtended?: boolean;
 }
 
-const projectorWindows: Record<'primary' | 'secondary', Window | null> = {
+const projectorWindows: Record<'primary' | 'secondary' | 'stage', Window | null> = {
   primary: null,
   secondary: null,
+  stage: null,
 };
 
 export async function detectAvailableDisplays(): Promise<{
@@ -199,13 +200,40 @@ export function requestProjectorFullscreen(
   sendCommand?.('fullscreen');
 }
 
+export function openStageWindow(options?: {
+  display?: DetectedDisplayInfo | null;
+}): Window | null {
+  const existing = projectorWindows.stage;
+  if (existing && !existing.closed) {
+    existing.focus();
+    return existing;
+  }
+  const d = options?.display;
+  const width = d ? Math.max(900, d.availWidth || d.width) : 1280;
+  const height = d ? Math.max(640, d.availHeight || d.height) : 760;
+  const features = [
+    `width=${width}`,
+    `height=${height}`,
+    ...(d ? [`left=${d.availLeft}`, `top=${d.availTop}`] : []),
+    'menubar=no',
+    'toolbar=no',
+    'location=no',
+    'status=no',
+  ].join(',');
+  const win = window.open('/stage', 'ChurchStageDisplay', features);
+  if (win) {
+    projectorWindows.stage = win;
+  }
+  return win;
+}
+
 export type ProjectorRemoteCommand = {
   command: 'fullscreen' | 'exit_fullscreen' | 'close';
   seq?: number;
 };
 
 export function usePresentationSync(
-  role: 'operator' | 'projector' | 'remote',
+  role: 'operator' | 'projector' | 'remote' | 'stage',
   pairingCode?: string,
   deviceName?: string,
   onProjectorCommand?: (cmd: ProjectorRemoteCommand['command']) => void
@@ -253,7 +281,8 @@ export function usePresentationSync(
 
   const fetchSnapshot = useCallback(async () => {
     try {
-      const res = await fetch('/api/presentation/state');
+      const url = role === 'projector' ? '/api/presentation/state?role=projector' : '/api/presentation/state';
+      const res = await fetch(url);
       if (res.ok) {
         const data = (await res.json()) as PresentationState;
         applyIncomingState(data, 'http');
@@ -263,7 +292,7 @@ export function usePresentationSync(
       // ignore transient network errors
     }
     return null;
-  }, [applyIncomingState]);
+  }, [applyIncomingState, role]);
 
   useEffect(() => {
     let active = true;

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
+  Bot,
   Edit3,
   LayoutDashboard,
+  ListChecks,
   Mic,
   Monitor,
   Save,
@@ -11,9 +13,11 @@ import {
 } from 'lucide-react';
 import { DashboardView } from '../DashboardView';
 import { QuickServiceWorkspace } from '../QuickServiceWorkspace';
+import { ServicePlannerView } from '../ServicePlannerView';
 import { MultiDisplayPanel } from '../MultiDisplayPanel';
 import { VoiceAssistantView } from '../VoiceAssistantView';
-import type { DetectedDisplayInfo } from '../../hooks/usePresentationSync';
+import { ChurchlyAssistantPanel } from '../ChurchlyAssistantPanel';
+import { openStageWindow, type DetectedDisplayInfo } from '../../hooks/usePresentationSync';
 import type {
   AIMode,
   AiRequestStatus,
@@ -27,7 +31,7 @@ import type {
   UILanguage,
 } from '../../shared/types';
 
-export type LiveSubTab = 'console' | 'quickService' | 'displays' | 'voice';
+export type LiveSubTab = 'console' | 'servicePlanner' | 'quickService' | 'displays' | 'voice' | 'assistant';
 
 interface LiveControlSectionProps {
   lang: UILanguage;
@@ -78,6 +82,7 @@ interface LiveControlSectionProps {
   onJumpToBible: () => void;
   onJumpToHymns: () => void;
   onJumpToThemes: () => void;
+  onRefreshPresentation?: () => void;
 }
 
 export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
@@ -123,6 +128,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
   onJumpToBible,
   onJumpToHymns,
   onJumpToThemes,
+  onRefreshPresentation,
 }) => {
   const [editTarget, setEditTarget] = useState<'live' | 'preview' | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
@@ -170,6 +176,11 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
       icon: LayoutDashboard,
     },
     {
+      id: 'servicePlanner',
+      label: lang === 'ar' ? 'مخطط الخدمة (Planner)' : 'Service Planner',
+      icon: ListChecks,
+    },
+    {
       id: 'quickService',
       label: lang === 'ar' ? 'وضع الخدمة السريع' : 'Quick Service Mode',
       icon: Zap,
@@ -184,13 +195,18 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
       label: lang === 'ar' ? 'المساعد الصوتي الذكي' : 'AI Voice Listener',
       icon: Mic,
     },
+    {
+      id: 'assistant',
+      label: lang === 'ar' ? 'مساعد الذكاء الاصطناعي (أوفلاين)' : 'AI Agent (Offline)',
+      icon: Bot,
+    },
   ];
 
   return (
     <div className="space-y-5">
       {/* Sub-view Bar + Quick Live/Preview Inline Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#131A26] border border-white/10 rounded-xl p-1">
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = subTab === tab.id;
@@ -202,8 +218,8 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
                 onClick={() => onChangeSubTab(tab.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#D4A853] text-slate-950 font-semibold'
-                    : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+                    ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -223,9 +239,9 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => openEditor('live')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 hover:border-[#D4A853] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-[#D4A853]" />
+                  <Edit3 className="w-3.5 h-3.5 text-[#D6B56D]" />
                   <span>{lang === 'ar' ? 'تعديل نص المباشر' : 'Edit Live Text'}</span>
                 </button>
               )}
@@ -238,7 +254,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => openEditor('preview')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 hover:border-emerald-400 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] hover:border-emerald-400 text-slate-200 rounded-lg whitespace-nowrap shrink-0"
                 >
                   <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
                   <span>{lang === 'ar' ? 'تعديل نص المعاينة' : 'Edit Preview Text'}</span>
@@ -248,9 +264,9 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
             <button
               type="button"
               onClick={onJumpToThemes}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#131A26] border border-white/10 hover:border-[#D4A853] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#141F3D] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#D4A853]" />
+              <Sparkles className="w-3.5 h-3.5 text-[#D6B56D]" />
               <span>{lang === 'ar' ? 'الخلفيات والخطوط' : 'Background & Theme'}</span>
             </button>
           </div>
@@ -291,6 +307,14 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
             else if (target === 'presentation') onJumpToThemes();
             else if (target === 'remote') onChangeSubTab('displays');
           }}
+        />
+      )}
+
+      {subTab === 'servicePlanner' && (
+        <ServicePlannerView
+          lang={lang}
+          onRefreshPresentation={() => onRefreshPresentation?.()}
+          onOpenStageDisplay={() => openStageWindow()}
         />
       )}
 
@@ -355,12 +379,20 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
         />
       )}
 
+      {subTab === 'assistant' && (
+        <ChurchlyAssistantPanel
+          lang={lang}
+          state={state}
+          defaultTranslation={defaultTranslation}
+        />
+      )}
+
       {/* Inline Slide Text Editor Modal */}
       {editTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog">
           <form
             onSubmit={handleSaveEdit}
-            className="w-full max-w-lg bg-[#131A26] border border-white/15 rounded-xl p-5 space-y-3"
+            className="w-full max-w-lg bg-[#141F3D] border border-white/15 rounded-xl p-5 space-y-3"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-100">
@@ -383,14 +415,14 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
                 placeholder={lang === 'ar' ? 'العنوان' : 'Title'}
-                className="bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-slate-100"
+                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-slate-100"
               />
               <input
                 type="text"
                 value={draftSubtitle}
                 onChange={(e) => setDraftSubtitle(e.target.value)}
                 placeholder={lang === 'ar' ? 'العنوان الفرعي' : 'Subtitle'}
-                className="bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-slate-100"
+                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-slate-100"
               />
             </div>
 
@@ -399,7 +431,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
               value={draftBody}
               onChange={(e) => setDraftBody(e.target.value)}
               placeholder={lang === 'ar' ? 'النص المعروض على البروجكتور...' : 'Primary display text...'}
-              className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100"
+              className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-sm text-slate-100"
             />
 
             <textarea
@@ -407,20 +439,20 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
               value={draftSecondary}
               onChange={(e) => setDraftSecondary(e.target.value)}
               placeholder={lang === 'ar' ? 'النص الثانوي / الترجمة (اختياري)' : 'Secondary text (optional)'}
-              className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+              className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
             />
 
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setEditTarget(null)}
-                className="px-3.5 py-2 text-xs bg-[#0B0F17] border border-white/10 rounded-lg text-slate-300"
+                className="px-3.5 py-2 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300"
               >
                 {lang === 'ar' ? 'إلغاء' : 'Cancel'}
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'حفظ وتحديث' : 'Save & Apply'}</span>

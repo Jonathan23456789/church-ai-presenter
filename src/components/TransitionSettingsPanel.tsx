@@ -59,7 +59,7 @@ const SAMPLE_SLIDES = [
     body: 'عظيمة هي أعمالك يا رب\nتستحق كل المجد والكرامة إلى الأبد',
     reference: 'مكتبة الترانيم · 1/4',
     direction: 'rtl' as const,
-    accent: '#D4A853',
+    accent: '#D6B56D',
     bgGrad: 'linear-gradient(135deg, #0D1526 0%, #192642 100%)',
   },
   {
@@ -271,10 +271,10 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
   return (
     <div className="space-y-6" data-testid="transition-settings-panel">
       {/* 1. 5 Intelligent Transition Presets */}
-      <section className="bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-3.5">
+      <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Wand2 className="w-4 h-4 text-[#D4A853]" />
+            <Wand2 className="w-4 h-4 text-[#D6B56D]" />
             <h2 className="text-sm font-semibold text-slate-100">
               {lang === 'ar'
                 ? 'أوضاع الانتقالات الذكية (5 قوالب احترافية)'
@@ -300,15 +300,15 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 onClick={() => handleApplyPreset(preset.id)}
                 className={`p-3.5 rounded-xl border text-start transition-colors flex flex-col justify-between gap-2 ${
                   isActive
-                    ? 'bg-[#D4A853]/12 border-[#D4A853] ring-1 ring-[#D4A853]/40'
-                    : 'bg-[#0B0F17] border-white/10 hover:border-white/25'
+                    ? 'bg-[#D6B56D]/12 border-[#D6B56D] ring-1 ring-[#D6B56D]/40'
+                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-white/25'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-100">
                     {lang === 'ar' ? preset.nameAr : preset.nameEn}
                   </span>
-                  <span className="text-[11px] font-mono-tabular text-[#D4A853] shrink-0">
+                  <span className="text-[11px] font-mono-tabular text-[#D6B56D] shrink-0">
                     {preset.durationMs}ms
                   </span>
                 </div>
@@ -324,7 +324,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
       {/* 2. Interactive Preview Stage + Timing/Scope Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Live Transition Preview Stage (6 cols) */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-4">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-100">
@@ -341,7 +341,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               type="button"
               data-testid="preview-transition-btn"
               onClick={() => triggerPreview()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'معاينة الانتقال' : 'Preview Transition'}</span>
@@ -395,7 +395,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 <motion.div
                   layout={previewConfig.useMorphLayout ? 'position' : false}
                   layoutId={previewConfig.useMorphLayout ? 'preview-morph-ref' : undefined}
-                  className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-300"
+                  className="pt-2 border-t border-[rgba(214,181,109,0.18)] flex items-center justify-between text-[11px] text-slate-300"
                 >
                   <span>{activeSample.reference}</span>
                   <span style={{ color: activeSample.accent }}>
@@ -427,9 +427,9 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
         </section>
 
         {/* Right: Precision Controls & Scope Application (6 cols) */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-4">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-[#D4A853]" />
+            <Sliders className="w-4 h-4 text-[#D6B56D]" />
             <h3 className="text-sm font-semibold text-slate-100">
               {lang === 'ar' ? 'إعدادات التوقيت والاتجاه والتطبيق' : 'Timing, Direction & Scope Controls'}
             </h3>
@@ -451,7 +451,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                   triggerPreview(next, nextDur);
                 }}
                 aria-label="Selected transition type"
-                className="w-full h-9 rounded-lg bg-[#0B0F17] border border-white/10 px-2.5 text-xs text-slate-100"
+                className="w-full h-9 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] px-2.5 text-xs text-slate-100"
               >
                 {SLIDE_TRANSITION_LIBRARY.map((tr) => (
                   <option key={tr.id} value={tr.id}>
@@ -465,7 +465,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               <label className="block text-xs text-slate-400 mb-1">
                 {lang === 'ar' ? 'اتجاه الحركة' : 'Direction'}
               </label>
-              <div className="flex items-center gap-1 bg-[#0B0F17] border border-white/10 rounded-lg p-1 h-9">
+              <div className="flex items-center gap-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg p-1 h-9">
                 {DIRECTION_OPTIONS.map((dirOpt) => (
                   <button
                     key={dirOpt.id}
@@ -477,7 +477,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                     }}
                     className={`flex-1 h-full rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
                       direction === dirOpt.id
-                        ? 'bg-[#D4A853] text-slate-950 font-semibold'
+                        ? 'bg-[#D6B56D] text-slate-950 font-semibold'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
@@ -492,7 +492,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
           <div>
             <div className="flex items-center justify-between text-xs text-slate-300 mb-1.5">
               <span>{lang === 'ar' ? 'مدة الانتقال (150ms – 2000ms)' : 'Transition Duration (150ms – 2000ms)'}</span>
-              <span className="font-mono-tabular text-[#D4A853]" data-testid="transition-duration-value">
+              <span className="font-mono-tabular text-[#D6B56D]" data-testid="transition-duration-value">
                 {selectedType === 'none' ? (lang === 'ar' ? '0ms (فوري)' : '0ms (Instant)') : `${durationMs}ms`}
               </span>
             </div>
@@ -505,13 +505,13 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               disabled={selectedType === 'none'}
               value={selectedType === 'none' ? MIN_TRANSITION_DURATION_MS : durationMs}
               onChange={(e) => setDurationMs(Number(e.target.value))}
-              className="w-full accent-[#D4A853] disabled:opacity-40"
+              className="w-full accent-[#D6B56D] disabled:opacity-40"
             />
           </div>
 
           {/* Intelligent Behaviors & Accessibility */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#0B0F17] border border-white/10 cursor-pointer">
+            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] cursor-pointer">
               <input
                 type="checkbox"
                 data-testid="toggle-smart-media-transitions"
@@ -519,7 +519,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 onChange={(e) =>
                   onUpdateControls({ theme: { smartMediaTransitions: e.target.checked } })
                 }
-                className="mt-0.5 w-3.5 h-3.5 accent-[#D4A853]"
+                className="mt-0.5 w-3.5 h-3.5 accent-[#D6B56D]"
               />
               <span className="text-xs text-slate-200 leading-snug">
                 <span className="font-medium block">
@@ -531,7 +531,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               </span>
             </label>
 
-            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#0B0F17] border border-white/10 cursor-pointer">
+            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] cursor-pointer">
               <input
                 type="checkbox"
                 data-testid="toggle-random-transitions"
@@ -539,11 +539,11 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 onChange={(e) =>
                   onUpdateControls({ theme: { randomTransitionMode: e.target.checked } })
                 }
-                className="mt-0.5 w-3.5 h-3.5 accent-[#D4A853]"
+                className="mt-0.5 w-3.5 h-3.5 accent-[#D6B56D]"
               />
               <span className="text-xs text-slate-200 leading-snug">
                 <span className="font-medium inline-flex items-center gap-1">
-                  <Shuffle className="w-3 h-3 text-[#D4A853]" />
+                  <Shuffle className="w-3 h-3 text-[#D6B56D]" />
                   {lang === 'ar' ? 'تنقل عشوائي متوازن' : 'Random Mode'}
                 </span>
                 <span className="text-[11px] text-slate-400 block">
@@ -552,7 +552,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               </span>
             </label>
 
-            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#0B0F17] border border-white/10 cursor-pointer">
+            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] cursor-pointer">
               <input
                 type="checkbox"
                 data-testid="toggle-reduced-motion"
@@ -560,7 +560,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 onChange={(e) =>
                   onUpdateControls({ theme: { reducedMotion: e.target.checked } })
                 }
-                className="mt-0.5 w-3.5 h-3.5 accent-[#D4A853]"
+                className="mt-0.5 w-3.5 h-3.5 accent-[#D6B56D]"
               />
               <span className="text-xs text-slate-200 leading-snug">
                 <span className="font-medium block">
@@ -574,12 +574,12 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
           </div>
 
           {/* Global vs Individual Slide Apply Actions */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[rgba(214,181,109,0.18)]">
             <button
               type="button"
               data-testid="apply-transition-all-btn"
               onClick={handleApplyAllSlides}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
             >
               <Layers className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'تطبيق على جميع الشرائح' : 'Apply to All Slides'}</span>
@@ -590,7 +590,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               data-testid="apply-transition-current-btn"
               disabled={!currentTargetSlide}
               onClick={handleApplyCurrentSlide}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#1A2232] border border-white/15 hover:border-emerald-400 text-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#1C2B50] border border-white/15 hover:border-emerald-400 text-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-40"
             >
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
               <span>
@@ -603,7 +603,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
             <button
               type="button"
               onClick={() => triggerPreview()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#0B0F17] border border-white/10 hover:border-white/25 text-slate-300 rounded-lg whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-white/25 text-slate-300 rounded-lg whitespace-nowrap shrink-0"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'اختبار' : 'Test'}</span>
@@ -613,10 +613,10 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
       </div>
 
       {/* 3. Visual Transition Gallery (20 Transitions) */}
-      <section className="bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-4">
+      <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Film className="w-4 h-4 text-[#D4A853]" />
+            <Film className="w-4 h-4 text-[#D6B56D]" />
             <h3 className="text-sm font-semibold text-slate-100">
               {lang === 'ar'
                 ? 'معرض الانتقالات الاحترافية (20 انتقالاً مصنفاً)'
@@ -624,7 +624,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
             </h3>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 bg-[#0B0F17] border border-white/10 rounded-lg p-1">
+          <div className="flex flex-wrap items-center gap-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg p-1">
             {CATEGORY_TABS.map((cat) => (
               <button
                 key={cat.id}
@@ -633,7 +633,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 onClick={() => setCategoryFilter(cat.id)}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   categoryFilter === cat.id
-                    ? 'bg-[#D4A853] text-slate-950 font-semibold'
+                    ? 'bg-[#D6B56D] text-slate-950 font-semibold'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -664,8 +664,8 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 }}
                 className={`p-3 rounded-xl border text-start transition-colors flex flex-col gap-2.5 ${
                   isSelected
-                    ? 'bg-[#D4A853]/12 border-[#D4A853] ring-1 ring-[#D4A853]/40'
-                    : 'bg-[#0B0F17] border-white/10 hover:border-white/25'
+                    ? 'bg-[#D6B56D]/12 border-[#D6B56D] ring-1 ring-[#D6B56D]/40'
+                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-white/25'
                 }`}
               >
                 {/* Live Mini Visual Motion Thumbnail */}
@@ -699,10 +699,10 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
       </section>
 
       {/* 4. Per-Slide Custom Transition Overrides Inspector */}
-      <section className="bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-3">
+      <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Compass className="w-4 h-4 text-[#D4A853]" />
+            <Compass className="w-4 h-4 text-[#D6B56D]" />
             <h3 className="text-sm font-semibold text-slate-100">
               {lang === 'ar'
                 ? 'انتقالات مخصصة لكل شريحة على حدة'
@@ -712,13 +712,13 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
 
           <div className="flex items-center gap-2">
             {state.preview && state.preview.slides.length > 0 && (
-              <div className="flex items-center bg-[#0B0F17] border border-white/10 rounded-lg p-0.5 text-xs">
+              <div className="flex items-center bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setSlideDeckScope('live')}
                   className={`px-2.5 py-1 rounded-md ${
                     slideDeckScope === 'live'
-                      ? 'bg-[#D4A853] text-slate-950 font-semibold'
+                      ? 'bg-[#D6B56D] text-slate-950 font-semibold'
                       : 'text-slate-300'
                   }`}
                 >
@@ -741,7 +741,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
             <button
               type="button"
               onClick={() => onClearAllSlideTransitions(slideDeckScope)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/10 hover:border-white/25 text-slate-300 rounded-lg whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-white/25 text-slate-300 rounded-lg whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3 h-3" />
               <span>{lang === 'ar' ? 'إزالة كل التخصيصات' : 'Reset Slide Overrides'}</span>
@@ -758,13 +758,13 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                 key={s.id}
                 className={`p-3 rounded-lg border flex items-center justify-between gap-2 ${
                   idx === deckSlideIndex
-                    ? 'bg-[#0B0F17] border-[#D4A853]/60'
-                    : 'bg-[#0B0F17]/70 border-white/10'
+                    ? 'bg-[#101A38] border-[#D6B56D]/60'
+                    : 'bg-[#101A38]/70 border-[rgba(214,181,109,0.18)]'
                 }`}
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium text-slate-100 truncate">
-                    <span className="font-mono-tabular text-[#D4A853] me-1.5">#{idx + 1}</span>
+                    <span className="font-mono-tabular text-[#D6B56D] me-1.5">#{idx + 1}</span>
                     {s.label || s.subtitle || s.title}
                   </div>
                   <div className="text-[11px] text-slate-400 truncate mt-0.5">
@@ -788,7 +788,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                         direction,
                       })
                     }
-                    className="px-2 py-1 text-[11px] font-medium bg-[#1A2232] hover:border-[#D4A853] border border-white/10 text-slate-200 rounded"
+                    className="px-2 py-1 text-[11px] font-medium bg-[#1C2B50] hover:border-[#D6B56D] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded"
                   >
                     {lang === 'ar' ? 'تعيين' : 'Assign'}
                   </button>
@@ -839,9 +839,9 @@ const MiniTransitionGlyph: React.FC<{
         theme: {
           presetId: 'elegant_dark',
           backgroundImage: 'solid',
-          backgroundColor: '#0B0F17',
+          backgroundColor: '#101A38',
           textColor: '#F8FAFC',
-          accentColor: '#D4A853',
+          accentColor: '#D6B56D',
           fontSize: 48,
           fontFamily: 'jakarta',
           textAlign: 'center',
@@ -898,7 +898,7 @@ const MiniTransitionGlyph: React.FC<{
 
   return (
     <div
-      className="relative h-14 w-full rounded-lg overflow-hidden border border-white/10 bg-[#080C14]"
+      className="relative h-14 w-full rounded-lg overflow-hidden border border-[rgba(214,181,109,0.18)] bg-[#080C14]"
       style={{ perspective: spec.perspective ? `${spec.perspective}px` : undefined }}
     >
       <AnimatePresence mode={effective.useMorphLayout ? 'popLayout' : 'sync'} initial={false}>
@@ -914,10 +914,10 @@ const MiniTransitionGlyph: React.FC<{
           className={`absolute inset-0 flex items-center justify-center text-xs font-semibold ${
             phase === 0
               ? 'bg-gradient-to-br from-[#162138] to-[#0E1525] text-slate-200'
-              : 'bg-gradient-to-br from-[#2B2111] to-[#16120B] text-[#D4A853]'
+              : 'bg-gradient-to-br from-[#2B2111] to-[#16120B] text-[#D6B56D]'
           }`}
         >
-          <span className="px-2.5 py-0.5 rounded border border-white/10 bg-black/30 font-mono-tabular text-[11px] tracking-wide">
+          <span className="px-2.5 py-0.5 rounded border border-[rgba(214,181,109,0.18)] bg-black/30 font-mono-tabular text-[11px] tracking-wide">
             {active ? (phase === 0 ? 'Slide A' : 'Slide B') : motionTag}
           </span>
         </motion.div>

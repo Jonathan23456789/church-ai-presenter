@@ -1,9 +1,12 @@
+// © 2026 Jonathan. All Rights Reserved.
 import React, { useEffect, useState } from 'react';
-import { Database, HardDrive, Monitor, Settings, Smartphone } from 'lucide-react';
+import { BarChart3, Database, HardDrive, Info, Monitor, Settings, Smartphone } from 'lucide-react';
 import { SettingsView } from '../SettingsView';
 import { MultiDisplayPanel } from '../MultiDisplayPanel';
 import { MobileRemoteSetupView } from '../MobileRemoteSetupView';
 import { DatabaseView } from '../DatabaseView';
+import { ReportsAnalyticsView } from '../ReportsAnalyticsView';
+import { AboutView } from '../AboutView';
 import { formatBytes } from '../../shared/mediaUtils';
 import type { DetectedDisplayInfo } from '../../hooks/usePresentationSync';
 import type {
@@ -15,7 +18,7 @@ import type {
   UILanguage,
 } from '../../shared/types';
 
-type SettingsSubTab = 'general' | 'displays' | 'remote' | 'database';
+type SettingsSubTab = 'general' | 'displays' | 'remote' | 'reports' | 'database' | 'about';
 
 interface SettingsManagementSectionProps {
   lang: UILanguage;
@@ -84,15 +87,25 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
       icon: Smartphone,
     },
     {
+      id: 'reports',
+      label: lang === 'ar' ? 'التقارير والإحصائيات' : 'Reports & Analytics',
+      icon: BarChart3,
+    },
+    {
       id: 'database',
-      label: lang === 'ar' ? 'قاعدة البيانات والتخزين' : 'Database & Storage',
+      label: lang === 'ar' ? 'النسخ الاحتياطي وقاعدة البيانات' : 'Backup, Database & Storage',
       icon: Database,
+    },
+    {
+      id: 'about',
+      label: lang === 'ar' ? 'حول التطبيق وحقوق النشر' : 'About & Copyright',
+      icon: Info,
     },
   ];
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#131A26] border border-white/10 rounded-xl p-1 w-fit">
+      <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1 w-fit">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
@@ -104,8 +117,8 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
               onClick={() => setSubTab(tab.id)}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 active
-                  ? 'bg-[#D4A853] text-slate-950 font-semibold'
-                  : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+                  ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -146,12 +159,14 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
 
       {subTab === 'remote' && <MobileRemoteSetupView lang={lang} state={state} />}
 
+      {subTab === 'reports' && <ReportsAnalyticsView lang={lang} />}
+
       {subTab === 'database' && (
         <div className="space-y-5">
           {mediaStats && (
-            <div className="bg-[#131A26] border border-white/10 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 max-w-3xl">
+            <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 max-w-3xl">
               <div className="flex items-center gap-3">
-                <HardDrive className="w-5 h-5 text-[#D4A853]" />
+                <HardDrive className="w-5 h-5 text-[#D6B56D]" />
                 <div>
                   <div className="text-sm font-semibold text-slate-100">
                     {lang === 'ar' ? 'إحصائيات تخزين مركز الوسائط' : 'Media Center Storage Stats'}
@@ -165,6 +180,7 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
               </div>
               <div className="flex items-center gap-3 text-xs text-slate-300 tabular-nums">
                 <span>PPTX: {mediaStats.byType.presentation?.count || 0}</span>
+                <span>PDF: {mediaStats.byType.pdf?.count || 0}</span>
                 <span>IMG: {mediaStats.byType.image?.count || 0}</span>
                 <span>VID: {mediaStats.byType.video?.count || 0}</span>
                 <span>AUD: {mediaStats.byType.audio?.count || 0}</span>
@@ -174,6 +190,8 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
           <DatabaseView lang={lang} />
         </div>
       )}
+
+      {subTab === 'about' && <AboutView lang={lang} />}
     </div>
   );
 };

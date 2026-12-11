@@ -67,7 +67,7 @@ export const BibleHymnsSection: React.FC<BibleHymnsSectionProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#131A26] border border-white/10 rounded-xl p-1 w-fit">
+      <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1 w-fit">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
@@ -79,8 +79,8 @@ export const BibleHymnsSection: React.FC<BibleHymnsSectionProps> = ({
               onClick={() => onChangeSubTab(tab.id)}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 active
-                  ? 'bg-[#D4A853] text-slate-950 font-semibold'
-                  : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+                  ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -97,6 +97,7 @@ export const BibleHymnsSection: React.FC<BibleHymnsSectionProps> = ({
           onPresentVerses={onPresentVerses}
           onPreviewVerses={onPreviewVerses}
           onAddPlaylistCue={onAddPlaylistCue}
+          onRefreshState={onRefreshState}
         />
       )}
 

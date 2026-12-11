@@ -1,4 +1,7 @@
-# Church AI Presenter
+# Churchly
+
+**Created and developed by Jonathan.**  
+**© 2026 Jonathan. All Rights Reserved.**
 
 Production-ready multilingual church presentation system for evangelical churches (Egypt / Arabic & English), featuring:
 

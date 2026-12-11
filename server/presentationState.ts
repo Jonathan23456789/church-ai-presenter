@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { getDb } from './db';
 import {
+  getBilingualChapterComparison,
   getChapterVerses,
   getVersesRange,
   resolveBibleReference,
@@ -9,8 +10,20 @@ import {
 } from './bibleService';
 import { getHymnById, listHymns, recordHymnUse } from './hymnService';
 import { getMediaById } from './mediaService';
+import {
+  buildAnnouncementSlide,
+  getAnnouncementById,
+  getPresentationTemplateById,
+  getServicePlanV2,
+  recordBibleUsage,
+  recordServiceHistoryEntry,
+} from './expansionService';
 import { extractHymnFromPageUrl, importUniversalResultToLibrary } from './universalHymnFinder';
 import { DEFAULT_PRESENTATION_THEME, applyThemePreset } from '../src/shared/presentationThemes';
+import {
+  buildBilingualBibleSlides,
+  convertSectionsToPlaylistCues,
+} from '../src/shared/servicePlannerUtils';
 import {
   applyTransitionPreset,
   clampTransitionDurationMs,
@@ -33,6 +46,7 @@ import type {
   SecondaryOutputState,
   ServicePlaylistItem,
   SlideTransitionOverride,
+  StageDisplayState,
   ThemePresetId,
   TransitionPresetId,
   UILanguage,
@@ -92,6 +106,21 @@ const state: PresentationState = {
   secondaryOutput: null,
   displayConfig: { ...DEFAULT_DISPLAY_CONFIG },
   servicePlaylist: [],
+  stageDisplay: {
+    timer: {
+      running: false,
+      mode: 'countup',
+      durationSec: 2700,
+      elapsedSec: 0,
+      startedAtMs: null,
+      updatedAt: new Date().toISOString(),
+    },
+    operatorNotes: '',
+    activeServicePlanId: null,
+    activeServiceTitle: '',
+    currentSectionIndex: 0,
+    sectionsSummary: [],
+  },
   theme: { ...DEFAULT_THEME },
   pairingCode: generatePairingCode(),
   connectedProjectors: 0,
@@ -106,7 +135,7 @@ let activeUniversalResult: UniversalHymnResult | null = null;
 
 interface SocketMeta {
   ws: WebSocket;
-  role: 'operator' | 'projector' | 'remote';
+  role: 'operator' | 'projector' | 'remote' | 'stage';
   remoteId?: string;
   deviceName?: string;
 }
@@ -250,14 +279,33 @@ export function getState(): PresentationState {
   };
 }
 
+export function getProjectorSafeState(): PresentationState {
+  const full = getState();
+  return {
+    ...full,
+    stageDisplay: undefined,
+    pendingSuggestions: [],
+    lastTranscript: '',
+  };
+}
+
 export function broadcastState() {
   state.syncVersion += 1;
   state.updatedAt = new Date().toISOString();
   const snapshot = getState();
-  const payload = JSON.stringify({ type: 'state:sync', state: snapshot });
+  const fullPayload = JSON.stringify({ type: 'state:sync', state: snapshot });
+  const projectorPayload = JSON.stringify({
+    type: 'state:sync',
+    state: {
+      ...snapshot,
+      stageDisplay: undefined,
+      pendingSuggestions: [],
+      lastTranscript: '',
+    },
+  });
   for (const client of sockets) {
     if (client.ws.readyState === 1) {
-      client.ws.send(payload);
+      client.ws.send(client.role === 'projector' ? projectorPayload : fullPayload);
     }
   }
 }
@@ -320,17 +368,18 @@ export function getActiveUniversalResult(): UniversalHymnResult | null {
 
 export function registerSocket(
   ws: WebSocket,
-  role: 'operator' | 'projector' | 'remote',
+  role: 'operator' | 'projector' | 'remote' | 'stage',
   deviceName?: string
 ): SocketMeta {
   const meta: SocketMeta = {
     ws,
     role,
     remoteId: role === 'remote' ? crypto.randomUUID().slice(0, 8) : undefined,
-    deviceName: deviceName || 'Mobile Remote',
+    deviceName: deviceName || (role === 'stage' ? 'Stage Display' : 'Mobile Remote'),
   };
   sockets.add(meta);
-  ws.send(JSON.stringify({ type: 'state:sync', state: getState() }));
+  const initialState = role === 'projector' ? getProjectorSafeState() : getState();
+  ws.send(JSON.stringify({ type: 'state:sync', state: initialState }));
   broadcastState();
   return meta;
 }
@@ -417,6 +466,30 @@ export function buildMediaSlides(item: MediaItem): {
         pptxWidthPt: item.pptx_deck!.widthPt,
         pptxHeightPt: item.pptx_deck!.heightPt,
       })),
+    };
+  }
+  if (item.media_type === 'pdf') {
+    const totalPages = Math.max(1, Number(item.slide_count || 1));
+    const slides: PresentationSlide[] = [];
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      slides.push({
+        id: `media-pdf-${item.id}-p${pageNum}`,
+        itemType: 'pdf_page',
+        mediaId: item.id,
+        title: item.title,
+        subtitle: `${item.title} · ${pageNum}/${totalPages}`,
+        body: `${item.title} — Page ${pageNum} / ${totalPages}`,
+        direction: /[\u0600-\u06FF]/.test(item.title) ? 'rtl' : 'ltr',
+        reference: `${item.title} · Page ${pageNum}/${totalPages}`,
+        label: `Page ${pageNum}`,
+        pdfUrl: item.stream_url,
+        pdfPageNumber: pageNum,
+        pdfTotalPages: totalPages,
+      });
+    }
+    return {
+      activeItemType: 'pdf',
+      slides,
     };
   }
   if (item.media_type === 'image') {
@@ -539,6 +612,15 @@ export function presentBibleVerses(
   };
   state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
 
+  recordBibleUsage({
+    translation,
+    bookCode: first.book_code,
+    chapter: first.chapter,
+    verseStart: first.verse,
+    verseEnd: last.verse,
+    refLabel: state.activeTitle,
+    sourceTrigger: options?.sourceTrigger || 'manual',
+  });
   recordPresentationHistory(
     'bible',
     state.activeTitle,
@@ -1230,12 +1312,22 @@ export function activatePlaylistCue(cueId: string, target: 'live' | 'preview' = 
           sourceTrigger: 'service-playlist',
         });
   }
-  if ((cue.itemType === 'image' || cue.itemType === 'video' || cue.itemType === 'audio' || cue.itemType === 'pptx') && cue.mediaId) {
+  if (
+    (cue.itemType === 'image' ||
+      cue.itemType === 'video' ||
+      cue.itemType === 'audio' ||
+      cue.itemType === 'pptx' ||
+      cue.itemType === 'pdf') &&
+    cue.mediaId
+  ) {
     const media = getMediaById(cue.mediaId);
     if (!media) throw new Error('Media item in playlist not found');
     return target === 'preview'
       ? previewMediaItem(media, 0)
       : presentMediaItem(media, 0, 'service-playlist');
+  }
+  if (cue.itemType === 'announcement' && cue.announcementId) {
+    return presentAnnouncementById(cue.announcementId, target, 'service-playlist');
   }
   if (cue.customSlide) {
     return target === 'preview'
@@ -1733,3 +1825,314 @@ export function getAIActionHistory(limit = 50) {
 export function getLocalUILang(): UILanguage {
   return getSetting('ui_language', 'ar') === 'en' ? 'en' : 'ar';
 }
+
+export function restoreFullSnapshot(snapshot: {
+  slides: PresentationState['slides'];
+  currentSlideIndex: number;
+  activeTitle: string;
+  activeItemType: PresentationState['activeItemType'];
+  activeHymnId?: number;
+  activeMediaId?: number;
+  activeBibleContext?: PresentationState['activeBibleContext'];
+  isPresenting: boolean;
+  isBlackScreen: boolean;
+  isBlankScreen: boolean;
+  isFrozen: boolean;
+  preview: PresentationState['preview'];
+  servicePlaylist: PresentationState['servicePlaylist'];
+  theme: PresentationState['theme'];
+  videoControl: PresentationState['videoControl'];
+}): PresentationState {
+  state.slides = [...(snapshot.slides || [])];
+  state.currentSlideIndex = Math.max(0, Math.min(Math.max(0, state.slides.length - 1), snapshot.currentSlideIndex || 0));
+  state.activeTitle = snapshot.activeTitle || 'Churchly';
+  state.activeItemType = snapshot.activeItemType || 'custom';
+  state.activeHymnId = snapshot.activeHymnId;
+  state.activeMediaId = snapshot.activeMediaId;
+  state.activeBibleContext = snapshot.activeBibleContext ? { ...snapshot.activeBibleContext } : undefined;
+  state.isPresenting = Boolean(snapshot.isPresenting);
+  state.isBlackScreen = Boolean(snapshot.isBlackScreen);
+  state.isBlankScreen = Boolean(snapshot.isBlankScreen);
+  state.isFrozen = Boolean(snapshot.isFrozen);
+  state.preview = snapshot.preview ? JSON.parse(JSON.stringify(snapshot.preview)) : null;
+  state.servicePlaylist = Array.isArray(snapshot.servicePlaylist)
+    ? JSON.parse(JSON.stringify(snapshot.servicePlaylist))
+    : [];
+  if (snapshot.theme) {
+    state.theme = { ...state.theme, ...snapshot.theme };
+    persistTheme(state.theme);
+  }
+  if (snapshot.videoControl) {
+    state.videoControl = { ...snapshot.videoControl };
+  }
+  persistPlaylistCues(state.servicePlaylist);
+  broadcastState();
+  return getState();
+}
+
+// --- Stage Display, Announcements, Bilingual Bible, Templates & Service Launch ---
+
+export function presentAnnouncementById(
+  announcementId: number,
+  target: 'live' | 'preview' = 'live',
+  sourceTrigger = 'announcement'
+): PresentationState {
+  const ann = getAnnouncementById(announcementId);
+  if (!ann) throw new Error('Announcement not found');
+  const slide = buildAnnouncementSlide(ann);
+
+  if (target === 'preview') {
+    state.preview = {
+      activeTitle: ann.title,
+      activeItemType: 'announcement',
+      slides: [slide],
+      currentSlideIndex: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    broadcastState();
+    return getState();
+  }
+
+  state.slides = [slide];
+  state.currentSlideIndex = 0;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'announcement';
+  state.activeHymnId = undefined;
+  state.activeMediaId = ann.media_id ?? undefined;
+  state.activeTitle = ann.title;
+  state.activeBibleContext = undefined;
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  recordPresentationHistory(
+    'announcement',
+    ann.title,
+    ann.event_date || 'Announcement',
+    ann.body || ann.title,
+    { announcementId: ann.id },
+    sourceTrigger
+  );
+  broadcastState();
+  return getState();
+}
+
+export function presentBilingualBiblePassage(params: {
+  bookCode: string;
+  chapter: number;
+  verseStart: number;
+  verseEnd: number;
+  groupSize?: number;
+  target?: 'live' | 'preview';
+  sourceTrigger?: string;
+}): PresentationState {
+  const rows = getBilingualChapterComparison(params.bookCode.toUpperCase(), params.chapter).filter(
+    (r) => r.verse >= params.verseStart && r.verse <= params.verseEnd
+  );
+  if (rows.length === 0) {
+    throw new Error('No verses found for bilingual presentation');
+  }
+  const slides = buildBilingualBibleSlides(
+    rows,
+    params.bookCode.toUpperCase(),
+    params.chapter,
+    params.groupSize || 1
+  );
+
+  if (params.target === 'preview') {
+    state.preview = {
+      activeTitle: slides[0].title,
+      activeItemType: 'bible',
+      slides,
+      currentSlideIndex: 0,
+      bibleContext: {
+        translation: 'SVD',
+        bookCode: params.bookCode.toUpperCase(),
+        chapter: params.chapter,
+        verseStart: params.verseStart,
+        verseEnd: params.verseEnd,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    broadcastState();
+    return getState();
+  }
+
+  state.slides = slides;
+  state.currentSlideIndex = 0;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'bible';
+  state.activeHymnId = undefined;
+  state.activeMediaId = undefined;
+  state.activeTitle = slides[0].title;
+  state.activeBibleContext = {
+    translation: 'SVD',
+    bookCode: params.bookCode.toUpperCase(),
+    chapter: params.chapter,
+    verseStart: params.verseStart,
+    verseEnd: params.verseEnd,
+  };
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  recordBibleUsage({
+    translation: 'SVD+WEB',
+    bookCode: params.bookCode.toUpperCase(),
+    chapter: params.chapter,
+    verseStart: params.verseStart,
+    verseEnd: params.verseEnd,
+    refLabel: slides[0].title,
+    sourceTrigger: params.sourceTrigger || 'bible-compare',
+  });
+  recordPresentationHistory(
+    'bible',
+    slides[0].title,
+    slides[0].reference || slides[0].title,
+    slides[0].body,
+    {
+      translation: 'SVD+WEB',
+      bookCode: params.bookCode.toUpperCase(),
+      chapter: params.chapter,
+      verses: rows.map((r) => r.verse),
+    },
+    params.sourceTrigger || 'bible-compare'
+  );
+  broadcastState();
+  return getState();
+}
+
+export function updateStageDisplayState(patch: {
+  operatorNotes?: string;
+  currentSectionIndex?: number;
+  activeServiceTitle?: string;
+}): PresentationState {
+  const current: StageDisplayState = state.stageDisplay || {
+    timer: {
+      running: false,
+      mode: 'countup',
+      durationSec: 2700,
+      elapsedSec: 0,
+      startedAtMs: null,
+      updatedAt: new Date().toISOString(),
+    },
+    operatorNotes: '',
+    activeServicePlanId: null,
+    activeServiceTitle: '',
+    currentSectionIndex: 0,
+    sectionsSummary: [],
+  };
+
+  const next: StageDisplayState = { ...current };
+  if (typeof patch.operatorNotes === 'string') next.operatorNotes = patch.operatorNotes;
+  if (typeof patch.activeServiceTitle === 'string') next.activeServiceTitle = patch.activeServiceTitle;
+  if (typeof patch.currentSectionIndex === 'number') {
+    const maxIdx = Math.max(0, next.sectionsSummary.length - 1);
+    next.currentSectionIndex = Math.max(0, Math.min(maxIdx, patch.currentSectionIndex));
+  }
+  state.stageDisplay = next;
+  broadcastState();
+  return getState();
+}
+
+export function controlStageTimer(cmd: {
+  action: 'start' | 'pause' | 'reset' | 'set_duration' | 'set_mode';
+  durationSec?: number;
+  mode?: 'countdown' | 'countup';
+}): PresentationState {
+  const current: StageDisplayState = state.stageDisplay!;
+  const timer = { ...current.timer };
+  const now = Date.now();
+
+  if (cmd.action === 'start') {
+    if (!timer.running) {
+      timer.running = true;
+      timer.startedAtMs = now;
+    }
+  } else if (cmd.action === 'pause') {
+    if (timer.running && timer.startedAtMs) {
+      timer.elapsedSec += Math.max(0, (now - timer.startedAtMs) / 1000);
+    }
+    timer.running = false;
+    timer.startedAtMs = null;
+  } else if (cmd.action === 'reset') {
+    timer.elapsedSec = 0;
+    timer.startedAtMs = timer.running ? now : null;
+  } else if (cmd.action === 'set_duration' && typeof cmd.durationSec === 'number') {
+    timer.durationSec = Math.max(60, Math.min(14400, Math.round(cmd.durationSec)));
+  } else if (cmd.action === 'set_mode' && (cmd.mode === 'countdown' || cmd.mode === 'countup')) {
+    timer.mode = cmd.mode;
+  }
+  timer.updatedAt = new Date().toISOString();
+
+  state.stageDisplay = {
+    ...current,
+    timer,
+  };
+  broadcastState();
+  return getState();
+}
+
+export function launchPreparedServicePlan(
+  planId: number,
+  options?: { presentFirst?: boolean }
+): PresentationState {
+  const plan = getServicePlanV2(planId);
+  if (!plan) throw new Error('Service plan not found');
+
+  const cues =
+    plan.sections.length > 0 ? convertSectionsToPlaylistCues(plan.sections) : plan.items;
+  state.servicePlaylist = cues;
+  persistPlaylistCues(cues);
+
+  const currentStage = state.stageDisplay!;
+  state.stageDisplay = {
+    ...currentStage,
+    activeServicePlanId: plan.id,
+    activeServiceTitle: plan.name,
+    currentSectionIndex: 0,
+    sectionsSummary: plan.sections.map((s) => ({
+      id: s.id,
+      sectionType: s.sectionType,
+      title: s.title,
+      durationSec: s.durationSec,
+    })),
+    operatorNotes: plan.notes || currentStage.operatorNotes,
+    timer: {
+      ...currentStage.timer,
+      durationSec: plan.total_duration_sec > 0 ? plan.total_duration_sec : currentStage.timer.durationSec,
+      elapsedSec: 0,
+      running: false,
+      startedAtMs: null,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+
+  recordServiceHistoryEntry({
+    service_plan_id: plan.id,
+    title: plan.name,
+    scheduled_date: plan.scheduled_date,
+    total_duration_sec: plan.total_duration_sec,
+    sections: plan.sections,
+    status: 'launched',
+    notes: plan.notes,
+  });
+
+  if (options?.presentFirst && cues[0]) {
+    try {
+      activatePlaylistCue(cues[0].id, 'live');
+    } catch {
+      // keep loaded even if first cue lacks linked asset
+    }
+  } else {
+    broadcastState();
+  }
+  return getState();
+}
+
+export function applyPresentationTemplateToLive(templateId: number): PresentationState {
+  const tpl = getPresentationTemplateById(templateId);
+  if (!tpl) throw new Error('Presentation template not found');
+  return updatePresentationControls({ theme: tpl.config });
+}
+

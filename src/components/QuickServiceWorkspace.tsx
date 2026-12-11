@@ -173,7 +173,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
   };
 
   const mediaIcon = (type: MediaItem['media_type']) => {
-    if (type === 'presentation') return <Presentation className="w-3.5 h-3.5 text-[#D4A853] shrink-0" />;
+    if (type === 'presentation') return <Presentation className="w-3.5 h-3.5 text-[#D6B56D] shrink-0" />;
     if (type === 'video') return <Film className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
     if (type === 'audio') return <Volume2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />;
     return <ImageIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
@@ -209,7 +209,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
       {/* Dual Stage Monitors + Inline Edit Support */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* LIVE OUTPUT */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-4 flex flex-col gap-3">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-bold uppercase tracking-wider text-red-400">
@@ -223,9 +223,9 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => openEditor('live')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/15 hover:border-[#D4A853] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-[#101A38] border border-white/15 hover:border-[#D6B56D] text-slate-200 rounded-lg whitespace-nowrap shrink-0"
               >
-                <Edit3 className="w-3.5 h-3.5 text-[#D4A853]" />
+                <Edit3 className="w-3.5 h-3.5 text-[#D6B56D]" />
                 <span>{lang === 'ar' ? 'تعديل النص المباشر' : 'Edit Live Text'}</span>
               </button>
             )}
@@ -263,8 +263,8 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                   onClick={() => onGoto(idx)}
                   className={`px-2 py-1 text-[11px] rounded border whitespace-nowrap shrink-0 ${
                     idx === state.currentSlideIndex
-                      ? 'bg-[#D4A853]/20 border-[#D4A853] text-amber-100 font-semibold'
-                      : 'bg-[#0B0F17] border-white/10 text-slate-400 hover:text-slate-100'
+                      ? 'bg-[#D6B56D]/20 border-[#D6B56D] text-amber-100 font-semibold'
+                      : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {sl.label || `#${idx + 1}`}
@@ -275,7 +275,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
         </section>
 
         {/* PREVIEW (NEXT) */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-4 flex flex-col gap-3">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
@@ -296,7 +296,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => openEditor('preview')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/15 hover:border-emerald-400 text-slate-200 rounded-lg whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#101A38] border border-white/15 hover:border-emerald-400 text-slate-200 rounded-lg whitespace-nowrap"
                     >
                       <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
                       <span>{lang === 'ar' ? 'تعديل' : 'Edit'}</span>
@@ -305,7 +305,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={onClearPreview}
-                    className="px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/10 text-slate-300 hover:text-white rounded-lg"
+                    className="px-2.5 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] text-slate-300 hover:text-white rounded-lg"
                   >
                     {lang === 'ar' ? 'إفراغ' : 'Clear'}
                   </button>
@@ -322,7 +322,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="aspect-video w-full rounded-lg overflow-hidden border border-white/10 bg-[#0B0F17] flex items-center justify-center">
+          <div className="aspect-video w-full rounded-lg overflow-hidden border border-[rgba(214,181,109,0.18)] bg-[#101A38] flex items-center justify-center">
             {preview && previewSlide ? (
               <SlideCanvas
                 slide={previewSlide}
@@ -352,7 +352,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 disabled={preview.currentSlideIndex <= 0}
                 onClick={() => onGotoPreview(preview.currentSlideIndex - 1)}
                 aria-label="Prev preview"
-                className="p-1 bg-[#0B0F17] border border-white/10 rounded text-slate-200 disabled:opacity-40 shrink-0"
+                className="p-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded text-slate-200 disabled:opacity-40 shrink-0"
               >
                 {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
               </button>
@@ -365,7 +365,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                     className={`px-2 py-1 text-[11px] rounded border whitespace-nowrap shrink-0 ${
                       pIdx === preview.currentSlideIndex
                         ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-semibold'
-                        : 'bg-[#0B0F17] border-white/10 text-slate-400 hover:text-slate-100'
+                        : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-400 hover:text-slate-100'
                     }`}
                   >
                     {ps.label || `#${pIdx + 1}`}
@@ -377,7 +377,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 disabled={preview.currentSlideIndex >= preview.slides.length - 1}
                 onClick={() => onGotoPreview(preview.currentSlideIndex + 1)}
                 aria-label="Next preview"
-                className="p-1 bg-[#0B0F17] border border-white/10 rounded text-slate-200 disabled:opacity-40 shrink-0"
+                className="p-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded text-slate-200 disabled:opacity-40 shrink-0"
               >
                 {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
               </button>
@@ -388,7 +388,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
 
       {/* Bottom Split: All-in-One Service Search & Builder (7 cols) | Live Service Order Queue (5 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <section className="lg:col-span-7 bg-[#131A26] border border-white/10 rounded-xl p-4 flex flex-col gap-3">
+        <section className="lg:col-span-7 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-100">
               {lang === 'ar'
@@ -398,9 +398,9 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setShowCustomForm((v) => !v)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#0B0F17] border border-white/10 hover:border-[#D4A853] text-slate-200 rounded-lg"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D] text-slate-200 rounded-lg"
             >
-              <Plus className="w-3.5 h-3.5 text-[#D4A853]" />
+              <Plus className="w-3.5 h-3.5 text-[#D6B56D]" />
               <span>{lang === 'ar' ? 'إعلان سريع' : 'Quick Announcement'}</span>
             </button>
           </div>
@@ -422,14 +422,14 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 setCustomBody('');
                 setShowCustomForm(false);
               }}
-              className="p-3 rounded-lg bg-[#0B0F17] border border-[#D4A853]/30 space-y-2"
+              className="p-3 rounded-lg bg-[#101A38] border border-[#D6B56D]/30 space-y-2"
             >
               <input
                 type="text"
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
                 placeholder={lang === 'ar' ? 'عنوان الإعلان أو الفقرة...' : 'Cue title / Announcement header...'}
-                className="w-full bg-[#131A26] border border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-100"
+                className="w-full bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-1.5 text-xs text-slate-100"
               />
               <textarea
                 rows={2}
@@ -437,7 +437,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 value={customBody}
                 onChange={(e) => setCustomBody(e.target.value)}
                 placeholder={lang === 'ar' ? 'نص الشريحة...' : 'Slide text...'}
-                className="w-full bg-[#131A26] border border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-100"
+                className="w-full bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-1.5 text-xs text-slate-100"
               />
               <div className="flex justify-end gap-2">
                 <button
@@ -457,13 +457,13 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                     });
                     setShowCustomForm(false);
                   }}
-                  className="px-3 py-1 text-xs font-medium bg-[#1A2232] border border-white/10 text-slate-100 rounded-lg"
+                  className="px-3 py-1 text-xs font-medium bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-100 rounded-lg"
                 >
                   {lang === 'ar' ? 'عرض مباشر' : 'Present Live'}
                 </button>
                 <button
                   type="submit"
-                  className="px-3 py-1 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg"
+                  className="px-3 py-1 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg"
                 >
                   {lang === 'ar' ? 'إضافة لترتيب الاجتماع' : 'Add to Service Order'}
                 </button>
@@ -483,13 +483,13 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                     ? 'ابحث عن آية (يوحنا 3:16)، ترنيمة، ملف PPTX، صورة، فيديو، أو صوت...'
                     : 'Search any verse (John 3:16), hymn, PPTX deck, image, video, or audio...'
                 }
-                className="w-full bg-[#0B0F17] border border-white/10 rounded-lg ps-9 pe-3 py-2 text-xs text-slate-100 focus:border-[#D4A853] focus:outline-none"
+                className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg ps-9 pe-3 py-2 text-xs text-slate-100 focus:border-[#D6B56D] focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={searching}
-              className="px-4 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
+              className="px-4 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
             >
               {searching ? '...' : lang === 'ar' ? 'بحث' : 'Search'}
             </button>
@@ -509,12 +509,12 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                   return (
                     <div
                       key={`qs-b-${v.translation_code}-${v.book_code}-${v.chapter}-${v.verse}`}
-                      className="p-2.5 rounded-lg bg-[#0B0F17] border border-white/10 flex items-center justify-between gap-2"
+                      className="p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <BookOpen className="w-3.5 h-3.5 text-[#D4A853] shrink-0" />
+                        <BookOpen className="w-3.5 h-3.5 text-[#D6B56D] shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-[#D4A853] tabular-nums">{refLabel}</div>
+                          <div className="text-xs font-medium text-[#D6B56D] tabular-nums">{refLabel}</div>
                           <p className="text-[11px] text-slate-300 line-clamp-1">{v.text}</p>
                         </div>
                       </div>
@@ -523,7 +523,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                           type="button"
                           onClick={() => onPreviewVerse(v)}
                           title={lang === 'ar' ? 'معاينة' : 'Preview'}
-                          className="p-1.5 bg-[#131A26] border border-white/10 rounded text-sky-300"
+                          className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded text-sky-300"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
@@ -544,14 +544,14 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                             })
                           }
                           title={lang === 'ar' ? 'إضافة للقائمة' : 'Add to Service'}
-                          className="p-1.5 bg-[#131A26] border border-white/10 rounded text-[#D4A853]"
+                          className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded text-[#D6B56D]"
                         >
                           <ListPlus className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onPresentVerse(v)}
-                          className="px-2.5 py-1 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded"
+                          className="px-2.5 py-1 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded"
                         >
                           {lang === 'ar' ? 'عرض' : 'Live'}
                         </button>
@@ -563,7 +563,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 {hymnResults.map((h) => (
                   <div
                     key={`qs-h-${h.id}`}
-                    className="p-2.5 rounded-lg bg-[#0B0F17] border border-white/10 flex items-center justify-between gap-2"
+                    className="p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <Music className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -579,7 +579,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                         type="button"
                         onClick={() => onPreviewHymn(h)}
                         title={lang === 'ar' ? 'معاينة' : 'Preview'}
-                        className="p-1.5 bg-[#131A26] border border-white/10 rounded text-sky-300"
+                        className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded text-sky-300"
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </button>
@@ -594,14 +594,14 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                           })
                         }
                         title={lang === 'ar' ? 'إضافة للقائمة' : 'Add to Service'}
-                        className="p-1.5 bg-[#131A26] border border-white/10 rounded text-[#D4A853]"
+                        className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded text-[#D6B56D]"
                       >
                         <ListPlus className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onPresentHymn(h)}
-                        className="px-2.5 py-1 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded"
+                        className="px-2.5 py-1 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded"
                       >
                         {lang === 'ar' ? 'عرض' : 'Live'}
                       </button>
@@ -612,7 +612,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 {mediaResults.map((m) => (
                   <div
                     key={`qs-m-${m.id}`}
-                    className="p-2.5 rounded-lg bg-[#0B0F17] border border-white/10 flex items-center justify-between gap-2"
+                    className="p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       {mediaIcon(m.media_type)}
@@ -626,7 +626,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                         type="button"
                         onClick={() => onPreviewMedia(m)}
                         title={lang === 'ar' ? 'معاينة' : 'Preview'}
-                        className="p-1.5 bg-[#131A26] border border-white/10 rounded text-sky-300"
+                        className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded text-sky-300"
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </button>
@@ -648,14 +648,14 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                           })
                         }
                         title={lang === 'ar' ? 'إضافة للقائمة' : 'Add to Service'}
-                        className="p-1.5 bg-[#131A26] border border-white/10 rounded text-[#D4A853]"
+                        className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded text-[#D6B56D]"
                       >
                         <ListPlus className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onPresentMedia(m)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded"
                       >
                         <MonitorPlay className="w-3 h-3" />
                         <span>{lang === 'ar' ? 'عرض' : 'Live'}</span>
@@ -685,7 +685,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog">
           <form
             onSubmit={saveEditor}
-            className="w-full max-w-lg bg-[#131A26] border border-white/15 rounded-xl p-5 space-y-3"
+            className="w-full max-w-lg bg-[#141F3D] border border-white/15 rounded-xl p-5 space-y-3"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-100">
@@ -708,14 +708,14 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
                 placeholder={lang === 'ar' ? 'العنوان' : 'Title'}
-                className="bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-slate-100"
+                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-slate-100"
               />
               <input
                 type="text"
                 value={draftSubtitle}
                 onChange={(e) => setDraftSubtitle(e.target.value)}
                 placeholder={lang === 'ar' ? 'العنوان الفرعي' : 'Subtitle'}
-                className="bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-slate-100"
+                className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-slate-100"
               />
             </div>
 
@@ -724,7 +724,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
               value={draftBody}
               onChange={(e) => setDraftBody(e.target.value)}
               placeholder={lang === 'ar' ? 'النص الرئيسي على البروجكتور...' : 'Primary slide text...'}
-              className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100"
+              className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-sm text-slate-100"
             />
 
             <textarea
@@ -732,20 +732,20 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
               value={draftSecondary}
               onChange={(e) => setDraftSecondary(e.target.value)}
               placeholder={lang === 'ar' ? 'النص الثانوي / الترجمة (اختياري)' : 'Secondary / translation text (optional)'}
-              className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+              className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
             />
 
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setEditTarget(null)}
-                className="px-3.5 py-2 text-xs bg-[#0B0F17] border border-white/10 rounded-lg text-slate-300"
+                className="px-3.5 py-2 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300"
               >
                 {lang === 'ar' ? 'إلغاء' : 'Cancel'}
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'تطبيق التعديل' : 'Apply Changes'}</span>

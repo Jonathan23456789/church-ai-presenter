@@ -95,6 +95,25 @@ function readImageDimensionsFromBuffer(buf: Buffer, ext: string): { width: numbe
   return { width: 0, height: 0 };
 }
 
+function inspectPdfBuffer(buf: Buffer): { valid: boolean; pageCount: number } {
+  if (!buf || buf.length < 16) return { valid: false, pageCount: 0 };
+  const head = buf.subarray(0, 1024).toString('latin1');
+  if (!head.includes('%PDF-')) {
+    return { valid: false, pageCount: 0 };
+  }
+  const text = buf.toString('latin1');
+  if (!/%%EOF/i.test(text) && !/\/Root\b/.test(text) && !/\/Pages\b/.test(text)) {
+    return { valid: false, pageCount: 0 };
+  }
+  // Extract page count from page tree /Count or leaf /Type /Page nodes
+  const leafMatches = text.match(/\/Type\s*\/Page\b(?!s)/g);
+  const leafCount = leafMatches ? leafMatches.length : 0;
+  const treeCountMatches = [...text.matchAll(/\/Type\s*\/Pages\b[\s\S]{0,200}?\/Count\s+(\d+)/g)];
+  const maxTreeCount = treeCountMatches.reduce((max, m) => Math.max(max, Number(m[1]) || 0), 0);
+  const pageCount = Math.max(leafCount, maxTreeCount, 1);
+  return { valid: true, pageCount };
+}
+
 async function probeMediaWithFfprobe(absPath: string): Promise<{ durationMs: number; width: number; height: number }> {
   try {
     const { stdout } = await execFileAsync(
@@ -315,6 +334,13 @@ export async function ingestUploadedMediaFile(params: {
       width = deck.widthPt;
       height = deck.heightPt;
       pptxDeckJson = JSON.stringify(deck);
+    } else if (validation.mediaType === 'pdf') {
+      const pdfBuf = fs.readFileSync(absFilePath);
+      const pdfMeta = inspectPdfBuffer(pdfBuf);
+      if (!pdfMeta.valid) {
+        throw new Error('Corrupted or invalid PDF file: missing valid %PDF header/structure.');
+      }
+      slideCount = pdfMeta.pageCount;
     } else if (validation.mediaType === 'video' || validation.mediaType === 'audio') {
       const probed = await probeMediaWithFfprobe(absFilePath);
       durationMs = probed.durationMs;
@@ -331,6 +357,8 @@ export async function ingestUploadedMediaFile(params: {
     const category = (params.category || '').trim() || (
       validation.mediaType === 'presentation'
         ? 'Sermon & Slides'
+        : validation.mediaType === 'pdf'
+        ? 'Documents & PDF'
         : validation.mediaType === 'image'
         ? 'Graphics'
         : validation.mediaType === 'video'
@@ -619,6 +647,7 @@ export function getMediaStorageStats(): MediaStorageStats {
 
   const byType: MediaStorageStats['byType'] = {
     presentation: { count: 0, bytes: 0 },
+    pdf: { count: 0, bytes: 0 },
     image: { count: 0, bytes: 0 },
     video: { count: 0, bytes: 0 },
     audio: { count: 0, bytes: 0 },

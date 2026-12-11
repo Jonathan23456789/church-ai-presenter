@@ -2,6 +2,7 @@ import type { MediaItem, MediaSearchFilters, MediaType } from './types';
 
 export const ALLOWED_MEDIA_EXTENSIONS: Record<MediaType, string[]> = {
   presentation: ['.pptx', '.ppt'],
+  pdf: ['.pdf'],
   image: ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg'],
   video: ['.mp4', '.webm', '.mov', '.m4v', '.ogv'],
   audio: ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'],
@@ -25,6 +26,7 @@ export function classifyMediaType(filename: string, mimeType = ''): MediaType | 
     if (exts.includes(ext)) return type;
   }
   const lowerMime = (mimeType || '').toLowerCase();
+  if (lowerMime.includes('pdf')) return 'pdf';
   if (lowerMime.includes('presentation') || lowerMime.includes('powerpoint')) return 'presentation';
   if (lowerMime.startsWith('image/')) {
     if (lowerMime.includes('svg') || lowerMime.includes('png') || lowerMime.includes('jpeg') || lowerMime.includes('webp') || lowerMime.includes('gif')) {
@@ -41,6 +43,7 @@ export function inferCanonicalMimeType(ext: string, providedMime = ''): string {
   const map: Record<string, string> = {
     '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     '.ppt': 'application/vnd.ms-powerpoint',
+    '.pdf': 'application/pdf',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.png': 'image/png',
@@ -94,14 +97,24 @@ export function validateMediaUploadCandidate(input: {
   if (!mediaType || (ext && !ALL_ALLOWED_EXTENSIONS.has(ext))) {
     return {
       ok: false,
-      errorAr: `صيغة الملف "${input.filename}" غير مدعومة. الصيغ المدعومة: PPTX/PPT، JPG/PNG/WEBP/GIF/SVG، MP4/WEBM/MOV، MP3/WAV/M4A/AAC/OGG/FLAC.`,
-      errorEn: `Unsupported file format for "${input.filename}". Supported: PPTX/PPT, JPG/PNG/WEBP/GIF/SVG, MP4/WEBM/MOV, MP3/WAV/M4A/AAC/OGG/FLAC.`,
+      errorAr: `صيغة الملف "${input.filename}" غير مدعومة. الصيغ المدعومة: PDF، PPTX/PPT، JPG/PNG/WEBP/GIF/SVG، MP4/WEBM/MOV، MP3/WAV/M4A/AAC/OGG/FLAC.`,
+      errorEn: `Unsupported file format for "${input.filename}". Supported: PDF, PPTX/PPT, JPG/PNG/WEBP/GIF/SVG, MP4/WEBM/MOV, MP3/WAV/M4A/AAC/OGG/FLAC.`,
     };
   }
   return {
     ok: true,
     mediaType,
-    ext: ext || (mediaType === 'image' ? '.png' : mediaType === 'video' ? '.mp4' : mediaType === 'audio' ? '.mp3' : '.pptx'),
+    ext:
+      ext ||
+      (mediaType === 'pdf'
+        ? '.pdf'
+        : mediaType === 'image'
+        ? '.png'
+        : mediaType === 'video'
+        ? '.mp4'
+        : mediaType === 'audio'
+        ? '.mp3'
+        : '.pptx'),
     mimeType: inferCanonicalMimeType(ext, input.mimeType),
   };
 }

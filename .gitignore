@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+dist-package/
+data/backups/
+data/hymns/audio/

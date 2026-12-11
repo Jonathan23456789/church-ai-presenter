@@ -1,3 +1,4 @@
+// © 2026 Jonathan. All Rights Reserved.
 import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -43,6 +44,7 @@ import { SettingsManagementSection } from './components/sections/SettingsManagem
 import type { ActiveAudioTrack } from './components/media/AudioPlayerView';
 import { ProjectorPage } from './pages/ProjectorPage';
 import { MobileRemotePage } from './pages/MobileRemotePage';
+import { StageDisplayPage } from './pages/StageDisplayPage';
 import { formatDurationClock } from './shared/mediaUtils';
 import type {
   AIMode,
@@ -65,6 +67,9 @@ export default function App() {
   }
   if (pathname === '/remote') {
     return <MobileRemotePage />;
+  }
+  if (pathname === '/stage') {
+    return <StageDisplayPage />;
   }
 
   return <OperatorConsole />;
@@ -532,10 +537,10 @@ function OperatorConsole() {
   const isQuickServiceActive = activeSection === 'live' && liveSubTab === 'quickService';
 
   return (
-    <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex">
+    <div className="min-h-screen bg-[#101A38] text-slate-100 flex">
       {/* Sidebar Navigation (5 Clean Sections) */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-e border-white/10 bg-[#0F141F] p-4">
-        <div className="px-2 pb-5 mb-4 border-b border-white/10">
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-e border-[rgba(214,181,109,0.18)] bg-[#141F3D] p-4">
+        <div className="px-2 pb-5 mb-4 border-b border-[rgba(214,181,109,0.18)]">
           <div className="text-base font-bold text-slate-100 whitespace-nowrap">{t.appName}</div>
           <div className="text-xs text-slate-400 mt-0.5">{t.appSubtitle}</div>
         </div>
@@ -552,8 +557,8 @@ function OperatorConsole() {
                 onClick={() => setActiveSection(item.id)}
                 className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-[#D4A853] text-slate-950 font-semibold'
-                    : 'text-slate-300 hover:bg-[#1A2232] hover:text-white'
+                    ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:bg-[#1C2B50] hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -563,7 +568,7 @@ function OperatorConsole() {
           })}
         </nav>
 
-        <div className="pt-4 mt-4 border-t border-white/10 space-y-2 text-xs text-slate-400">
+        <div className="pt-4 mt-4 border-t border-[rgba(214,181,109,0.18)] space-y-2 text-xs text-slate-400">
           <div className="flex items-center justify-between px-2 tabular-nums">
             <span>{connected ? t.status.connected : t.status.reconnecting}</span>
             <span>
@@ -577,7 +582,7 @@ function OperatorConsole() {
               setLang(nextLang);
               persistSetting({ ui_language: nextLang });
             }}
-            className="w-full flex items-center justify-center gap-2 py-2 bg-[#1A2232] hover:bg-slate-700 border border-white/10 rounded-lg text-slate-200 transition-colors"
+            className="w-full flex items-center justify-center gap-2 py-2 bg-[#1C2B50] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 transition-colors"
           >
             <Globe className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'English Interface' : 'الواجهة العربية'}</span>
@@ -588,13 +593,13 @@ function OperatorConsole() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean 3-Zone Top Bar */}
-        <header className="flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 py-3 sm:py-3.5 border-b border-white/10 bg-[#0F141F]/90 backdrop-blur sticky top-0 z-30">
+        <header className="flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 py-3 sm:py-3.5 border-b border-[rgba(214,181,109,0.18)] bg-[#141F3D]/90 backdrop-blur sticky top-0 z-30">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Toggle Menu"
-              className="lg:hidden p-2 rounded-lg bg-[#1A2232] text-slate-200 shrink-0"
+              className="lg:hidden p-2 rounded-lg bg-[#1C2B50] text-slate-200 shrink-0"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -609,9 +614,9 @@ function OperatorConsole() {
               type="button"
               data-testid="open-global-search"
               onClick={() => setGlobalSearchOpen(true)}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-medium bg-[#131A26] hover:bg-[#1A2232] border border-white/10 text-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-medium bg-[#141F3D] hover:bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Search className="w-3.5 h-3.5 text-[#D4A853]" />
+              <Search className="w-3.5 h-3.5 text-[#D6B56D]" />
               <span className="hidden sm:inline">{t.globalSearchLabel}</span>
               <span className="sm:hidden">{lang === 'ar' ? 'بحث' : 'Search'}</span>
             </button>
@@ -630,8 +635,8 @@ function OperatorConsole() {
               }}
               className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                 isQuickServiceActive
-                  ? 'bg-[#D4A853]/15 border-[#D4A853] text-[#D4A853]'
-                  : 'bg-[#131A26] border-white/10 text-slate-200 hover:border-[#D4A853]/60'
+                  ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]'
+                  : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)] text-slate-200 hover:border-[#D6B56D]/60'
               }`}
             >
               <Zap className="w-3.5 h-3.5" />
@@ -645,7 +650,7 @@ function OperatorConsole() {
               type="button"
               data-testid="topbar-open-projector"
               onClick={() => handleOpenProjector('primary')}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
             >
               <Monitor className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.actions.openProjector}</span>
@@ -656,7 +661,7 @@ function OperatorConsole() {
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-[#0F141F] border-b border-white/10 p-3 grid grid-cols-2 gap-2">
+          <div className="lg:hidden bg-[#141F3D] border-b border-[rgba(214,181,109,0.18)] p-3 grid grid-cols-2 gap-2">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -668,7 +673,7 @@ function OperatorConsole() {
                     setMobileMenuOpen(false);
                   }}
                   className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs font-medium ${
-                    activeSection === item.id ? 'bg-[#D4A853] text-slate-950 font-semibold' : 'bg-[#131A26] text-slate-300'
+                    activeSection === item.id ? 'bg-[#D6B56D] text-slate-950 font-semibold' : 'bg-[#141F3D] text-slate-300'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -682,7 +687,7 @@ function OperatorConsole() {
         <main className="flex-1 p-5 md:p-6 max-w-[1440px] w-full mx-auto">
           {!state ? (
             <div className="py-20 text-center text-sm text-slate-400">
-              {lang === 'ar' ? 'جاري تحميل Church AI Presenter...' : 'Loading Church AI Presenter...'}
+              {lang === 'ar' ? 'جاري تحميل تشيرشلي...' : 'Loading Churchly...'}
             </div>
           ) : activeSection === 'live' ? (
             <LiveControlSection
@@ -740,6 +745,7 @@ function OperatorConsole() {
                 setPresentationsSubTab('stage');
                 setActiveSection('presentations');
               }}
+              onRefreshPresentation={refresh}
             />
           ) : activeSection === 'bibleHymns' ? (
             <BibleHymnsSection
@@ -941,13 +947,13 @@ function OperatorConsole() {
         />
 
         {activeAudioTrack && (
-          <div className="sticky bottom-0 z-20 border-t border-white/10 bg-[#0F141F]/95 backdrop-blur px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="sticky bottom-0 z-20 border-t border-[rgba(214,181,109,0.18)] bg-[#141F3D]/95 backdrop-blur px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setActiveSection('mediaLibrary')}
               className="flex items-center gap-3 min-w-0 text-start hover:opacity-90"
             >
-              <Music className="w-4 h-4 text-[#D4A853] shrink-0" />
+              <Music className="w-4 h-4 text-[#D6B56D] shrink-0" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-100 truncate max-w-[260px]">
                   {activeAudioTrack.title}
@@ -963,7 +969,7 @@ function OperatorConsole() {
                 type="button"
                 onClick={() => stepAudioQueue(-1)}
                 aria-label="Previous background track"
-                className="p-1.5 bg-[#131A26] border border-white/10 rounded-lg text-slate-200"
+                className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200"
               >
                 <SkipBack className="w-3.5 h-3.5" />
               </button>
@@ -971,7 +977,7 @@ function OperatorConsole() {
                 type="button"
                 onClick={toggleAudioPlay}
                 aria-label={audioPlaying ? 'Pause background track' : 'Play background track'}
-                className="p-2 bg-[#D4A853] text-slate-950 rounded-lg"
+                className="p-2 bg-[#D6B56D] text-slate-950 rounded-lg"
               >
                 {audioPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               </button>
@@ -979,7 +985,7 @@ function OperatorConsole() {
                 type="button"
                 onClick={() => stepAudioQueue(1)}
                 aria-label="Next background track"
-                className="p-1.5 bg-[#131A26] border border-white/10 rounded-lg text-slate-200"
+                className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200"
               >
                 <SkipForward className="w-3.5 h-3.5" />
               </button>
@@ -1001,6 +1007,11 @@ function OperatorConsole() {
             </div>
           </div>
         )}
+        <footer className="py-4 px-6 border-t border-[rgba(214,181,109,0.18)] bg-[#101A38] text-center text-xs text-slate-500 space-y-0.5 shrink-0">
+          <p className="font-semibold text-slate-300">Churchly</p>
+          <p>Created and developed by Jonathan.</p>
+          <p className="text-[#D6B56D]">© 2026 Jonathan. All Rights Reserved.</p>
+        </footer>
       </div>
     </div>
   );

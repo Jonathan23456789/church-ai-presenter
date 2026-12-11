@@ -589,7 +589,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
   return (
     <div className="space-y-5">
       {/* Smart Search & Audio Recognition Header Card */}
-      <section className="bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-4">
+      <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-slate-100">{t.universalSearch.title}</h2>
@@ -611,7 +611,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                 allowOnline && browserOnline
                   ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
-                  : 'bg-[#0B0F17] border-white/15 text-slate-300'
+                  : 'bg-[#101A38] border-white/15 text-slate-300'
               }`}
             >
               {allowOnline && browserOnline ? (
@@ -648,12 +648,12 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               }}
               placeholder={t.universalSearch.placeholder}
               aria-label={t.universalSearch.title}
-              className="w-full bg-[#0B0F17] border border-white/10 rounded-lg ps-10 pe-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#D4A853]"
+              className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg ps-10 pe-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#D6B56D]"
             />
 
             {/* Live Search Suggestions & Recent Searches Dropdown */}
             {showSuggestions && suggestions.length > 0 && (
-              <div className="absolute z-30 start-0 end-0 top-full mt-1 bg-[#131A26] border border-white/15 rounded-lg shadow-xl overflow-hidden">
+              <div className="absolute z-30 start-0 end-0 top-full mt-1 bg-[#141F3D] border border-white/15 rounded-lg shadow-xl overflow-hidden">
                 {suggestions.map((sug, i) => (
                   <button
                     key={`${sug.type}-${sug.text}-${i}`}
@@ -662,13 +662,13 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                       e.preventDefault();
                       handleSearch(sug.text);
                     }}
-                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2 text-xs text-start hover:bg-[#1A2232] text-slate-200 border-b border-white/5 last:border-b-0"
+                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2 text-xs text-start hover:bg-[#1C2B50] text-slate-200 border-b border-white/5 last:border-b-0"
                   >
                     <span className="inline-flex items-center gap-2 min-w-0 truncate">
                       {sug.type === 'recent' ? (
                         <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-[#D4A853] shrink-0" />
+                        <Sparkles className="w-3.5 h-3.5 text-[#D6B56D] shrink-0" />
                       )}
                       <span className="truncate">{sug.text}</span>
                     </span>
@@ -689,7 +689,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
             value={languageFilter}
             onChange={(e) => setLanguageFilter(e.target.value as 'all' | 'ar' | 'en' | 'cop')}
             aria-label="Language filter"
-            className="bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2.5 text-xs text-slate-200"
+            className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2.5 text-xs text-slate-200"
           >
             <option value="all">{t.hymns.allLanguages}</option>
             <option value="ar">{t.hymns.arabic}</option>
@@ -700,7 +700,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
           <button
             type="submit"
             disabled={searching}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-3.5 h-3.5" />
             <span>{searching ? '...' : t.universalSearch.searchBtn}</span>
@@ -714,7 +714,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
             className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
               isRecordingAudio
                 ? 'bg-red-500 text-white border-red-400 hover:bg-red-600'
-                : 'bg-[#0B0F17] text-[#D4A853] border-[#D4A853]/40 hover:border-[#D4A853]'
+                : 'bg-[#101A38] text-[#D6B56D] border-[#D6B56D]/40 hover:border-[#D6B56D]'
             }`}
           >
             {isRecordingAudio ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
@@ -734,7 +734,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
             type="button"
             onClick={() => audioFileInputRef.current?.click()}
             disabled={isRecordingAudio || Boolean(audioProgress)}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium bg-[#0B0F17] border border-white/15 hover:border-[#D4A853]/60 text-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium bg-[#101A38] border border-white/15 hover:border-[#D6B56D]/60 text-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>{t.universalSearch.uploadAudio}</span>
@@ -743,7 +743,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
 
         {/* Live Microphone Telemetry Bar */}
         {isRecordingAudio && (
-          <div className="p-3.5 bg-[#0B0F17] border border-[#D4A853]/40 rounded-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="p-3.5 bg-[#101A38] border border-[#D6B56D]/40 rounded-lg flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
               <div className="min-w-0">
@@ -761,7 +761,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
             <div className="flex items-center gap-3">
               <div className="w-28 h-2 bg-slate-800 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-[#D4A853] transition-all duration-75"
+                  className="h-full bg-[#D6B56D] transition-all duration-75"
                   style={{ width: `${Math.round(micTelemetry.rms * 100)}%` }}
                 />
               </div>
@@ -779,10 +779,10 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
 
         {/* Audio Analysis Progress Indicator */}
         {audioProgress && (
-          <div className="p-3 bg-[#0B0F17] border border-[#D4A853]/30 rounded-lg space-y-2">
-            <div className="text-xs text-[#D4A853]">{audioProgress}</div>
+          <div className="p-3 bg-[#101A38] border border-[#D6B56D]/30 rounded-lg space-y-2">
+            <div className="text-xs text-[#D6B56D]">{audioProgress}</div>
             <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-              <div className="h-full w-2/3 bg-[#D4A853] animate-pulse rounded-full" />
+              <div className="h-full w-2/3 bg-[#D6B56D] animate-pulse rounded-full" />
             </div>
           </div>
         )}
@@ -794,7 +794,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               key={sq.label}
               type="button"
               onClick={() => handleSearch(sq.query)}
-              className="px-3 py-1.5 text-xs bg-[#0B0F17] border border-white/10 hover:border-[#D4A853]/60 text-slate-300 rounded-lg transition-colors"
+              className="px-3 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/60 text-slate-300 rounded-lg transition-colors"
             >
               {sq.label}
             </button>
@@ -804,7 +804,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               key={`recent-${r.id}`}
               type="button"
               onClick={() => handleSearch(r.query.replace(/^🎵\s*/, ''))}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#0B0F17] border border-white/5 hover:border-white/25 text-slate-400 rounded-lg transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#101A38] border border-white/5 hover:border-white/25 text-slate-400 rounded-lg transition-colors"
             >
               <Clock className="w-3 h-3" />
               <span className="truncate max-w-[160px]">{r.query}</span>
@@ -814,11 +814,11 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
 
         {/* Provider Status Strip (Unboxed inline telemetry) */}
         {mergedProviders.length > 0 && (
-          <div className="pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+          <div className="pt-3 border-t border-[rgba(214,181,109,0.18)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
             {mergedProviders.map((p) => (
               <div
                 key={p.providerId}
-                className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0B0F17] border border-white/5 rounded-lg"
+                className="flex items-center justify-between gap-2 px-3 py-2 bg-[#101A38] border border-white/5 rounded-lg"
               >
                 <div dir="ltr" className="min-w-0 text-start">
                   <div className="font-medium text-slate-200 truncate">{p.providerName}</div>
@@ -856,7 +856,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
 
       {/* Local Audio Recognition Matches Panel */}
       {audioResult && audioResult.matches.length > 0 && (
-        <section className="bg-[#131A26] border border-[#D4A853]/35 rounded-xl p-5 space-y-3">
+        <section className="bg-[#141F3D] border border-[#D6B56D]/35 rounded-xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-100">
@@ -882,7 +882,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
             {audioResult.matches.map((m) => (
               <div
                 key={`${m.hymnId}-${m.trackId}`}
-                className="p-3.5 bg-[#0B0F17] border border-white/10 rounded-lg space-y-2.5"
+                className="p-3.5 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <button
@@ -891,7 +891,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                     className="text-start min-w-0 flex-1"
                   >
                     <div className="text-sm font-semibold text-slate-100 truncate">{m.title}</div>
-                    <div className="text-[11px] text-[#D4A853] tabular-nums mt-0.5">
+                    <div className="text-[11px] text-[#D6B56D] tabular-nums mt-0.5">
                       {t.universalSearch.confidenceLabel}: {m.confidencePct}% · {t.universalSearch.localOrigin} ·{' '}
                       {m.language.toUpperCase()}
                     </div>
@@ -910,7 +910,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                     aria-label={`Favorite ${m.title}`}
                     className={`p-1.5 rounded shrink-0 ${
                       favoriteIds[m.hymnId] ?? Boolean(m.hymn.is_favorite)
-                        ? 'text-[#D4A853]'
+                        ? 'text-[#D6B56D]'
                         : 'text-slate-500 hover:text-slate-300'
                     }`}
                   >
@@ -934,7 +934,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                   <button
                     type="button"
                     onClick={() => applyAudioMatchToPreview(m)}
-                    className="px-2.5 py-1 text-xs bg-[#131A26] border border-white/10 text-slate-200 rounded-md hover:border-white/25 whitespace-nowrap"
+                    className="px-2.5 py-1 text-xs bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-md hover:border-white/25 whitespace-nowrap"
                   >
                     {lang === 'ar' ? 'عرض الكلمات' : 'View Lyrics'}
                   </button>
@@ -959,7 +959,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                         matchScore: m.confidencePct / 100,
                       })
                     }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-md whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-md whitespace-nowrap"
                   >
                     <Play className="w-3 h-3" />
                     <span>{t.universalSearch.presentBtn}</span>
@@ -974,7 +974,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
       {/* Results & Lyric Retrieval + Audio Playback Split View */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Search Results */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-3">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <h3 className="text-sm font-semibold text-slate-100">
               {lang === 'ar' ? 'نتائج البحث الذكي (محلي + متصل)' : 'Smart Search Results (Local + Online)'}
@@ -1012,8 +1012,8 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                     key={item.id}
                     className={`p-3.5 rounded-lg border transition-colors space-y-2 ${
                       isSelected
-                        ? 'bg-[#1A2232] border-[#D4A853]'
-                        : 'bg-[#0B0F17] border-white/10 hover:border-white/25'
+                        ? 'bg-[#1C2B50] border-[#D6B56D]'
+                        : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-white/25'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -1023,7 +1023,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                         className="text-start flex-1 min-w-0"
                       >
                         <div className="text-sm font-semibold text-slate-100 truncate">{item.title}</div>
-                        <div className="text-[11px] text-[#D4A853] tabular-nums mt-0.5">
+                        <div className="text-[11px] text-[#D6B56D] tabular-nums mt-0.5">
                           {isLocal ? t.universalSearch.localOrigin : t.universalSearch.onlineOrigin} ·{' '}
                           {item.providerName} · {item.language.toUpperCase()}
                           {typeof item.confidencePct === 'number' ? ` · ${item.confidencePct}%` : ''}
@@ -1040,7 +1040,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                             aria-label={`Favorite ${item.title}`}
                             className={`p-1.5 rounded ${
                               favoriteIds[item.localHymnId]
-                                ? 'text-[#D4A853]'
+                                ? 'text-[#D6B56D]'
                                 : 'text-slate-500 hover:text-slate-300'
                             }`}
                           >
@@ -1056,7 +1056,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label={t.universalSearch.sourceLink}
-                            className="p-1.5 text-slate-400 hover:text-[#D4A853] transition-colors shrink-0"
+                            className="p-1.5 text-slate-400 hover:text-[#D6B56D] transition-colors shrink-0"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
@@ -1094,7 +1094,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                         type="button"
                         onClick={() => handleRetrieve(item)}
                         disabled={retrievingId === item.id}
-                        className="px-2.5 py-1 text-xs font-medium bg-[#131A26] hover:bg-slate-700 border border-white/10 text-slate-200 rounded-md whitespace-nowrap"
+                        className="px-2.5 py-1 text-xs font-medium bg-[#141F3D] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-md whitespace-nowrap"
                       >
                         {retrievingId === item.id
                           ? '...'
@@ -1112,7 +1112,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                           <button
                             type="button"
                             onClick={() => handlePresentSelected(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-md whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-md whitespace-nowrap"
                           >
                             <Play className="w-3 h-3" />
                             <span>{t.universalSearch.presentBtn}</span>
@@ -1138,7 +1138,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
 
           {/* Similar & Recommended Hymns */}
           {similarHymns.length > 0 && (
-            <div className="pt-3 border-t border-white/10 space-y-2">
+            <div className="pt-3 border-t border-[rgba(214,181,109,0.18)] space-y-2">
               <div className="text-xs font-semibold text-slate-300">{t.universalSearch.similarTitle}</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {similarHymns.map((sim) => (
@@ -1146,7 +1146,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                     key={`sim-${sim.id}`}
                     type="button"
                     onClick={() => setSelectedItem(sim)}
-                    className="p-2.5 text-start bg-[#0B0F17] border border-white/10 hover:border-[#D4A853]/50 rounded-lg transition-colors"
+                    className="p-2.5 text-start bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50 rounded-lg transition-colors"
                   >
                     <div className="text-xs font-medium text-slate-100 truncate">{sim.title}</div>
                     <div className="text-[11px] text-slate-500 truncate mt-0.5">
@@ -1161,7 +1161,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
         </section>
 
         {/* Right: Retrieved Lyrics Preview, Audio Playback & Actions */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-4">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
           {!selectedItem ? (
             <div className="py-16 text-center text-xs text-slate-400">
               {lang === 'ar'
@@ -1170,7 +1170,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-white/10">
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[rgba(214,181,109,0.18)]">
                 <div className="min-w-0 flex-1">
                   <h3 className="text-base font-semibold text-slate-100">{selectedItem.title}</h3>
                   <div className="text-xs text-slate-400 mt-1 space-y-0.5">
@@ -1191,8 +1191,8 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                       type="button"
                       onClick={() => handleToggleFavorite(selectedItem.localHymnId!)}
                       aria-label={`Favorite ${selectedItem.title}`}
-                      className={`p-2 rounded-lg border border-white/10 bg-[#0B0F17] ${
-                        favoriteIds[selectedItem.localHymnId] ? 'text-[#D4A853]' : 'text-slate-400 hover:text-slate-200'
+                      className={`p-2 rounded-lg border border-[rgba(214,181,109,0.18)] bg-[#101A38] ${
+                        favoriteIds[selectedItem.localHymnId] ? 'text-[#D6B56D]' : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       <Star
@@ -1206,7 +1206,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                       type="button"
                       onClick={() => handleRetrieve(selectedItem)}
                       disabled={retrievingId === selectedItem.id}
-                      className="px-3 py-1.5 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg whitespace-nowrap"
+                      className="px-3 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg whitespace-nowrap"
                     >
                       {retrievingId === selectedItem.id ? '...' : t.universalSearch.retrieveBtn}
                     </button>
@@ -1216,7 +1216,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                       <button
                         type="button"
                         onClick={() => handlePresentSelected(selectedItem)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
                       >
                         <Play className="w-3.5 h-3.5" />
                         <span>{t.universalSearch.presentBtn}</span>
@@ -1238,9 +1238,9 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
 
               {/* Embedded Hymn Audio Player */}
               {selectedItem.audioTracks && selectedItem.audioTracks.length > 0 && (
-                <div className="p-3 bg-[#0B0F17] border border-white/10 rounded-lg space-y-2">
+                <div className="p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[#D4A853]">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[#D6B56D]">
                       <Volume2 className="w-3.5 h-3.5" />
                       <span>{t.universalSearch.audioPlayerTitle}</span>
                     </span>
@@ -1249,7 +1249,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                         value={activeAudioTrackUrl || ''}
                         onChange={(e) => setActiveAudioTrackUrl(e.target.value)}
                         aria-label={t.universalSearch.audioPlayerTitle}
-                        className="bg-[#131A26] border border-white/10 rounded px-2 py-1 text-[11px] text-slate-200"
+                        className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded px-2 py-1 text-[11px] text-slate-200"
                       >
                         {selectedItem.audioTracks.map((tr: HymnAudioTrack) => (
                           <option key={tr.id} value={tr.stream_url}>
@@ -1279,8 +1279,8 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               {selectedItem.slides && selectedItem.slides.length > 0 ? (
                 <div className="space-y-3 max-h-[400px] overflow-y-auto pe-1">
                   {selectedItem.slides.map((s, idx) => (
-                    <div key={idx} className="p-3.5 bg-[#0B0F17] border border-white/10 rounded-lg space-y-1.5">
-                      <div className="text-xs font-semibold text-[#D4A853]">{s.label}</div>
+                    <div key={idx} className="p-3.5 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg space-y-1.5">
+                      <div className="text-xs font-semibold text-[#D6B56D]">{s.label}</div>
                       <p
                         dir={/[\u0600-\u06FF]/.test(s.text_primary) ? 'rtl' : 'ltr'}
                         className="text-sm text-slate-100 whitespace-pre-line leading-relaxed"
@@ -1296,7 +1296,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                   ))}
                 </div>
               ) : (
-                <div className="p-4 bg-[#0B0F17] border border-white/10 rounded-lg space-y-3 text-xs text-slate-300">
+                <div className="p-4 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg space-y-3 text-xs text-slate-300">
                   <p>
                     {selectedItem.canImportLyrics
                       ? lang === 'ar'
@@ -1311,7 +1311,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                       href={selectedItem.sourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-[#D4A853] hover:underline"
+                      className="inline-flex items-center gap-1.5 text-[#D6B56D] hover:underline"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{selectedItem.sourceUrl}</span>
@@ -1327,17 +1327,17 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
       {/* Fallback & User-Provided Imports Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Direct URL Extractor + Manual Paste */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-3">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-              <Link2 className="w-4 h-4 text-[#D4A853]" />
+              <Link2 className="w-4 h-4 text-[#D6B56D]" />
               <span>{t.universalSearch.extractUrlTitle}</span>
             </h3>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setShowManualModal((v) => !v)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/10 hover:border-[#D4A853]/50 rounded-lg text-slate-200 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50 rounded-lg text-slate-200 whitespace-nowrap"
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'لصق يدوي' : 'Manual Paste'}</span>
@@ -1345,7 +1345,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               <button
                 type="button"
                 onClick={onOpenHymnLibrary}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/10 hover:border-[#D4A853]/50 rounded-lg text-slate-200 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-[#D6B56D]/50 rounded-lg text-slate-200 whitespace-nowrap"
               >
                 <FolderOpen className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'مكتبة الترانيم' : 'Hymn Library'}</span>
@@ -1360,33 +1360,33 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               onChange={(e) => setExtractUrl(e.target.value)}
               placeholder={t.universalSearch.extractUrlPlaceholder}
               aria-label={t.universalSearch.extractUrlTitle}
-              className="flex-1 bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+              className="flex-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
             />
             <button
               type="submit"
               disabled={extracting}
-              className="px-4 py-2 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg whitespace-nowrap shrink-0"
+              className="px-4 py-2 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg whitespace-nowrap shrink-0"
             >
               {extracting ? '...' : t.universalSearch.extractBtn}
             </button>
           </form>
 
           {showManualModal && (
-            <form onSubmit={handleSaveManualPaste} className="pt-3 border-t border-white/10 space-y-2.5">
+            <form onSubmit={handleSaveManualPaste} className="pt-3 border-t border-[rgba(214,181,109,0.18)] space-y-2.5">
               <input
                 type="text"
                 required
                 value={manualTitle}
                 onChange={(e) => setManualTitle(e.target.value)}
                 placeholder={lang === 'ar' ? 'عنوان الترنيمة' : 'Hymn Title'}
-                className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+                className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
               />
               <input
                 type="url"
                 value={manualSourceUrl}
                 onChange={(e) => setManualSourceUrl(e.target.value)}
                 placeholder={lang === 'ar' ? 'رابط المصدر (اختياري)' : 'Source URL (optional)'}
-                className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+                className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
               />
               <textarea
                 rows={4}
@@ -1398,7 +1398,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                     ? 'الصق الكلمات هنا (اترك سطراً فارغاً بين كل مقطع والآخر)...'
                     : 'Paste hymn lyrics here (separate stanzas with a blank line)...'
                 }
-                className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+                className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
               />
               <button
                 type="submit"
@@ -1411,7 +1411,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
         </section>
 
         {/* Missing Hymn Request Tracker */}
-        <section className="lg:col-span-6 bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-3">
+        <section className="lg:col-span-6 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-3">
           <h3 className="text-sm font-semibold text-slate-100">{t.universalSearch.missingTitle}</h3>
           <form onSubmit={handleSubmitMissing} className="flex flex-wrap gap-2">
             <input
@@ -1419,18 +1419,18 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               value={missingQuery}
               onChange={(e) => setMissingQuery(e.target.value)}
               placeholder={lang === 'ar' ? 'اسم الترنيمة أو أول سطر...' : 'Missing hymn title or first line...'}
-              className="flex-1 min-w-[180px] bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+              className="flex-1 min-w-[180px] bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
             />
             <input
               type="text"
               value={missingNotes}
               onChange={(e) => setMissingNotes(e.target.value)}
               placeholder={lang === 'ar' ? 'ملاحظات (اختياري)' : 'Notes (optional)'}
-              className="flex-1 min-w-[140px] bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-xs text-slate-100"
+              className="flex-1 min-w-[140px] bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-xs text-slate-100"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1A2232] hover:bg-slate-700 border border-white/10 text-slate-200 rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1C2B50] hover:bg-slate-700 border border-[rgba(214,181,109,0.18)] text-slate-200 rounded-lg whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" />
               <span>{t.universalSearch.missingBtn}</span>
@@ -1442,7 +1442,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
               {missingList.slice(0, 6).map((req) => (
                 <div
                   key={req.id}
-                  className="flex items-center justify-between text-xs px-3 py-1.5 bg-[#0B0F17] border border-white/5 rounded-md"
+                  className="flex items-center justify-between text-xs px-3 py-1.5 bg-[#101A38] border border-white/5 rounded-md"
                 >
                   <span className="text-slate-200 truncate">{req.query}</span>
                   <span className="text-[11px] text-slate-500 font-mono-tabular shrink-0">

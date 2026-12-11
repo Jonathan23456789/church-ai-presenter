@@ -1,6 +1,6 @@
 {
-  "name": "Church AI Presenter",
-  "description": "Multilingual church presentation system with Egyptian Arabic AI voice recognition, complete Arabic SVD & English WEB Bibles, Arabic/Coptic/English hymns, projector display, and mobile remote control.",
+  "name": "Churchly",
+  "description": "Modern church presentation and worship management platform for Bible verses, hymns, presentations, and live projection control.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

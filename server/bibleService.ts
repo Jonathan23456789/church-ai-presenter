@@ -420,3 +420,33 @@ export function getDatabaseStats() {
     favoritesCount,
   };
 }
+
+export function getBilingualChapterComparison(bookCode: string, chapter: number): Array<{
+  verse: number;
+  svdText: string;
+  webText: string;
+  bookNameAr: string;
+  bookNameEn: string;
+}> {
+  const svdRows = getChapterVerses('SVD', bookCode, chapter);
+  const webRows = getChapterVerses('WEB', bookCode, chapter);
+  const byVerse = new Map<number, { svd?: BibleVerse; web?: BibleVerse }>();
+  for (const v of svdRows) {
+    byVerse.set(v.verse, { svd: v });
+  }
+  for (const v of webRows) {
+    const existing = byVerse.get(v.verse) || {};
+    existing.web = v;
+    byVerse.set(v.verse, existing);
+  }
+  return Array.from(byVerse.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([verse, pair]) => ({
+      verse,
+      svdText: pair.svd?.text || '',
+      webText: pair.web?.text || '',
+      bookNameAr: pair.svd?.book_name_ar || pair.web?.book_name_ar || bookCode,
+      bookNameEn: pair.web?.book_name_en || pair.svd?.book_name_en || bookCode,
+    }));
+}
+

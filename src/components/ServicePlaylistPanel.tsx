@@ -33,7 +33,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
   onClearAll,
 }) => {
   const iconFor = (type: ServicePlaylistItem['itemType']) => {
-    if (type === 'bible') return <BookOpen className="w-3.5 h-3.5 text-[#D4A853] shrink-0" />;
+    if (type === 'bible') return <BookOpen className="w-3.5 h-3.5 text-[#D6B56D] shrink-0" />;
     if (type === 'hymn') return <Music className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
     if (type === 'image') return <ImageIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
     if (type === 'video') return <Film className="w-3.5 h-3.5 text-amber-300 shrink-0" />;
@@ -45,11 +45,11 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
   return (
     <section
       data-testid="service-playlist-panel"
-      className="bg-[#131A26] border border-white/10 rounded-xl p-5 flex flex-col"
+      className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 flex flex-col"
     >
       <div className="flex items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
-          <ListOrdered className="w-4 h-4 text-[#D4A853]" />
+          <ListOrdered className="w-4 h-4 text-[#D6B56D]" />
           <h3 className="text-sm font-semibold text-slate-100">
             {lang === 'ar' ? 'قائمة برنامج الاجتماع' : 'Service Order Playlist'}
           </h3>
@@ -68,7 +68,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
       </div>
 
       {items.length === 0 ? (
-        <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-white/10 rounded-lg px-4">
+        <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-[rgba(214,181,109,0.18)] rounded-lg px-4">
           {lang === 'ar'
             ? 'أضف ترانيم أو آيات كتابية أو صوراً أو فيديوهات أو عروض باوربوينت هنا لتجهيز ترتيب الاجتماع.'
             : 'Queue hymns, Bible passages, images, videos, or PowerPoint decks here to run your service seamlessly.'}
@@ -78,7 +78,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
           {items.map((cue, idx) => (
             <div
               key={cue.id}
-              className="p-2.5 rounded-lg bg-[#0B0F17] border border-white/10 hover:border-white/20 flex items-center justify-between gap-2"
+              className="p-2.5 rounded-lg bg-[#101A38] border border-[rgba(214,181,109,0.18)] hover:border-white/20 flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <span className="text-[11px] font-mono-tabular text-slate-500 w-5 shrink-0">
@@ -98,7 +98,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                   type="button"
                   onClick={() => onActivateCue(cue.id, 'preview')}
                   title={lang === 'ar' ? 'معاينة' : 'Load to Preview'}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-[#131A26] hover:bg-[#1A2232] border border-white/10 text-slate-200 rounded whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-[#141F3D] hover:bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] text-slate-200 rounded whitespace-nowrap"
                 >
                   <Eye className="w-3 h-3" />
                   <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
@@ -107,7 +107,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                   type="button"
                   onClick={() => onActivateCue(cue.id, 'live')}
                   title={lang === 'ar' ? 'عرض مباشر' : 'Send Live'}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-[#D4A853] hover:bg-amber-400 text-slate-950 rounded whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-[#D6B56D] hover:bg-amber-400 text-slate-950 rounded whitespace-nowrap"
                 >
                   <MonitorPlay className="w-3 h-3" />
                   <span>{lang === 'ar' ? 'مباشر' : 'Live'}</span>

@@ -107,12 +107,12 @@ export const MobileRemotePage: React.FC = () => {
 
   if (!pairedCode || authError) {
     return (
-      <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex items-center justify-center p-5">
+      <div className="min-h-screen bg-[#101A38] text-slate-100 flex items-center justify-center p-5">
         <form
           onSubmit={handlePair}
-          className="w-full max-w-sm bg-[#131A26] border border-white/10 rounded-xl p-6 space-y-4"
+          className="w-full max-w-sm bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-6 space-y-4"
         >
-          <h1 className="text-lg font-bold text-center">Church AI Presenter — Remote</h1>
+          <h1 className="text-lg font-bold text-center">Churchly — Remote</h1>
           <p className="text-xs text-slate-400 text-center leading-relaxed">
             أدخل رمز الربط المكون من ٦ أرقام الظاهر على شاشة الكمبيوتر على نفس شبكة الواي فاي.
             <br />
@@ -126,17 +126,21 @@ export const MobileRemotePage: React.FC = () => {
             onChange={(e) => setCodeInput(e.target.value)}
             placeholder="000000"
             aria-label="Pairing Code"
-            className="w-full text-center font-mono-tabular text-2xl tracking-[0.25em] bg-[#0B0F17] border border-white/15 rounded-lg py-3 text-[#D4A853]"
+            className="w-full text-center font-mono-tabular text-2xl tracking-[0.25em] bg-[#101A38] border border-white/15 rounded-lg py-3 text-[#D6B56D]"
           />
           {(pairError || authError) && (
             <p className="text-xs text-red-400 text-center">{pairError || authError}</p>
           )}
           <button
             type="submit"
-            className="w-full min-h-[44px] bg-[#D4A853] text-slate-950 font-semibold rounded-lg text-sm"
+            className="w-full min-h-[44px] bg-[#D6B56D] text-slate-950 font-semibold rounded-lg text-sm"
           >
             اتصال / Connect
           </button>
+          <div className="text-center text-[10px] text-slate-500 pt-1 space-y-0.5">
+            <p className="font-medium text-slate-400">Churchly</p>
+            <p>© 2026 Jonathan. All Rights Reserved.</p>
+          </div>
         </form>
       </div>
     );
@@ -147,10 +151,10 @@ export const MobileRemotePage: React.FC = () => {
   const isBlackOrHidden = Boolean(state?.isBlackScreen || state?.isBlankScreen || !state?.isPresenting);
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#0B0F17] text-slate-100 pb-10">
+    <div dir="rtl" className="min-h-screen bg-[#101A38] text-slate-100 pb-10">
       {/* Compact Header */}
-      <header className="sticky top-0 z-20 bg-[#131A26]/95 backdrop-blur border-b border-white/10 px-4 py-3 flex items-center justify-between">
-        <span className="text-sm font-bold text-slate-100">Church AI Remote</span>
+      <header className="sticky top-0 z-20 bg-[#141F3D]/95 backdrop-blur border-b border-[rgba(214,181,109,0.18)] px-4 py-3 flex items-center justify-between">
+        <span className="text-sm font-bold text-slate-100">Churchly Remote</span>
         <div className="flex items-center gap-2 text-xs">
           {connected ? (
             <span className="inline-flex items-center gap-1 text-emerald-400">
@@ -168,9 +172,9 @@ export const MobileRemotePage: React.FC = () => {
 
       <main className="max-w-lg mx-auto p-4 space-y-4">
         {/* Current Live Slide Display */}
-        <section className="bg-[#131A26] border border-white/10 rounded-xl p-4 space-y-2">
+        <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-2">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="font-medium text-[#D4A853] truncate">
+            <span className="font-medium text-[#D6B56D] truncate">
               {currentSlide?.title || state?.activeTitle || 'Ready'}
             </span>
             <span className="font-mono-tabular shrink-0">
@@ -200,7 +204,7 @@ export const MobileRemotePage: React.FC = () => {
           <button
             type="button"
             onClick={() => sendCommand('prev')}
-            className="min-h-[52px] flex items-center justify-center gap-2 bg-[#1A2232] active:bg-slate-700 border border-white/10 rounded-xl text-sm font-semibold"
+            className="min-h-[52px] flex items-center justify-center gap-2 bg-[#1C2B50] active:bg-slate-700 border border-[rgba(214,181,109,0.18)] rounded-xl text-sm font-semibold"
           >
             <ChevronRight className="w-5 h-5" />
             <span>السابق / Prev</span>
@@ -208,7 +212,7 @@ export const MobileRemotePage: React.FC = () => {
           <button
             type="button"
             onClick={() => sendCommand('next')}
-            className="min-h-[52px] flex items-center justify-center gap-2 bg-[#D4A853] active:bg-amber-400 text-slate-950 rounded-xl text-sm font-semibold"
+            className="min-h-[52px] flex items-center justify-center gap-2 bg-[#D6B56D] active:bg-amber-400 text-slate-950 rounded-xl text-sm font-semibold"
           >
             <span>التالي / Next</span>
             <ChevronLeft className="w-5 h-5" />
@@ -217,9 +221,9 @@ export const MobileRemotePage: React.FC = () => {
 
         {/* Live Video & Audio Remote Playback Control */}
         {isMediaPlayback && state && (
-          <section className="bg-[#131A26] border border-[#D4A853]/30 rounded-xl p-3.5 space-y-2.5">
+          <section className="bg-[#141F3D] border border-[#D6B56D]/30 rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#D4A853]">
+              <span className="font-semibold text-[#D6B56D]">
                 {state.activeItemType === 'audio' ? 'التحكم في الصوت المعروض' : 'التحكم في الفيديو المعروض'}
               </span>
               <span className="font-mono-tabular text-slate-400">
@@ -233,7 +237,7 @@ export const MobileRemotePage: React.FC = () => {
                 onClick={() =>
                   sendCommand('video:control', { playing: !state.videoControl.playing })
                 }
-                className="min-h-[44px] flex items-center justify-center gap-1.5 bg-[#D4A853] text-slate-950 font-semibold rounded-lg text-xs"
+                className="min-h-[44px] flex items-center justify-center gap-1.5 bg-[#D6B56D] text-slate-950 font-semibold rounded-lg text-xs"
               >
                 {state.videoControl.playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 <span>{state.videoControl.playing ? 'إيقاف مؤقت' : 'تشغيل'}</span>
@@ -245,7 +249,7 @@ export const MobileRemotePage: React.FC = () => {
                     seekToSec: Math.max(0, state.videoControl.currentTimeSec - 10),
                   })
                 }
-                className="min-h-[44px] flex items-center justify-center gap-1 bg-[#0B0F17] border border-white/10 rounded-lg text-xs text-slate-200"
+                className="min-h-[44px] flex items-center justify-center gap-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-xs text-slate-200"
               >
                 <span>-10s</span>
               </button>
@@ -257,7 +261,7 @@ export const MobileRemotePage: React.FC = () => {
                 className={`min-h-[44px] flex items-center justify-center gap-1.5 border rounded-lg text-xs ${
                   state.videoControl.muted
                     ? 'bg-red-500/20 border-red-400 text-red-200'
-                    : 'bg-[#0B0F17] border-white/10 text-slate-200'
+                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-200'
                 }`}
               >
                 {state.videoControl.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -267,38 +271,54 @@ export const MobileRemotePage: React.FC = () => {
           </section>
         )}
 
-        {/* Screen, Restore, Freeze, Mic & Emergency Controls */}
+        {/* Screen, Blank/Black, Start/Stop, Restore, Freeze, Mic & Emergency Controls */}
         <div className="grid grid-cols-2 gap-2.5">
           {isBlackOrHidden ? (
             <button
               type="button"
+              data-testid="remote-restore-btn"
               onClick={() => sendCommand('restore')}
               className="min-h-[44px] flex items-center justify-center gap-1.5 bg-emerald-600/20 border border-emerald-400 text-emerald-200 rounded-lg text-xs font-semibold"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>استعادة العرض / Restore</span>
+              <span>استعادة / Start</span>
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => sendCommand('controls', { isPresenting: !state?.isPresenting })}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 bg-[#131A26] border border-white/10 rounded-lg text-xs font-medium"
+              data-testid="remote-stop-btn"
+              onClick={() => sendCommand('stop')}
+              className="min-h-[44px] flex items-center justify-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-lg text-xs font-medium"
             >
-              {state?.isPresenting ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              <span>{state?.isPresenting ? 'إخفاء الشاشة' : 'إظهار الشاشة'}</span>
+              <EyeOff className="w-4 h-4" />
+              <span>إيقاف العرض / Stop</span>
             </button>
           )}
           <button
             type="button"
-            onClick={() => sendCommand('controls', { isBlackScreen: !state?.isBlackScreen })}
+            data-testid="remote-blank-btn"
+            onClick={() => sendCommand('blank')}
+            className={`min-h-[44px] flex items-center justify-center gap-1.5 border rounded-lg text-xs font-medium ${
+              state?.isBlankScreen
+                ? 'bg-[#D6B56D]/20 border-[#D6B56D] text-[#D6B56D]'
+                : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)]'
+            }`}
+          >
+            <Eye className="w-4 h-4" />
+            <span>شاشة فارغة / Blank</span>
+          </button>
+          <button
+            type="button"
+            data-testid="remote-black-btn"
+            onClick={() => sendCommand('black')}
             className={`min-h-[44px] flex items-center justify-center gap-1.5 border rounded-lg text-xs font-medium ${
               state?.isBlackScreen
                 ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                : 'bg-[#131A26] border-white/10'
+                : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)]'
             }`}
           >
             <Square className="w-4 h-4" />
-            <span>شاشة سوداء</span>
+            <span>شاشة سوداء / Black</span>
           </button>
           <button
             type="button"
@@ -306,7 +326,7 @@ export const MobileRemotePage: React.FC = () => {
             className={`min-h-[44px] flex items-center justify-center gap-1.5 border rounded-lg text-xs font-medium ${
               state?.isFrozen
                 ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                : 'bg-[#131A26] border-white/10'
+                : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)]'
             }`}
           >
             <Snowflake className="w-4 h-4" />
@@ -318,7 +338,7 @@ export const MobileRemotePage: React.FC = () => {
             className={`min-h-[44px] flex items-center justify-center gap-1.5 border rounded-lg text-xs font-medium ${
               state?.isMicListening
                 ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                : 'bg-[#131A26] border-white/10'
+                : 'bg-[#141F3D] border-[rgba(214,181,109,0.18)]'
             }`}
           >
             {state?.isMicListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
@@ -334,15 +354,43 @@ export const MobileRemotePage: React.FC = () => {
           </button>
         </div>
 
+        {/* Interactive Slide Selector (Jump to Slide) */}
+        {state && state.slides.length > 0 && (
+          <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#D6B56D]">اختيار شريحة / Slide Selector</span>
+              <span className="font-mono-tabular text-slate-400">{state.slides.length}</span>
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {state.slides.map((sl, idx) => (
+                <button
+                  key={`${sl.id}-${idx}`}
+                  type="button"
+                  data-testid={`remote-goto-${idx}`}
+                  onClick={() => sendCommand('goto', idx)}
+                  className={`min-w-[110px] max-w-[140px] p-2 rounded-lg border text-start shrink-0 transition-colors ${
+                    idx === state.currentSlideIndex
+                      ? 'bg-[#D6B56D]/20 border-[#D6B56D] text-[#F8F7F2]'
+                      : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-[#AAB4C9]'
+                  }`}
+                >
+                  <div className="text-[10px] font-mono-tabular text-[#D6B56D]">#{idx + 1}</div>
+                  <div className="text-[11px] font-medium truncate mt-0.5">{sl.label || sl.title}</div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Remote Bible, Hymns & Service Playlist */}
-        <section className="bg-[#131A26] border border-white/10 rounded-xl p-4 space-y-3">
+        <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex gap-1 p-1 bg-[#0B0F17] rounded-lg border border-white/10 flex-1">
+            <div className="flex gap-1 p-1 bg-[#101A38] rounded-lg border border-[rgba(214,181,109,0.18)] flex-1">
               <button
                 type="button"
                 onClick={() => setSearchTab('bible')}
                 className={`flex-1 py-2 text-xs font-medium rounded-md ${
-                  searchTab === 'bible' ? 'bg-[#D4A853] text-slate-950' : 'text-slate-300'
+                  searchTab === 'bible' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300'
                 }`}
               >
                 الكتاب المقدس
@@ -351,7 +399,7 @@ export const MobileRemotePage: React.FC = () => {
                 type="button"
                 onClick={() => setSearchTab('hymns')}
                 className={`flex-1 py-2 text-xs font-medium rounded-md ${
-                  searchTab === 'hymns' ? 'bg-[#D4A853] text-slate-950' : 'text-slate-300'
+                  searchTab === 'hymns' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300'
                 }`}
               >
                 الترانيم
@@ -360,7 +408,7 @@ export const MobileRemotePage: React.FC = () => {
                 type="button"
                 onClick={() => setSearchTab('playlist')}
                 className={`flex-1 py-2 text-xs font-medium rounded-md inline-flex items-center justify-center gap-1 ${
-                  searchTab === 'playlist' ? 'bg-[#D4A853] text-slate-950' : 'text-slate-300'
+                  searchTab === 'playlist' ? 'bg-[#D6B56D] text-slate-950' : 'text-slate-300'
                 }`}
               >
                 <ListMusic className="w-3.5 h-3.5" />
@@ -371,7 +419,7 @@ export const MobileRemotePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTranslation((t) => (t === 'SVD' ? 'WEB' : 'SVD'))}
-                className="px-3 py-2 text-xs font-mono-tabular bg-[#0B0F17] border border-white/10 rounded-lg"
+                className="px-3 py-2 text-xs font-mono-tabular bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg"
               >
                 {translation}
               </button>
@@ -390,7 +438,7 @@ export const MobileRemotePage: React.FC = () => {
                     key={cue.id}
                     type="button"
                     onClick={() => sendCommand('playlist:activate', { cueId: cue.id })}
-                    className="w-full text-start p-3 bg-[#0B0F17] border border-white/10 rounded-lg hover:border-[#D4A853] flex items-center justify-between gap-2"
+                    className="w-full text-start p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg hover:border-[#D6B56D] flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-slate-100 truncate">
@@ -400,7 +448,7 @@ export const MobileRemotePage: React.FC = () => {
                         <div className="text-[11px] text-slate-400 truncate mt-0.5">{cue.subtitle}</div>
                       )}
                     </div>
-                    <span className="text-[11px] font-semibold text-[#D4A853] shrink-0">عرض</span>
+                    <span className="text-[11px] font-semibold text-[#D6B56D] shrink-0">عرض</span>
                   </button>
                 ))
               )}
@@ -416,12 +464,12 @@ export const MobileRemotePage: React.FC = () => {
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={searchTab === 'bible' ? 'يوحنا 3:16 أو كلمة...' : 'اسم الترنيمة...'}
                     aria-label="Mobile Remote Search"
-                    className="w-full min-h-[44px] bg-[#0B0F17] border border-white/10 rounded-lg ps-9 pe-3 text-sm text-slate-100"
+                    className="w-full min-h-[44px] bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg ps-9 pe-3 text-sm text-slate-100"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-4 bg-[#1A2232] border border-white/10 rounded-lg text-xs font-medium"
+                  className="min-h-[44px] px-4 bg-[#1C2B50] border border-[rgba(214,181,109,0.18)] rounded-lg text-xs font-medium"
                 >
                   بحث
                 </button>
@@ -442,9 +490,9 @@ export const MobileRemotePage: React.FC = () => {
                             verseEnd: v.verse,
                           })
                         }
-                        className="w-full text-start p-3 bg-[#0B0F17] border border-white/10 rounded-lg hover:border-[#D4A853]"
+                        className="w-full text-start p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg hover:border-[#D6B56D]"
                       >
-                        <div className="text-xs font-semibold text-[#D4A853]">
+                        <div className="text-xs font-semibold text-[#D6B56D]">
                           {v.translation_code === 'SVD' ? v.book_name_ar : v.book_name_en} {v.chapter}:{v.verse}
                         </div>
                         <div className="text-xs text-slate-300 line-clamp-2 mt-0.5">{v.text}</div>
@@ -455,7 +503,7 @@ export const MobileRemotePage: React.FC = () => {
                         key={h.id}
                         type="button"
                         onClick={() => sendCommand('present-hymn', { hymnId: h.id, slideIndex: 0 })}
-                        className="w-full text-start p-3 bg-[#0B0F17] border border-white/10 rounded-lg hover:border-[#D4A853]"
+                        className="w-full text-start p-3 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg hover:border-[#D6B56D]"
                       >
                         <div className="text-sm font-medium text-slate-100">{h.title}</div>
                         <div className="text-xs text-slate-400">
@@ -468,6 +516,11 @@ export const MobileRemotePage: React.FC = () => {
           )}
         </section>
       </main>
+      <footer className="mt-8 text-center text-[11px] text-slate-500 space-y-0.5">
+        <p className="font-medium text-slate-400">Churchly</p>
+        <p>Created and developed by Jonathan.</p>
+        <p className="text-[#D6B56D]">© 2026 Jonathan. All Rights Reserved.</p>
+      </footer>
     </div>
   );
 };

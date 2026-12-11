@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, FolderOpen, History, ListPlus, MonitorPlay, Star } from 'lucide-react';
+import { Calendar, Eye, FolderOpen, History, ListPlus, MonitorPlay, Star } from 'lucide-react';
 import { MediaCenterView } from '../MediaCenterView';
 import { HistoryView } from '../HistoryView';
+import { ChurchCalendarView } from '../ChurchCalendarView';
 import type { ActiveAudioTrack } from '../media/AudioPlayerView';
 import type { Hymn, MediaItem, ServicePlaylistItem, UILanguage } from '../../shared/types';
 
-type MediaLibSubTab = 'files' | 'savedHymns' | 'history';
+type MediaLibSubTab = 'files' | 'calendar' | 'savedHymns' | 'history';
 
 interface MediaLibrarySectionProps {
   lang: UILanguage;
@@ -90,15 +91,15 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#131A26] border border-white/10 rounded-xl p-1 w-fit">
+      <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1 w-fit">
         <button
           type="button"
           data-testid="media-library-subtab-files"
           onClick={() => setSubTab('files')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             subTab === 'files'
-              ? 'bg-[#D4A853] text-slate-950 font-semibold'
-              : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
           }`}
         >
           <FolderOpen className="w-3.5 h-3.5" />
@@ -107,12 +108,26 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
 
         <button
           type="button"
+          data-testid="media-library-subtab-calendar"
+          onClick={() => setSubTab('calendar')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            subTab === 'calendar'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
+          }`}
+        >
+          <Calendar className="w-3.5 h-3.5" />
+          <span>{lang === 'ar' ? 'التقويم الكنسي' : 'Church Calendar'}</span>
+        </button>
+
+        <button
+          type="button"
           data-testid="media-library-subtab-savedHymns"
           onClick={() => setSubTab('savedHymns')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             subTab === 'savedHymns'
-              ? 'bg-[#D4A853] text-slate-950 font-semibold'
-              : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
           }`}
         >
           <Star className="w-3.5 h-3.5" />
@@ -125,14 +140,16 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
           onClick={() => setSubTab('history')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             subTab === 'history'
-              ? 'bg-[#D4A853] text-slate-950 font-semibold'
-              : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
           }`}
         >
           <History className="w-3.5 h-3.5" />
-          <span>{lang === 'ar' ? 'سجل العروض السابقة' : 'Presentation History'}</span>
+          <span>{lang === 'ar' ? 'سجل العروض والخدمات' : 'Service & Slide History'}</span>
         </button>
       </div>
+
+      {subTab === 'calendar' && <ChurchCalendarView lang={lang} />}
 
       {subTab === 'files' && (
         <MediaCenterView
@@ -165,7 +182,7 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
       )}
 
       {subTab === 'savedHymns' && (
-        <section className="bg-[#131A26] border border-white/10 rounded-xl p-5 space-y-4">
+        <section className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold text-slate-100">
@@ -195,7 +212,7 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
               {favoriteHymns.map((h) => (
                 <div
                   key={h.id}
-                  className="p-3.5 bg-[#0B0F17] border border-white/10 rounded-xl flex flex-col justify-between gap-3"
+                  className="p-3.5 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-xl flex flex-col justify-between gap-3"
                 >
                   <div>
                     <div className="text-sm font-semibold text-slate-100 truncate">{h.title}</div>
@@ -204,11 +221,11 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
                       {lang === 'ar' ? 'شرائح' : 'slides'}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 pt-2 border-t border-white/10">
+                  <div className="flex items-center gap-1.5 pt-2 border-t border-[rgba(214,181,109,0.18)]">
                     <button
                       type="button"
                       onClick={() => onPreviewHymn(h)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#131A26] border border-white/10 text-sky-300 rounded-lg"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-sky-300 rounded-lg"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
@@ -224,14 +241,14 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
                         })
                       }
                       aria-label={`Add ${h.title} to service`}
-                      className="p-1.5 bg-[#131A26] border border-white/10 text-[#D4A853] rounded-lg"
+                      className="p-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] text-[#D6B56D] rounded-lg"
                     >
                       <ListPlus className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => onPresentHymn(h)}
-                      className="ms-auto inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg"
+                      className="ms-auto inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg"
                     >
                       <MonitorPlay className="w-3.5 h-3.5" />
                       <span>{lang === 'ar' ? 'عرض' : 'Live'}</span>

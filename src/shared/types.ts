@@ -190,9 +190,24 @@ export type AspectRatioMode = 'auto' | '16:9' | '16:10' | '4:3';
 export type ProjectorTextPosition = 'top' | 'center' | 'bottom';
 export type ProjectorFontFamily = 'amiri' | 'cairo' | 'jakarta' | 'classic-serif';
 
+export type AnnouncementLayoutPreset =
+  | 'classic_card'
+  | 'split_image'
+  | 'banner_gold'
+  | 'minimal_center';
+
 export interface PresentationSlide {
   id: string;
-  itemType: 'bible' | 'hymn' | 'custom' | 'image' | 'video' | 'audio' | 'pptx_slide';
+  itemType:
+    | 'bible'
+    | 'hymn'
+    | 'custom'
+    | 'image'
+    | 'video'
+    | 'audio'
+    | 'pptx_slide'
+    | 'pdf_page'
+    | 'announcement';
   title: string;
   subtitle?: string;
   body: string;
@@ -204,6 +219,11 @@ export interface PresentationSlide {
   imageFit?: ImageFitMode;
   videoUrl?: string;
   audioUrl?: string;
+  pdfUrl?: string;
+  pdfPageNumber?: number;
+  pdfTotalPages?: number;
+  announcementLayout?: AnnouncementLayoutPreset;
+  announcementDate?: string;
   artist?: string;
   subtitleUrl?: string;
   mediaId?: number;
@@ -252,7 +272,17 @@ export interface VideoPlaybackState {
 
 export interface PreviewDeckState {
   activeTitle: string;
-  activeItemType: 'none' | 'bible' | 'hymn' | 'custom' | 'image' | 'video' | 'audio' | 'pptx';
+  activeItemType:
+    | 'none'
+    | 'bible'
+    | 'hymn'
+    | 'custom'
+    | 'image'
+    | 'video'
+    | 'audio'
+    | 'pptx'
+    | 'pdf'
+    | 'announcement';
   slides: PresentationSlide[];
   currentSlideIndex: number;
   hymnId?: number;
@@ -269,11 +299,14 @@ export interface PreviewDeckState {
 
 export interface ServicePlaylistItem {
   id: string;
-  itemType: 'bible' | 'hymn' | 'custom' | 'image' | 'video' | 'audio' | 'pptx';
+  itemType: 'bible' | 'hymn' | 'custom' | 'image' | 'video' | 'audio' | 'pptx' | 'pdf' | 'announcement';
   title: string;
   subtitle?: string;
   hymnId?: number;
   mediaId?: number;
+  announcementId?: number;
+  sectionType?: ServiceSectionType;
+  durationSec?: number;
   bibleRef?: {
     translation: BibleTranslationCode;
     bookCode: string;
@@ -288,6 +321,9 @@ export interface ServicePlaylistItem {
     body: string;
     secondaryBody?: string;
     direction?: 'rtl' | 'ltr' | 'auto';
+    imageUrl?: string;
+    announcementLayout?: AnnouncementLayoutPreset;
+    announcementDate?: string;
   };
   addedAt: string;
 }
@@ -303,7 +339,17 @@ export interface DisplayConfig {
 
 export interface SecondaryOutputState {
   activeTitle: string;
-  activeItemType: 'none' | 'bible' | 'hymn' | 'custom' | 'image' | 'video' | 'audio' | 'pptx';
+  activeItemType:
+    | 'none'
+    | 'bible'
+    | 'hymn'
+    | 'custom'
+    | 'image'
+    | 'video'
+    | 'audio'
+    | 'pptx'
+    | 'pdf'
+    | 'announcement';
   slides: PresentationSlide[];
   currentSlideIndex: number;
   isPresenting: boolean;
@@ -490,7 +536,17 @@ export interface PresentationState {
   currentSlideIndex: number;
   slides: PresentationSlide[];
   activeTitle: string;
-  activeItemType: 'none' | 'bible' | 'hymn' | 'custom' | 'image' | 'video' | 'audio' | 'pptx';
+  activeItemType:
+    | 'none'
+    | 'bible'
+    | 'hymn'
+    | 'custom'
+    | 'image'
+    | 'video'
+    | 'audio'
+    | 'pptx'
+    | 'pdf'
+    | 'announcement';
   activeHymnId?: number;
   activeMediaId?: number;
   activeBibleContext?: {
@@ -505,6 +561,7 @@ export interface PresentationState {
   secondaryOutput: SecondaryOutputState | null;
   displayConfig: DisplayConfig;
   servicePlaylist: ServicePlaylistItem[];
+  stageDisplay?: StageDisplayState;
   theme: PresentationTheme;
   pairingCode: string;
   connectedProjectors: number;
@@ -567,7 +624,7 @@ export interface VoiceAnalysisResponse {
 
 // --- Media Center Types ---
 
-export type MediaType = 'presentation' | 'image' | 'video' | 'audio';
+export type MediaType = 'presentation' | 'pdf' | 'image' | 'video' | 'audio';
 
 export interface MediaFolder {
   id: number;
@@ -722,4 +779,253 @@ export interface MediaSearchFilters {
   sizeRange?: 'all' | 'small' | 'medium' | 'large';
   sort?: 'newest' | 'oldest' | 'name' | 'size' | 'recent_opened';
 }
+
+// --- Professional Expansion Modules Types ---
+
+export type ServiceSectionType =
+  | 'opening'
+  | 'hymns'
+  | 'prayer'
+  | 'bible'
+  | 'sermon'
+  | 'announcements'
+  | 'video'
+  | 'image'
+  | 'pdf'
+  | 'custom';
+
+export interface ServicePlanSection {
+  id: string;
+  sectionType: ServiceSectionType;
+  title: string;
+  subtitle?: string;
+  durationSec: number;
+  notes?: string;
+  cue?: Omit<ServicePlaylistItem, 'id' | 'addedAt'>;
+}
+
+export type ServicePlanStatus = 'draft' | 'prepared' | 'completed';
+
+export interface ServicePlanV2 {
+  id: number;
+  name: string;
+  theme_topic: string;
+  notes: string;
+  status: ServicePlanStatus;
+  is_template: boolean;
+  scheduled_date: string;
+  total_duration_sec: number;
+  sections: ServicePlanSection[];
+  items: ServicePlaylistItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StageTimerState {
+  running: boolean;
+  mode: 'countdown' | 'countup';
+  durationSec: number;
+  elapsedSec: number;
+  startedAtMs: number | null;
+  updatedAt: string;
+}
+
+export interface StageSectionSummary {
+  id: string;
+  sectionType: ServiceSectionType;
+  title: string;
+  durationSec: number;
+}
+
+export interface StageDisplayState {
+  timer: StageTimerState;
+  operatorNotes: string;
+  activeServicePlanId: number | null;
+  activeServiceTitle: string;
+  currentSectionIndex: number;
+  sectionsSummary: StageSectionSummary[];
+}
+
+export type CalendarEventCategory =
+  | 'service'
+  | 'prayer'
+  | 'youth'
+  | 'bible_study'
+  | 'rehearsal'
+  | 'special';
+
+export interface CalendarEvent {
+  id: number;
+  title: string;
+  event_date: string; // YYYY-MM-DD
+  start_time: string; // HH:MM
+  end_time: string; // HH:MM
+  location: string;
+  description: string;
+  category: CalendarEventCategory;
+  service_plan_id: number | null;
+  service_plan_name?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AnnouncementItem {
+  id: number;
+  title: string;
+  body: string;
+  event_date: string;
+  media_id: number | null;
+  image_url: string;
+  display_duration_sec: number;
+  layout_preset: AnnouncementLayoutPreset;
+  target_service_plan_id: number | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PresentationTemplateCategory =
+  | 'bible'
+  | 'hymn'
+  | 'sermon'
+  | 'announcement'
+  | 'opening'
+  | 'transition'
+  | 'prayer'
+  | 'occasion'
+  | 'custom';
+
+export interface PresentationTemplateRecord {
+  id: number;
+  name: string;
+  category: PresentationTemplateCategory;
+  is_builtin: boolean;
+  config: Partial<PresentationTheme>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServiceHistoryEntry {
+  id: number;
+  service_plan_id: number | null;
+  title: string;
+  scheduled_date: string;
+  completed_at: string;
+  total_duration_sec: number;
+  sections: ServicePlanSection[];
+  status: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface BibleUsageStat {
+  ref_label: string;
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  translation_code: string;
+  usage_count: number;
+  last_used_at: string;
+}
+
+export interface ChurchlyReportsData {
+  generatedAt: string;
+  services: {
+    totalPlans: number;
+    draftCount: number;
+    preparedCount: number;
+    completedHistoryCount: number;
+    totalPlannedMinutes: number;
+    averageServiceMinutes: number;
+  };
+  topHymns: Array<{
+    id: number;
+    title: string;
+    category: string;
+    language: string;
+    use_count: number;
+    last_used_at: string | null;
+  }>;
+  topBiblePassages: BibleUsageStat[];
+  recentMedia: Array<{
+    id: number;
+    title: string;
+    media_type: MediaType;
+    use_count: number;
+    last_opened_at: string | null;
+  }>;
+  upcomingEvents: CalendarEvent[];
+  recentServices: ServiceHistoryEntry[];
+  counts: {
+    hymnsTotal: number;
+    mediaTotal: number;
+    announcementsTotal: number;
+    templatesTotal: number;
+    calendarEventsTotal: number;
+    presentationsLogged: number;
+  };
+}
+
+export interface ChurchlyBackupBundle {
+  format: 'churchly-backup-v1';
+  version: 1;
+  exportedAt: string;
+  checksumSha256: string;
+  counts: {
+    service_plans: number;
+    service_history: number;
+    calendar_events: number;
+    announcements: number;
+    presentation_templates: number;
+    hymns: number;
+    bible_usage_history: number;
+    favorite_verses: number;
+    verse_collections: number;
+    media_items: number;
+    app_settings: number;
+  };
+  data: {
+    app_settings: Array<{ key: string; value: string }>;
+    service_plans: Array<Record<string, unknown>>;
+    service_history: Array<Record<string, unknown>>;
+    calendar_events: Array<Record<string, unknown>>;
+    announcements: Array<Record<string, unknown>>;
+    presentation_templates: Array<Record<string, unknown>>;
+    bible_usage_history: Array<Record<string, unknown>>;
+    favorite_verses: Array<Record<string, unknown>>;
+    verse_collections: Array<Record<string, unknown>>;
+    verse_collection_items: Array<Record<string, unknown>>;
+    custom_hymns: Array<Record<string, unknown>>;
+  };
+}
+
+export interface BackupValidationPreview {
+  valid: boolean;
+  kind: 'json_bundle' | 'sqlite_db' | 'unknown';
+  checksumValid?: boolean;
+  exportedAt?: string;
+  counts?: Record<string, number>;
+  warnings: string[];
+  error?: string;
+}
+
+export interface BackupSnapshotRecord {
+  id: number;
+  filename: string;
+  backup_type: 'manual' | 'auto' | 'pre_restore';
+  size_bytes: number;
+  summary: Record<string, number>;
+  checksum: string;
+  created_at: string;
+}
+
+export interface BilingualVerseComparisonRow {
+  verse: number;
+  svdText: string;
+  webText: string;
+  bookNameAr: string;
+  bookNameEn: string;
+}
+
 

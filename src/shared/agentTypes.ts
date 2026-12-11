@@ -1,0 +1,540 @@
+// © 2026 Jonathan. All Rights Reserved.
+import type {
+  BibleVerse,
+  Hymn,
+  MediaItem,
+  PresentationState,
+  ServicePlaylistItem,
+  UILanguage,
+} from './types';
+
+export type PermissionMode = 'automatic' | 'approval_required' | 'disabled';
+
+export type AgentPermissionCategory =
+  | 'search_hymns'
+  | 'search_bible'
+  | 'search_media'
+  | 'read_documents'
+  | 'open_files'
+  | 'navigate_slides'
+  | 'change_presentation'
+  | 'display_hymns'
+  | 'display_bible'
+  | 'play_audio'
+  | 'play_video'
+  | 'change_background'
+  | 'add_service_playlist'
+  | 'edit_service_plans'
+  | 'create_presentations'
+  | 'edit_presentation_content'
+  | 'manage_media_library'
+  | 'delete_files'
+  | 'change_settings';
+
+export interface PermissionDefinition {
+  key: AgentPermissionCategory;
+  group: 'search' | 'presentation' | 'media' | 'planning' | 'system';
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  defaultMode: PermissionMode;
+  alwaysRequiresConfirmation?: boolean;
+  riskLevel: 'safe' | 'moderate' | 'high';
+}
+
+export const AGENT_PERMISSION_DEFINITIONS: PermissionDefinition[] = [
+  {
+    key: 'search_hymns',
+    group: 'search',
+    titleAr: 'البحث في الترانيم',
+    titleEn: 'Search Hymns',
+    descriptionAr: 'البحث المحلي في العناوين والكلمات والألحان داخل مكتبة الترانيم.',
+    descriptionEn: 'Search local hymn titles, lyrics, and indexed verses.',
+    defaultMode: 'automatic',
+    riskLevel: 'safe',
+  },
+  {
+    key: 'search_bible',
+    group: 'search',
+    titleAr: 'البحث في الكتاب المقدس',
+    titleEn: 'Search Bible Passages',
+    descriptionAr: 'استرجاع الشواهد والإصحاحات والبحث بالكلمات داخل الترجمات المحلية.',
+    descriptionEn: 'Look up references, chapters, and verse fragments in local Bible translations.',
+    defaultMode: 'automatic',
+    riskLevel: 'safe',
+  },
+  {
+    key: 'search_media',
+    group: 'search',
+    titleAr: 'البحث في الوسائط والعروض',
+    titleEn: 'Search Media & Presentations',
+    descriptionAr: 'البحث في الصور والفيديوهات والصوتيات وملفات PowerPoint ونصوص شرائحها.',
+    descriptionEn: 'Search images, videos, audio, and PowerPoint slide content.',
+    defaultMode: 'automatic',
+    riskLevel: 'safe',
+  },
+  {
+    key: 'read_documents',
+    group: 'search',
+    titleAr: 'قراءة وفحص المستندات',
+    titleEn: 'Read & Inspect Documents',
+    descriptionAr: 'قراءة نصوص الشرائح والملاحظات وسجل العروض والملفات المحلية.',
+    descriptionEn: 'Inspect slide text, speaker notes, history, and local documents.',
+    defaultMode: 'automatic',
+    riskLevel: 'safe',
+  },
+  {
+    key: 'open_files',
+    group: 'media',
+    titleAr: 'فتح الملفات في المعاينة',
+    titleEn: 'Open Files in Preview',
+    descriptionAr: 'فتح عرض تقديمي أو ملف وسائط أو ترنيمة في شاشة المعاينة للمشغل دون بث مباشر.',
+    descriptionEn: 'Open a presentation, media item, or hymn in operator Preview without going Live.',
+    defaultMode: 'automatic',
+    riskLevel: 'safe',
+  },
+  {
+    key: 'navigate_slides',
+    group: 'presentation',
+    titleAr: 'تنقل شرائح العرض',
+    titleEn: 'Navigate Slides',
+    descriptionAr: 'الانتقال للشريحة أو الآية التالية والسابقة أو لمقطع محدد في العرض النشط.',
+    descriptionEn: 'Move to next, previous, or specific slide/stanza on the active presentation.',
+    defaultMode: 'approval_required',
+    riskLevel: 'moderate',
+  },
+  {
+    key: 'change_presentation',
+    group: 'presentation',
+    titleAr: 'التحكم في العرض النشط',
+    titleEn: 'Control Active Presentation',
+    descriptionAr: 'بدء أو إيقاف العرض، الشاشة السوداء، أو استرجاع العرض السابق من السجل.',
+    descriptionEn: 'Start/stop presentation, toggle black screen, or restore previous presentation.',
+    defaultMode: 'approval_required',
+    riskLevel: 'high',
+  },
+  {
+    key: 'display_hymns',
+    group: 'presentation',
+    titleAr: 'عرض الترانيم للجمهور',
+    titleEn: 'Display Hymns Live',
+    descriptionAr: 'بث شرائح الترنيمة مباشرة إلى شاشة الجمهور (SHOWSCREEN).',
+    descriptionEn: 'Send hymn slides directly to the audience display screen.',
+    defaultMode: 'approval_required',
+    riskLevel: 'high',
+  },
+  {
+    key: 'display_bible',
+    group: 'presentation',
+    titleAr: 'عرض الآيات للجمهور',
+    titleEn: 'Display Bible Live',
+    descriptionAr: 'بث الآيات أو الإصحاحات مباشرة إلى شاشة الجمهور (SHOWSCREEN).',
+    descriptionEn: 'Send Bible passages directly to the audience display screen.',
+    defaultMode: 'approval_required',
+    riskLevel: 'high',
+  },
+  {
+    key: 'play_audio',
+    group: 'media',
+    titleAr: 'تشغيل وإيقاف الصوتيات',
+    titleEn: 'Control Audio Playback',
+    descriptionAr: 'تشغيل أو إيقاف المسارات الصوتية والتحكم في الصوت.',
+    descriptionEn: 'Play, pause, or control local audio tracks.',
+    defaultMode: 'approval_required',
+    riskLevel: 'moderate',
+  },
+  {
+    key: 'play_video',
+    group: 'media',
+    titleAr: 'تشغيل وإيقاف الفيديو',
+    titleEn: 'Control Video Playback',
+    descriptionAr: 'تشغيل أو إيقاف أو تقديم مقاطع الفيديو المعروضة.',
+    descriptionEn: 'Play, pause, or seek active video playback.',
+    defaultMode: 'approval_required',
+    riskLevel: 'moderate',
+  },
+  {
+    key: 'change_background',
+    group: 'presentation',
+    titleAr: 'تغيير خلفيات وثيم العرض',
+    titleEn: 'Change Backgrounds & Themes',
+    descriptionAr: 'تغيير مظهر البروجكتور أو نمط الخلفية والانتقالات.',
+    descriptionEn: 'Change projector theme preset, background, or transitions.',
+    defaultMode: 'approval_required',
+    riskLevel: 'moderate',
+  },
+  {
+    key: 'add_service_playlist',
+    group: 'planning',
+    titleAr: 'إضافة عناصر لقائمة الخدمة',
+    titleEn: 'Add to Service Playlist',
+    descriptionAr: 'إضافة ترانيم أو آيات أو وسائط إلى قائمة ترتيب الاجتماع.',
+    descriptionEn: 'Add hymns, verses, or media cues to the active service order.',
+    defaultMode: 'automatic',
+    riskLevel: 'safe',
+  },
+  {
+    key: 'edit_service_plans',
+    group: 'planning',
+    titleAr: 'إدارة وتعديل خطط الخدمة',
+    titleEn: 'Edit Service Plans',
+    descriptionAr: 'إنشاء خطط خدمة جديدة أو حفظها أو إعادة ترتيبها أو إزالة عناصر منها.',
+    descriptionEn: 'Create, save, reorder, or remove items from service plans and playlists.',
+    defaultMode: 'approval_required',
+    riskLevel: 'moderate',
+  },
+  {
+    key: 'create_presentations',
+    group: 'planning',
+    titleAr: 'إنشاء شرائح وعروض جديدة',
+    titleEn: 'Create Slide Decks',
+    descriptionAr: 'إنشاء شريحة إعلان أو عنوان مخصصة للعرض أو المعاينة.',
+    descriptionEn: 'Create new custom announcement or title slides.',
+    defaultMode: 'approval_required',
+    riskLevel: 'moderate',
+  },
+  {
+    key: 'edit_presentation_content',
+    group: 'presentation',
+    titleAr: 'تعديل نصوص الشرائح',
+    titleEn: 'Edit Slide Text',
+    descriptionAr: 'تعديل نص الشريحة الحالية في المعاينة أو البث المباشر.',
+    descriptionEn: 'Modify text content on active preview or live slides.',
+    defaultMode: 'approval_required',
+    riskLevel: 'high',
+  },
+  {
+    key: 'manage_media_library',
+    group: 'media',
+    titleAr: 'إدارة مكتبة الوسائط',
+    titleEn: 'Manage Media Library',
+    descriptionAr: 'تحديث بيانات الملفات أو المفضلة أو تنظيم المجلدات.',
+    descriptionEn: 'Update media metadata, favorites, or folder organization.',
+    defaultMode: 'approval_required',
+    riskLevel: 'moderate',
+  },
+  {
+    key: 'delete_files',
+    group: 'media',
+    titleAr: 'حذف الملفات والعناصر',
+    titleEn: 'Delete Files & Items',
+    descriptionAr: 'حذف دائم للملفات أو الترانيم — يتطلب تأكيداً صريحاً من المشغل دائماً.',
+    descriptionEn: 'Permanent deletion of files or items — always requires explicit confirmation.',
+    defaultMode: 'disabled',
+    alwaysRequiresConfirmation: true,
+    riskLevel: 'high',
+  },
+  {
+    key: 'change_settings',
+    group: 'system',
+    titleAr: 'تغيير إعدادات التطبيق',
+    titleEn: 'Change App Settings',
+    descriptionAr: 'تعديل لغة الواجهة أو الترجمة الافتراضية دون المساس بصلاحيات الوكيل.',
+    descriptionEn: 'Modify UI language or default Bible translation (never modifies AI permissions).',
+    defaultMode: 'disabled',
+    riskLevel: 'high',
+  },
+];
+
+export interface PermissionLastExecuted {
+  at: string;
+  summary: string;
+  success: boolean;
+}
+
+export interface AgentPermissionConfig {
+  directExecution: boolean;
+  modes: Record<AgentPermissionCategory, PermissionMode>;
+  lastExecuted: Partial<Record<AgentPermissionCategory, PermissionLastExecuted>>;
+  updatedAt: string;
+}
+
+export type AgentActionStatus =
+  | 'pending'
+  | 'searching'
+  | 'validating'
+  | 'awaiting_approval'
+  | 'executing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export type AgentToolName =
+  | 'search_bible'
+  | 'open_bible_chapter'
+  | 'display_bible'
+  | 'search_hymns'
+  | 'open_hymn'
+  | 'display_hymn'
+  | 'search_media'
+  | 'open_media_item'
+  | 'display_media'
+  | 'control_media_playback'
+  | 'navigate_slide'
+  | 'goto_slide'
+  | 'control_presentation'
+  | 'restore_previous_presentation'
+  | 'change_background_theme'
+  | 'add_to_service_playlist'
+  | 'edit_service_plan'
+  | 'create_custom_presentation'
+  | 'edit_slide_content'
+  | 'manage_media_metadata'
+  | 'delete_media_item'
+  | 'update_app_setting'
+  | 'search_unified'
+  | 'manage_service_planner'
+  | 'manage_calendar'
+  | 'manage_announcements'
+  | 'apply_presentation_template'
+  | 'control_stage_display'
+  | 'get_analytics_report'
+  | 'prepare_backup_snapshot';
+
+export interface AgentCandidate {
+  id: string;
+  kind: 'bible' | 'hymn' | 'media' | 'history' | 'plan';
+  title: string;
+  subtitle?: string;
+  snippet?: string;
+  confidence: number; // 0..1
+  matchReason: string;
+  refData: Record<string, unknown>;
+}
+
+export interface AgentAction {
+  id: string;
+  tool: AgentToolName;
+  category: AgentPermissionCategory;
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  payload: Record<string, unknown>;
+  status: AgentActionStatus;
+  requiresConfirmation?: boolean;
+  permissionModeAtPlan?: PermissionMode;
+  confidence?: number;
+  selected: boolean;
+  resultSummary?: string;
+  error?: string;
+  undoId?: string;
+  executedAt?: string;
+  durationMs?: number;
+  candidates?: AgentCandidate[];
+}
+
+export interface AgentActivityStep {
+  id: string;
+  phase: 'understand' | 'search' | 'validate' | 'plan' | 'execute' | 'undo' | 'stop';
+  labelAr: string;
+  labelEn: string;
+  detailAr?: string;
+  detailEn?: string;
+  timestamp: string;
+  status: 'info' | 'success' | 'warning' | 'error';
+}
+
+export interface AgentContextSnapshot {
+  activeTitle: string;
+  activeItemType: PresentationState['activeItemType'];
+  currentSlideIndex: number;
+  totalSlides: number;
+  isPresenting: boolean;
+  isBlackScreen: boolean;
+  isFrozen: boolean;
+  previewTitle: string | null;
+  previewSlideCount: number;
+  activeHymnId?: number;
+  activeMediaId?: number;
+  activeBibleContext?: PresentationState['activeBibleContext'];
+  playlistCount: number;
+  playlistTitles: string[];
+  recentHistoryCount: number;
+  previousPresentationTitle?: string | null;
+  videoPlaying: boolean;
+  uiLanguage: UILanguage;
+  defaultTranslation: string;
+}
+
+export interface AgentPlan {
+  taskId: string;
+  query: string;
+  normalizedQuery: string;
+  intent: string;
+  confidence: number;
+  summaryAr: string;
+  summaryEn: string;
+  responseAr: string;
+  responseEn: string;
+  offlineOnly: true;
+  modelUsed: string;
+  contextUsed: AgentContextSnapshot;
+  candidates: AgentCandidate[];
+  activityFeed: AgentActivityStep[];
+  actions: AgentAction[];
+  warnings: string[];
+  createdAt: string;
+}
+
+export interface AgentExecutionResult {
+  success: boolean;
+  actionId: string;
+  status: AgentActionStatus;
+  category: AgentPermissionCategory;
+  resultSummary: string;
+  error?: string;
+  undoId?: string;
+  data?: Record<string, unknown>;
+  state?: PresentationState;
+  permissions?: AgentPermissionConfig;
+  executedAt: string;
+  durationMs: number;
+}
+
+export interface UnifiedSearchHit {
+  id: string;
+  sourceType: 'bible' | 'hymn' | 'media' | 'pptx_slide' | 'history' | 'service_plan';
+  title: string;
+  subtitle: string;
+  snippet: string;
+  confidence: number;
+  matchType: 'exact' | 'fuzzy' | 'phonetic' | 'semantic' | 'contextual';
+  data: {
+    verse?: BibleVerse;
+    hymn?: Hymn;
+    media?: MediaItem;
+    slideNumber?: number;
+    historyId?: number;
+    planId?: number;
+  };
+}
+
+export interface UnifiedSearchResponse {
+  query: string;
+  normalizedQuery: string;
+  totalHits: number;
+  elapsedMs: number;
+  offline: true;
+  hits: UnifiedSearchHit[];
+  bySource: {
+    bible: number;
+    hymns: number;
+    media: number;
+    pptxSlides: number;
+    history: number;
+  };
+}
+
+export interface ServicePlanRecord {
+  id: number;
+  name: string;
+  theme_topic: string;
+  notes: string;
+  items: ServicePlaylistItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeviceAiCapabilities {
+  webGpuSupported: boolean;
+  webGpuAdapterName: string | null;
+  wasmSupported: boolean;
+  wasmSimdSupported?: boolean;
+  crossOriginIsolated?: boolean;
+  deviceMemoryGb?: number | null;
+  cacheApiSupported?: boolean;
+  webWorkerSupported: boolean;
+  indexedDbSupported: boolean;
+  opfsSupported: boolean;
+  speechSynthesisSupported: boolean;
+  arabicTtsVoicesCount: number;
+  englishTtsVoicesCount: number;
+  speechRecognitionBrowserApi: boolean;
+  mediaRecorderSupported: boolean;
+  storageQuotaMb: number | null;
+  storageUsedMb: number | null;
+  online: boolean;
+}
+
+export interface LocalModelEntry {
+  id: string;
+  name: string;
+  kind: 'builtin_nlu' | 'local_lexicon_pack' | 'webgpu_llm' | 'whisper_wasm';
+  status: 'active' | 'installed' | 'available' | 'unsupported';
+  sizeBytes: number;
+  descriptionAr: string;
+  descriptionEn: string;
+  installedAt?: string;
+  notes?: string;
+}
+
+export type WhisperModelId =
+  | 'Xenova/whisper-tiny'
+  | 'Xenova/whisper-base'
+  | 'Xenova/whisper-small';
+
+export type SttLanguageOption = 'ar' | 'en' | 'auto';
+
+export type SttEngineStatus =
+  | 'model_not_installed'
+  | 'downloading'
+  | 'loading'
+  | 'ready'
+  | 'transcribing'
+  | 'completed'
+  | 'failed'
+  | 'unsupported';
+
+export type VoicePipelinePhase =
+  | 'idle'
+  | 'recording'
+  | 'recording_completed'
+  | 'loading_model'
+  | 'transcribing'
+  | 'understanding'
+  | 'preparing'
+  | 'sending'
+  | 'ai_processing'
+  | 'completed'
+  | 'failed';
+
+export interface VoiceSttSettings {
+  enabled: boolean;
+  autoSend: boolean;
+  language: SttLanguageOption;
+  egyptianArabicPriority: boolean;
+  modelId: WhisperModelId;
+}
+
+export interface WhisperModelCatalogItem {
+  id: WhisperModelId;
+  name: string;
+  approxDownloadMb: number;
+  multilingual: true;
+  arabicSupport: 'good' | 'better' | 'best';
+  descriptionAr: string;
+  descriptionEn: string;
+}
+
+export interface SttDownloadProgress {
+  modelId: WhisperModelId;
+  file?: string;
+  progress: number | null; // 0..100 when reported by engine, null if indeterminate
+  loadedBytes?: number;
+  totalBytes?: number;
+  statusLabel: string;
+}
+
+export interface SttTranscriptionResult {
+  rawText: string;
+  languageUsed: SttLanguageOption;
+  modelId: WhisperModelId;
+  backendUsed: 'webgpu' | 'wasm';
+  durationSec: number;
+  processingMs: number;
+  confidence?: number; // Only populated when engine computes a meaningful confidence score
+  chunks?: Array<{ text: string; timestamp: [number, number] | null }>;
+}
+

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { Film, Palette, Presentation } from 'lucide-react';
+import { Film, LayoutTemplate, Megaphone, Palette, Presentation } from 'lucide-react';
 import { PresentationControlView } from '../PresentationControlView';
 import { TransitionSettingsPanel } from '../TransitionSettingsPanel';
 import { MediaCenterView } from '../MediaCenterView';
+import { AnnouncementsView } from '../AnnouncementsView';
+import { TemplatesStudioView } from '../TemplatesStudioView';
 import type { ActiveAudioTrack } from '../media/AudioPlayerView';
 import type {
   MediaItem,
@@ -12,7 +14,7 @@ import type {
   UILanguage,
 } from '../../shared/types';
 
-export type PresentationsSubTab = 'stage' | 'transitions' | 'decksMedia';
+export type PresentationsSubTab = 'stage' | 'announcements' | 'templatesStudio' | 'transitions' | 'decksMedia';
 
 interface PresentationsSectionProps {
   lang: UILanguage;
@@ -117,15 +119,15 @@ export const PresentationsSection: React.FC<PresentationsSectionProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#131A26] border border-white/10 rounded-xl p-1 w-fit">
+      <div className="flex flex-wrap items-center gap-1.5 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-1 w-fit">
         <button
           type="button"
           data-testid="presentations-subtab-stage"
           onClick={() => setSubTab('stage')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeSubTab === 'stage'
-              ? 'bg-[#D4A853] text-slate-950 font-semibold'
-              : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
           }`}
         >
           <Palette className="w-3.5 h-3.5" />
@@ -134,12 +136,40 @@ export const PresentationsSection: React.FC<PresentationsSectionProps> = ({
 
         <button
           type="button"
+          data-testid="presentations-subtab-announcements"
+          onClick={() => setSubTab('announcements')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeSubTab === 'announcements'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
+          }`}
+        >
+          <Megaphone className="w-3.5 h-3.5" />
+          <span>{lang === 'ar' ? 'الإعلانات الكنسية' : 'Announcements'}</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="presentations-subtab-templatesStudio"
+          onClick={() => setSubTab('templatesStudio')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeSubTab === 'templatesStudio'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
+          }`}
+        >
+          <LayoutTemplate className="w-3.5 h-3.5" />
+          <span>{lang === 'ar' ? 'استوديو القوالب' : 'Templates Studio'}</span>
+        </button>
+
+        <button
+          type="button"
           data-testid="presentations-subtab-transitions"
           onClick={() => setSubTab('transitions')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeSubTab === 'transitions'
-              ? 'bg-[#D4A853] text-slate-950 font-semibold'
-              : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
           }`}
         >
           <Film className="w-3.5 h-3.5" />
@@ -152,12 +182,12 @@ export const PresentationsSection: React.FC<PresentationsSectionProps> = ({
           onClick={() => setSubTab('decksMedia')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeSubTab === 'decksMedia'
-              ? 'bg-[#D4A853] text-slate-950 font-semibold'
-              : 'text-slate-300 hover:text-white hover:bg-[#1A2232]'
+              ? 'bg-[#D6B56D] text-slate-950 font-semibold'
+              : 'text-slate-300 hover:text-white hover:bg-[#1C2B50]'
           }`}
         >
           <Presentation className="w-3.5 h-3.5" />
-          <span>{lang === 'ar' ? 'عروض PPTX والصور والفيديو والصوتيات' : 'PowerPoint, Images, Videos & Audio'}</span>
+          <span>{lang === 'ar' ? 'عروض PPTX و PDF والوسائط' : 'PowerPoint, PDF & Media'}</span>
         </button>
       </div>
 
@@ -177,6 +207,19 @@ export const PresentationsSection: React.FC<PresentationsSectionProps> = ({
           onPreviewCustom={onPreviewCustom}
           onAddPlaylistCue={onAddPlaylistCue}
           onOpenTransitionGallery={() => setSubTab('transitions')}
+        />
+      ) : activeSubTab === 'announcements' ? (
+        <AnnouncementsView
+          lang={lang}
+          theme={state.theme}
+          onRefreshPresentation={onRefreshPresentation}
+          onAddPlaylistCue={onAddPlaylistCue}
+        />
+      ) : activeSubTab === 'templatesStudio' ? (
+        <TemplatesStudioView
+          lang={lang}
+          liveTheme={state.theme}
+          onRefreshPresentation={onRefreshPresentation}
         />
       ) : activeSubTab === 'transitions' ? (
         <TransitionSettingsPanel

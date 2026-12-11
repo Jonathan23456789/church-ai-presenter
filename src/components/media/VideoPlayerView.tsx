@@ -277,7 +277,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 
   if (items.length === 0) {
     return (
-      <div className="bg-[#131A26] border border-white/10 rounded-xl p-10 text-center space-y-2">
+      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-10 text-center space-y-2">
         <p className="text-sm font-medium text-slate-200">
           {lang === 'ar' ? 'لا توجد فيديوهات في هذه القائمة.' : 'No videos uploaded or matching your filters.'}
         </p>
@@ -293,12 +293,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Main Video Player Stage (8 cols) */}
-      <section className="lg:col-span-8 bg-[#131A26] border border-white/10 rounded-xl p-4 space-y-3">
+      <section className="lg:col-span-8 bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-3">
         {activeVideo && (
           <>
             <div
               ref={playerContainerRef}
-              className="relative bg-black rounded-xl overflow-hidden border border-white/10 aspect-video flex items-center justify-center"
+              className="relative bg-black rounded-xl overflow-hidden border border-[rgba(214,181,109,0.18)] aspect-video flex items-center justify-center"
             >
               <video
                 key={activeVideo.id}
@@ -359,7 +359,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   setCurrentTime(t);
                 }}
                 aria-label="Video timeline"
-                className="w-full accent-[#D4A853] cursor-pointer"
+                className="w-full accent-[#D6B56D] cursor-pointer"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -367,7 +367,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                     type="button"
                     onClick={() => playByIndexDelta(-1)}
                     aria-label="Previous video"
-                    className="p-2 bg-[#0B0F17] border border-white/10 rounded-lg text-slate-200 hover:border-white/25"
+                    className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 hover:border-white/25"
                   >
                     <SkipBack className="w-4 h-4" />
                   </button>
@@ -380,7 +380,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                       else v.pause();
                     }}
                     aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#D4A853] text-slate-950 font-semibold text-xs rounded-lg hover:bg-amber-400"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#D6B56D] text-slate-950 font-semibold text-xs rounded-lg hover:bg-amber-400"
                   >
                     {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                     <span>{isPlaying ? (lang === 'ar' ? 'إيقاف' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}</span>
@@ -389,7 +389,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                     type="button"
                     onClick={() => playByIndexDelta(1)}
                     aria-label="Next video"
-                    className="p-2 bg-[#0B0F17] border border-white/10 rounded-lg text-slate-200 hover:border-white/25"
+                    className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 hover:border-white/25"
                   >
                     <SkipForward className="w-4 h-4" />
                   </button>
@@ -408,7 +408,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                       setMuted(!muted);
                     }}
                     aria-label={muted ? 'Unmute' : 'Mute'}
-                    className="p-2 bg-[#0B0F17] border border-white/10 rounded-lg text-slate-300"
+                    className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-300"
                   >
                     {muted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
@@ -428,7 +428,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                       setMuted(val === 0);
                     }}
                     aria-label="Volume"
-                    className="w-20 accent-[#D4A853]"
+                    className="w-20 accent-[#D6B56D]"
                   />
 
                   {/* Playback Speed */}
@@ -440,7 +440,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                       if (videoRef.current) videoRef.current.playbackRate = rate;
                     }}
                     aria-label="Playback speed"
-                    className="bg-[#0B0F17] border border-white/10 rounded-lg px-2 py-1.5 text-xs text-slate-200 font-mono-tabular"
+                    className="bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-2 py-1.5 text-xs text-slate-200 font-mono-tabular"
                   >
                     {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
                       <option key={r} value={r}>
@@ -464,8 +464,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                       aria-label="Toggle subtitles"
                       className={`p-2 rounded-lg border ${
                         subtitlesEnabled
-                          ? 'bg-[#D4A853]/15 border-[#D4A853] text-[#D4A853]'
-                          : 'bg-[#0B0F17] border-white/10 text-slate-400'
+                          ? 'bg-[#D6B56D]/15 border-[#D6B56D] text-[#D6B56D]'
+                          : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-400'
                       }`}
                     >
                       <Captions className="w-4 h-4" />
@@ -474,7 +474,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => subtitleInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/10 rounded-lg text-slate-200 hover:border-white/25 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 hover:border-white/25 whitespace-nowrap"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'ترجمة SRT/VTT' : 'Subtitles'}</span>
@@ -484,7 +484,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                     type="button"
                     onClick={togglePip}
                     aria-label="Picture in Picture"
-                    className="p-2 bg-[#0B0F17] border border-white/10 rounded-lg text-slate-200 hover:border-white/25"
+                    className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 hover:border-white/25"
                   >
                     <PictureInPicture2 className="w-4 h-4" />
                   </button>
@@ -493,7 +493,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onProjectVideo(activeVideo)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-[#D4A853] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-[#D6B56D] text-slate-950 rounded-lg hover:bg-amber-400 whitespace-nowrap"
                     >
                       <MonitorPlay className="w-3.5 h-3.5" />
                       <span>{lang === 'ar' ? 'عرض على البروجكتور' : 'Project Video'}</span>
@@ -503,7 +503,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenChurchMode(activeVideo)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#0B0F17] border border-white/10 rounded-lg text-[#D4A853] hover:border-[#D4A853]/60 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-[#D6B56D] hover:border-[#D6B56D]/60 whitespace-nowrap"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'عرض الكنيسة' : 'Church Mode'}</span>
@@ -513,7 +513,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                     type="button"
                     onClick={toggleFullscreen}
                     aria-label="Fullscreen video"
-                    className="p-2 bg-[#0B0F17] border border-white/10 rounded-lg text-slate-200 hover:border-white/25"
+                    className="p-2 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200 hover:border-white/25"
                   >
                     <Maximize2 className="w-4 h-4" />
                   </button>
@@ -523,7 +523,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 
             {statusMsg && <div className="text-xs text-amber-300">{statusMsg}</div>}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[rgba(214,181,109,0.18)]">
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-slate-100 truncate">{activeVideo.title}</h3>
                 <p className="text-xs text-slate-400 tabular-nums mt-0.5">
@@ -539,7 +539,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddToPlaylist(activePlaylist.id, activeVideo.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/10 rounded-lg text-slate-200"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200"
                   >
                     <ListPlus className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'إضافة للقائمة' : 'Add to Playlist'}</span>
@@ -547,7 +547,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                 )}
                 <a
                   href={activeVideo.download_url}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#0B0F17] border border-white/10 rounded-lg text-slate-200"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg text-slate-200"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>{lang === 'ar' ? 'تنزيل' : 'Download'}</span>
@@ -561,7 +561,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       {/* Right Rail: Video Library & Playlists (4 cols) */}
       <aside className="lg:col-span-4 space-y-4">
         {/* Playlists Card */}
-        <div className="bg-[#131A26] border border-white/10 rounded-xl p-4 space-y-3">
+        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold text-slate-100">
               {lang === 'ar' ? 'قوائم تشغيل الفيديو' : 'Video Playlists'}
@@ -570,7 +570,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActivePlaylistId(null)}
-                className="text-[11px] text-[#D4A853] hover:underline"
+                className="text-[11px] text-[#D6B56D] hover:underline"
               >
                 {lang === 'ar' ? 'عرض كل الفيديوهات' : 'All Videos'}
               </button>
@@ -583,12 +583,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
               value={newPlaylistName}
               onChange={(e) => setNewPlaylistName(e.target.value)}
               placeholder={lang === 'ar' ? 'اسم قائمة تشغيل جديدة...' : 'New playlist name...'}
-              className="flex-1 bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-100"
+              className="flex-1 bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-1.5 text-xs text-slate-100"
             />
             <button
               type="submit"
               aria-label="Create video playlist"
-              className="px-3 py-1.5 bg-[#D4A853] text-slate-950 rounded-lg text-xs font-semibold"
+              className="px-3 py-1.5 bg-[#D6B56D] text-slate-950 rounded-lg text-xs font-semibold"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -601,8 +601,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   key={pl.id}
                   className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
                     activePlaylistId === pl.id
-                      ? 'bg-[#D4A853]/12 border-[#D4A853]'
-                      : 'bg-[#0B0F17] border-white/10'
+                      ? 'bg-[#D6B56D]/12 border-[#D6B56D]'
+                      : 'bg-[#101A38] border-[rgba(214,181,109,0.18)]'
                   }`}
                 >
                   <button
@@ -627,7 +627,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         </div>
 
         {/* Video Queue */}
-        <div className="bg-[#131A26] border border-white/10 rounded-xl p-4 space-y-2.5 max-h-[460px] overflow-y-auto">
+        <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-4 space-y-2.5 max-h-[460px] overflow-y-auto">
           <div className="text-xs font-semibold text-slate-300">
             {activePlaylist
               ? `${activePlaylist.name} (${activePlaylist.items.length})`
@@ -640,7 +640,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
               <div
                 key={vid.id}
                 className={`p-2.5 rounded-lg border flex items-center gap-2.5 transition-colors ${
-                  active ? 'bg-[#1A2232] border-[#D4A853]' : 'bg-[#0B0F17] border-white/10 hover:border-white/25'
+                  active ? 'bg-[#1C2B50] border-[#D6B56D]' : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] hover:border-white/25'
                 }`}
               >
                 <input
@@ -648,14 +648,14 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   checked={checked}
                   onChange={() => onToggleSelect(vid.id)}
                   aria-label={`Select ${vid.title}`}
-                  className="w-3.5 h-3.5 accent-[#D4A853] shrink-0"
+                  className="w-3.5 h-3.5 accent-[#D6B56D] shrink-0"
                 />
                 <button
                   type="button"
                   onClick={() => selectVideo(vid, true)}
                   className="flex items-center gap-2.5 flex-1 text-start min-w-0"
                 >
-                  <div className="w-16 h-10 rounded bg-black overflow-hidden shrink-0 flex items-center justify-center border border-white/10">
+                  <div className="w-16 h-10 rounded bg-black overflow-hidden shrink-0 flex items-center justify-center border border-[rgba(214,181,109,0.18)]">
                     {vid.thumbnail_url ? (
                       <img src={vid.thumbnail_url} alt="" className="w-full h-full object-cover" />
                     ) : (
@@ -673,7 +673,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   type="button"
                   onClick={() => onToggleFavorite(vid)}
                   aria-label={`Favorite ${vid.title}`}
-                  className={`p-1 shrink-0 ${vid.is_favorite ? 'text-[#D4A853]' : 'text-slate-500'}`}
+                  className={`p-1 shrink-0 ${vid.is_favorite ? 'text-[#D6B56D]' : 'text-slate-500'}`}
                 >
                   <Star className="w-3.5 h-3.5" fill={vid.is_favorite ? 'currentColor' : 'none'} />
                 </button>

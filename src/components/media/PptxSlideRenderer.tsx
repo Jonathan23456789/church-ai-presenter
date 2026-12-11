@@ -157,7 +157,7 @@ export const PptxSlideRenderer: React.FC<PptxSlideRendererProps> = ({
                         style={{
                           marginInlineEnd: `${Math.max(2, Math.round(6 * scale))}px`,
                           fontSize: `${Math.max(6, Math.round((p.runs[0]?.fontSizePt || 18) * scale * 1.333))}px`,
-                          color: p.runs[0]?.color || '#D4A853',
+                          color: p.runs[0]?.color || '#D6B56D',
                         }}
                       >
                         •

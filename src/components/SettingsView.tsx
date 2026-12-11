@@ -31,7 +31,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="max-w-3xl space-y-5">
-      <div className="bg-[#131A26] border border-white/10 rounded-xl p-6 space-y-5">
+      <div className="bg-[#141F3D] border border-[rgba(214,181,109,0.18)] rounded-xl p-6 space-y-5">
         <h2 className="text-lg font-semibold text-slate-100">{t.nav.settings}</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -45,8 +45,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => onChangeLang('ar')}
                 className={`flex-1 py-2 text-xs font-medium rounded-lg border ${
                   lang === 'ar'
-                    ? 'bg-[#D4A853] border-[#D4A853] text-slate-950'
-                    : 'bg-[#0B0F17] border-white/10 text-slate-300'
+                    ? 'bg-[#D6B56D] border-[#D6B56D] text-slate-950'
+                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300'
                 }`}
               >
                 العربية (RTL)
@@ -56,8 +56,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => onChangeLang('en')}
                 className={`flex-1 py-2 text-xs font-medium rounded-lg border ${
                   lang === 'en'
-                    ? 'bg-[#D4A853] border-[#D4A853] text-slate-950'
-                    : 'bg-[#0B0F17] border-white/10 text-slate-300'
+                    ? 'bg-[#D6B56D] border-[#D6B56D] text-slate-950'
+                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300'
                 }`}
               >
                 English (LTR)
@@ -75,8 +75,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => onChangeTranslation('SVD')}
                 className={`flex-1 py-2 text-xs font-medium rounded-lg border ${
                   defaultTranslation === 'SVD'
-                    ? 'bg-[#D4A853] border-[#D4A853] text-slate-950'
-                    : 'bg-[#0B0F17] border-white/10 text-slate-300'
+                    ? 'bg-[#D6B56D] border-[#D6B56D] text-slate-950'
+                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300'
                 }`}
               >
                 SVD (عربي)
@@ -86,8 +86,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => onChangeTranslation('WEB')}
                 className={`flex-1 py-2 text-xs font-medium rounded-lg border ${
                   defaultTranslation === 'WEB'
-                    ? 'bg-[#D4A853] border-[#D4A853] text-slate-950'
-                    : 'bg-[#0B0F17] border-white/10 text-slate-300'
+                    ? 'bg-[#D6B56D] border-[#D6B56D] text-slate-950'
+                    : 'bg-[#101A38] border-[rgba(214,181,109,0.18)] text-slate-300'
                 }`}
               >
                 WEB (English)
@@ -103,7 +103,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <select
             value={aiMode}
             onChange={(e) => onChangeAIMode(e.target.value as AIMode)}
-            className="w-full bg-[#0B0F17] border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100"
+            className="w-full bg-[#101A38] border border-[rgba(214,181,109,0.18)] rounded-lg px-3 py-2 text-sm text-slate-100"
           >
             <option value="hybrid">{lang === 'ar' ? 'هجين: Gemini السحابي + محلي أوفلاين' : 'Hybrid (Gemini + Offline Fallback)'}</option>
             <option value="offline">{lang === 'ar' ? 'محلي أوفلاين فقط (بدون إنترنت)' : 'Offline Local Engine Only'}</option>
@@ -111,13 +111,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </select>
         </div>
 
-        <div className="space-y-3 pt-3 border-t border-white/10">
+        <div className="space-y-3 pt-3 border-t border-[rgba(214,181,109,0.18)]">
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
               checked={autoDisplayAI}
               onChange={(e) => onToggleAutoDisplay(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[#D4A853]"
+              className="mt-0.5 w-4 h-4 accent-[#D6B56D]"
             />
             <div>
               <div className="text-sm font-medium text-slate-100">
@@ -136,7 +136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="checkbox"
               checked={storeTranscripts}
               onChange={(e) => onToggleStoreTranscripts(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[#D4A853]"
+              className="mt-0.5 w-4 h-4 accent-[#D6B56D]"
             />
             <div>
               <div className="text-sm font-medium text-slate-100">

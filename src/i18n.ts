@@ -2,7 +2,7 @@ import type { UILanguage } from './shared/types';
 
 export const translations = {
   ar: {
-    appName: 'Church AI Presenter',
+    appName: 'Churchly',
     appSubtitle: 'نظام العرض الذكي للكنيسة',
     nav: {
       dashboard: 'لوحة التحكم',
@@ -162,7 +162,7 @@ export const translations = {
     },
   },
   en: {
-    appName: 'Church AI Presenter',
+    appName: 'Churchly',
     appSubtitle: 'Intelligent Sanctuary Presentation',
     nav: {
       dashboard: 'Dashboard',

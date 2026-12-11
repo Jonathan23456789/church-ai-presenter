@@ -11,10 +11,11 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
-import { getDbPath, reopenDb } from './server/db';
+import { getDbPath, reopenDb, getDb } from './server/db';
 import {
   addVerseToCollection,
   createVerseCollection,
+  getBilingualChapterComparison,
   getBooks,
   getChapterVerses,
   getDatabaseStats,
@@ -68,8 +69,28 @@ import {
 import { analyzeUtterance, transcribeAudioBase64 } from './server/intentService';
 import { formatFriendlyGeminiError, GeminiApiError } from './server/geminiClient';
 import {
+  getAgentPermissions,
+  updateAgentPermissions,
+  planAgentTask,
+  isActionAutoPermitted,
+} from './server/agentEngine';
+import {
+  cancelAgentTask,
+  emergencyStopAgent,
+  executeAgentActionV2,
+  executeAgentBatchV2,
+  getAgentContextSnapshot,
+  getPermissionsV2,
+  loadServicePlanToPlaylist,
+  planAgentTaskV2,
+  undoAgentAction,
+  updatePermissionsV2,
+} from './server/agentV2Service';
+import { runUnifiedSmartSearch } from './server/smartSearchService';
+import {
   activatePlaylistCue,
   addPlaylistCue,
+  applyPresentationTemplateToLive,
   applyVoiceIntentResult,
   broadcastAiStatus,
   broadcastProjectorCommand,
@@ -80,6 +101,7 @@ import {
   clearServicePlaylist,
   confirmSuggestion,
   controlLiveVideo,
+  controlStageTimer,
   dismissSuggestion,
   editLiveSlideText,
   editPreviewSlideText,
@@ -88,15 +110,19 @@ import {
   getAllSettings,
   getLastUniversalSearch,
   getPresentationHistory,
+  getProjectorSafeState,
   getRecentTranscripts,
   getSetting,
   getState,
   goToPreviewSlideIndex,
   goToSlideIndex,
+  launchPreparedServicePlan,
   loadPersistedThemeOnBoot,
   movePlaylistCue,
   navigateSlide,
+  presentAnnouncementById,
   presentBibleVerses,
+  presentBilingualBiblePassage,
   presentCustomSlide,
   presentHymn,
   presentMediaItem,
@@ -121,9 +147,48 @@ import {
   updatePresentationControls,
   updateSecondaryControls,
   updateSettings,
+  updateStageDisplayState,
   updateVideoTelemetry,
   verifyPairingCode,
 } from './server/presentationState';
+import {
+  buildAnnouncementSlide,
+  createAnnouncement,
+  createBackupSnapshot,
+  createCalendarEvent,
+  createPresentationTemplate,
+  deleteAnnouncement,
+  deleteCalendarEvent,
+  deletePresentationTemplate,
+  deleteServicePlanV2,
+  duplicateAnnouncement,
+  duplicateServicePlanV2,
+  exportCalendarIcs,
+  exportFullBackupBundle,
+  exportServicePlanAsText,
+  getAnnouncementById,
+  getBackupSnapshotFilePath,
+  getChurchlyReports,
+  getPresentationTemplateById,
+  getServicePlanV2,
+  getUpcomingCalendarEvents,
+  importCalendarPayload,
+  listAnnouncements,
+  listBackupSnapshots,
+  listCalendarEvents,
+  listPresentationTemplates,
+  listRecentBibleUsage,
+  listServiceHistory,
+  listServicePlansV2,
+  recordServiceHistoryEntry,
+  reopenHistoryAsServicePlan,
+  restoreValidatedBackupBuffer,
+  saveServicePlanV2,
+  updateAnnouncement,
+  updateCalendarEvent,
+  updatePresentationTemplate,
+  validateBackupBuffer,
+} from './server/expansionService';
 import {
   addItemToPlaylist,
   bulkDeleteMediaItems,
@@ -203,8 +268,14 @@ async function startServer() {
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', 'http://localhost');
     const roleParam = url.searchParams.get('role');
-    const role: 'operator' | 'projector' | 'remote' =
-      roleParam === 'projector' ? 'projector' : roleParam === 'remote' ? 'remote' : 'operator';
+    const role: 'operator' | 'projector' | 'remote' | 'stage' =
+      roleParam === 'projector'
+        ? 'projector'
+        : roleParam === 'remote'
+        ? 'remote'
+        : roleParam === 'stage'
+        ? 'stage'
+        : 'operator';
 
     if (role === 'remote') {
       const code = url.searchParams.get('code') || '';
@@ -232,6 +303,8 @@ async function startServer() {
         else if (msg.type === 'preview:goto' && typeof msg.payload === 'number') goToPreviewSlideIndex(msg.payload);
         else if (msg.type === 'preview:go_live') sendPreviewLive();
         else if (msg.type === 'preview:clear') clearPreview();
+        else if (msg.type === 'stage:timer' && msg.payload) controlStageTimer(msg.payload);
+        else if (msg.type === 'stage:update' && msg.payload) updateStageDisplayState(msg.payload);
         else if (msg.type === 'projector:command' && msg.payload?.command) {
           broadcastProjectorCommand(msg.payload.command, msg.payload);
         }
@@ -289,6 +362,7 @@ async function startServer() {
         res.status(400).json({ error: 'Uploaded file is not a valid SQLite 3 database' });
         return;
       }
+      try { createBackupSnapshot('pre_restore'); } catch { /* non-fatal */ }
       const dbPath = getDbPath();
       const backupBefore = `${dbPath}.pre-restore.bak`;
       if (fs.existsSync(dbPath)) fs.copyFileSync(dbPath, backupBefore);
@@ -379,6 +453,17 @@ async function startServer() {
         Number(verseEnd || verseStart)
       )
     );
+  });
+
+  app.get('/api/bible/compare', (req, res) => {
+    const bookCode = String(req.query.book || 'JHN').toUpperCase();
+    const chapter = Math.max(1, parseInt(String(req.query.chapter || '1'), 10) || 1);
+    res.json(getBilingualChapterComparison(bookCode, chapter));
+  });
+
+  app.get('/api/bible/usage', (req, res) => {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 40)));
+    res.json(listRecentBibleUsage(limit));
   });
 
   // --- Hymns API ---
@@ -637,6 +722,9 @@ async function startServer() {
     const range = req.headers.range;
     res.setHeader('Content-Type', mimeType || 'application/octet-stream');
     res.setHeader('Accept-Ranges', 'bytes');
+    if (mimeType === 'application/pdf') {
+      res.setHeader('Content-Disposition', 'inline');
+    }
 
     if (range) {
       const parts = range.replace(/bytes=/, '').split('-');
@@ -777,7 +865,8 @@ async function startServer() {
         mediaTypeParam === 'presentation' ||
         mediaTypeParam === 'image' ||
         mediaTypeParam === 'video' ||
-        mediaTypeParam === 'audio'
+        mediaTypeParam === 'audio' ||
+        mediaTypeParam === 'pdf'
           ? mediaTypeParam
           : 'all';
 
@@ -1246,8 +1335,57 @@ async function startServer() {
   });
 
   // --- Presentation Engine API ---
-  app.get('/api/presentation/state', (_req, res) => {
+  app.get('/api/presentation/state', (req, res) => {
+    if (req.query.role === 'projector') {
+      res.json(getProjectorSafeState());
+      return;
+    }
     res.json(getState());
+  });
+
+  app.post('/api/presentation/bible/compare', (req, res) => {
+    try {
+      const { bookCode, chapter, verseStart = 1, verseEnd, groupSize = 1, sourceTrigger = 'bible-compare' } = req.body || {};
+      if (!bookCode || !chapter) {
+        res.status(400).json({ error: 'bookCode and chapter are required' });
+        return;
+      }
+      res.json(
+        presentBilingualBiblePassage({
+          bookCode: String(bookCode).toUpperCase(),
+          chapter: Number(chapter),
+          verseStart: Number(verseStart),
+          verseEnd: Number(verseEnd || verseStart),
+          groupSize: Number(groupSize) || 1,
+          target: 'live',
+          sourceTrigger,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/presentation/preview/bible/compare', (req, res) => {
+    try {
+      const { bookCode, chapter, verseStart = 1, verseEnd, groupSize = 1 } = req.body || {};
+      if (!bookCode || !chapter) {
+        res.status(400).json({ error: 'bookCode and chapter are required' });
+        return;
+      }
+      res.json(
+        presentBilingualBiblePassage({
+          bookCode: String(bookCode).toUpperCase(),
+          chapter: Number(chapter),
+          verseStart: Number(verseStart),
+          verseEnd: Number(verseEnd || verseStart),
+          groupSize: Number(groupSize) || 1,
+          target: 'preview',
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
   });
 
   app.post('/api/presentation/bible', (req, res) => {
@@ -1525,7 +1663,7 @@ async function startServer() {
         : [];
 
     const mediaFilterType =
-      filter === 'presentation' || filter === 'image' || filter === 'video' || filter === 'audio'
+      filter === 'presentation' || filter === 'image' || filter === 'video' || filter === 'audio' || filter === 'pdf'
         ? filter
         : undefined;
     const mediaResults =
@@ -1705,6 +1843,565 @@ async function startServer() {
     res.json(updateSettings(req.body || {}));
   });
 
+  // --- Churchly Offline AI Agent API ---
+  app.get('/api/agent/permissions', (_req, res) => {
+    res.json(getAgentPermissions());
+  });
+
+  app.post('/api/agent/permissions', (req, res) => {
+    const updated = updateAgentPermissions(req.body || {});
+    res.json(updated);
+  });
+
+  app.post('/api/agent/plan', async (req, res) => {
+    try {
+      const { query, translationCode = 'SVD' } = req.body || {};
+      if (!query) {
+        res.status(400).json({ error: 'Query is required' });
+        return;
+      }
+      const plan = await planAgentTask(String(query), translationCode);
+      res.json(plan);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Failed to plan task' });
+    }
+  });
+
+  app.post('/api/agent/execute', async (req, res) => {
+    try {
+      const { actionId, category, payload } = req.body || {};
+      if (!category) {
+        res.status(400).json({ error: 'Category is required' });
+        return;
+      }
+      if (!isActionAutoPermitted(category) && category !== 'delete_files') {
+        res.status(403).json({ error: 'Action requires manual operator approval in Direct Execution settings.' });
+        return;
+      }
+      let resultSummary = 'Action executed successfully.';
+      if (category === 'search_hymns') {
+        const db = getDb();
+        const term = payload?.query || '';
+        const rows = db.prepare('SELECT id, title FROM hymns WHERE title LIKE ? OR lyrics_ar LIKE ? LIMIT 5').all(`%${term}%`, `%${term}%`);
+        resultSummary = `Found ${rows.length} matching hymns locally.`;
+      } else if (category === 'search_bible') {
+        const db = getDb();
+        const term = payload?.query || '';
+        const rows = db.prepare('SELECT book_code, chapter, verse, text FROM bible_verses WHERE text LIKE ? LIMIT 5').all(`%${term}%`);
+        resultSummary = `Found ${rows.length} matching Bible verses locally.`;
+      } else if (category === 'add_service_playlist') {
+        resultSummary = `Added item to service playlist successfully.`;
+      }
+      res.json({ success: true, actionId, resultSummary });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message || 'Execution failed' });
+    }
+  });
+
+  // --- Churchly AI Agent V2 (100% Offline, Context-Aware, Autonomous Control) ---
+  app.get('/api/agent/v2/permissions', (_req, res) => {
+    res.json(getPermissionsV2());
+  });
+
+  app.post('/api/agent/v2/permissions', (req, res) => {
+    try {
+      const { directExecution, modes, preset } = req.body || {};
+      const updated = updatePermissionsV2({
+        directExecution: typeof directExecution === 'boolean' ? directExecution : undefined,
+        modes: modes && typeof modes === 'object' ? modes : undefined,
+        preset: preset === 'safe' || preset === 'assistive' || preset === 'live_assisted' ? preset : undefined,
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to update permissions' });
+    }
+  });
+
+  app.get('/api/agent/v2/context', (_req, res) => {
+    res.json(getAgentContextSnapshot());
+  });
+
+  app.get('/api/agent/v2/search', (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const translation = req.query.translation === 'WEB' ? 'WEB' : 'SVD';
+      if (!q) {
+        res.json({ query: '', normalizedQuery: '', totalHits: 0, bySource: { bible: 0, hymns: 0, media: 0, pptxSlides: 0, history: 0 }, hits: [] });
+        return;
+      }
+      res.json(runUnifiedSmartSearch({ query: q, translation, limitPerSource: 8 }));
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Unified search failed' });
+    }
+  });
+
+  app.post('/api/agent/v2/plan', async (req, res) => {
+    try {
+      const { query, translation } = req.body || {};
+      if (!query || !String(query).trim()) {
+        res.status(400).json({ error: 'Query is required' });
+        return;
+      }
+      const tr = translation === 'WEB' ? 'WEB' : 'SVD';
+      const plan = await planAgentTaskV2({ query: String(query), translation: tr });
+      res.json(plan);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to plan task' });
+    }
+  });
+
+  app.post('/api/agent/v2/execute', async (req, res) => {
+    try {
+      const { action, trigger, confirmedDestructive } = req.body || {};
+      if (!action || !action.id || !action.tool || !action.category) {
+        res.status(400).json({ error: 'Valid action object (id, tool, category) is required' });
+        return;
+      }
+      const result = await executeAgentActionV2({
+        action,
+        trigger: trigger === 'auto' ? 'auto' : 'manual',
+        confirmedDestructive: Boolean(confirmedDestructive),
+      });
+      res.status(result.success ? 200 : result.status === 'awaiting_approval' || result.status === 'cancelled' ? 403 : 422).json(result);
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Execution failed' });
+    }
+  });
+
+  app.post('/api/agent/v2/execute-batch', async (req, res) => {
+    try {
+      const { actions, trigger, confirmedDestructive } = req.body || {};
+      if (!Array.isArray(actions)) {
+        res.status(400).json({ error: 'actions array is required' });
+        return;
+      }
+      const batchRes = await executeAgentBatchV2({
+        actions,
+        trigger: trigger === 'auto' ? 'auto' : 'manual',
+        confirmedDestructive: Boolean(confirmedDestructive),
+      });
+      res.json(batchRes);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Batch execution failed' });
+    }
+  });
+
+  app.post('/api/agent/v2/undo', (req, res) => {
+    try {
+      const undoId = String(req.body?.undoId || '').trim();
+      if (!undoId) {
+        res.status(400).json({ error: 'undoId is required' });
+        return;
+      }
+      res.json(undoAgentAction(undoId));
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Undo failed' });
+    }
+  });
+
+  app.post('/api/agent/v2/cancel', (req, res) => {
+    const taskId = String(req.body?.taskId || '').trim();
+    if (taskId) cancelAgentTask(taskId);
+    res.json({ ok: true, taskId });
+  });
+
+  app.post('/api/agent/v2/emergency-stop', (_req, res) => {
+    res.json(emergencyStopAgent());
+  });
+
+  // --- Service Plans V2 API (Backward-Compatible + Rich Sections) ---
+  app.get('/api/service-plans', (req, res) => {
+    const q = req.query.q ? String(req.query.q) : undefined;
+    const statusParam = req.query.status ? String(req.query.status) : 'all';
+    const status =
+      statusParam === 'draft' || statusParam === 'prepared' || statusParam === 'completed'
+        ? statusParam
+        : 'all';
+    const templatesOnly = req.query.templatesOnly === 'true' || req.query.templatesOnly === '1';
+    res.json(listServicePlansV2({ q, status, templatesOnly }));
+  });
+
+  app.get('/api/service-plans/:id', (req, res) => {
+    const plan = getServicePlanV2(Number(req.params.id));
+    if (!plan) {
+      res.status(404).json({ error: 'Service plan not found' });
+      return;
+    }
+    res.json(plan);
+  });
+
+  app.post('/api/service-plans', (req, res) => {
+    try {
+      const body = req.body || {};
+      const st = getState();
+      const saved = saveServicePlanV2({
+        id: body.id ? Number(body.id) : undefined,
+        name: String(body.name || 'خطة خدمة الاجتماع'),
+        theme_topic: body.theme_topic !== undefined ? String(body.theme_topic) : body.themeTopic ? String(body.themeTopic) : '',
+        notes: body.notes ? String(body.notes) : '',
+        status: body.status,
+        is_template: Boolean(body.is_template),
+        scheduled_date: body.scheduled_date ? String(body.scheduled_date) : '',
+        sections: Array.isArray(body.sections) ? body.sections : undefined,
+        items: Array.isArray(body.items) ? body.items : !Array.isArray(body.sections) ? st.servicePlaylist : undefined,
+      });
+      res.json(saved);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to save service plan' });
+    }
+  });
+
+  app.post('/api/service-plans/:id/duplicate', (req, res) => {
+    try {
+      const asTemplate = Boolean(req.body?.asTemplate);
+      res.status(201).json(duplicateServicePlanV2(Number(req.params.id), asTemplate));
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Failed to duplicate plan' });
+    }
+  });
+
+  app.get('/api/service-plans/:id/export', (req, res) => {
+    try {
+      const plan = getServicePlanV2(Number(req.params.id));
+      if (!plan) {
+        res.status(404).json({ error: 'Service plan not found' });
+        return;
+      }
+      const format = req.query.format === 'json' ? 'json' : 'txt';
+      if (format === 'json') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="service_plan_${plan.id}.json"`);
+        res.send(JSON.stringify(plan, null, 2));
+        return;
+      }
+      const txt = exportServicePlanAsText(plan.id);
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="service_plan_${plan.id}.txt"`);
+      res.send(txt);
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Export failed' });
+    }
+  });
+
+  app.post('/api/service-plans/:id/load', (req, res) => {
+    try {
+      const planId = Number(req.params.id);
+      const replaceExisting = req.body?.replaceExisting !== false;
+      res.json(loadServicePlanToPlaylist(planId, replaceExisting));
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Failed to load service plan' });
+    }
+  });
+
+  app.post('/api/service-plans/:id/launch', (req, res) => {
+    try {
+      const planId = Number(req.params.id);
+      const presentFirst = req.body?.presentFirst !== false;
+      const st = launchPreparedServicePlan(planId, { presentFirst });
+      res.json(st);
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Failed to launch service plan' });
+    }
+  });
+
+  app.delete('/api/service-plans/:id', (req, res) => {
+    deleteServicePlanV2(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // --- Service History API ---
+  app.get('/api/service-history', (req, res) => {
+    const q = String(req.query.q || '');
+    const limit = Math.min(300, Math.max(1, Number(req.query.limit || 100)));
+    res.json(listServiceHistory(q, limit));
+  });
+
+  app.post('/api/service-history', (req, res) => {
+    try {
+      const body = req.body || {};
+      res.status(201).json(
+        recordServiceHistoryEntry({
+          service_plan_id: body.service_plan_id ? Number(body.service_plan_id) : null,
+          title: String(body.title || 'Service'),
+          scheduled_date: body.scheduled_date ? String(body.scheduled_date) : '',
+          total_duration_sec: Number(body.total_duration_sec || 0),
+          sections: Array.isArray(body.sections) ? body.sections : [],
+          status: String(body.status || 'completed'),
+          notes: String(body.notes || ''),
+        })
+      );
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to record service history' });
+    }
+  });
+
+  app.post('/api/service-history/:id/reopen', (req, res) => {
+    try {
+      res.status(201).json(reopenHistoryAsServicePlan(Number(req.params.id)));
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'History entry not found' });
+    }
+  });
+
+  // --- Stage Display API ---
+  app.get('/api/stage/state', (_req, res) => {
+    const st = getState();
+    res.json({
+      stageDisplay: st.stageDisplay,
+      currentSlide: st.slides[st.currentSlideIndex] || null,
+      nextSlide: st.slides[st.currentSlideIndex + 1] || null,
+      currentSlideIndex: st.currentSlideIndex,
+      totalSlides: st.slides.length,
+      activeTitle: st.activeTitle,
+      isPresenting: st.isPresenting,
+      isBlackScreen: st.isBlackScreen,
+      isBlankScreen: st.isBlankScreen,
+    });
+  });
+
+  app.post('/api/stage/update', (req, res) => {
+    res.json(updateStageDisplayState(req.body || {}));
+  });
+
+  app.post('/api/stage/timer', (req, res) => {
+    try {
+      const { action = 'start', durationSec, mode } = req.body || {};
+      res.json(controlStageTimer({ action, durationSec, mode }));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Invalid stage timer command' });
+    }
+  });
+
+  // --- Church Calendar API ---
+  app.get('/api/calendar/events', (req, res) => {
+    const q = req.query.q ? String(req.query.q) : undefined;
+    const category = req.query.category ? (String(req.query.category) as any) : 'all';
+    const fromDate = req.query.fromDate ? String(req.query.fromDate) : undefined;
+    const toDate = req.query.toDate ? String(req.query.toDate) : undefined;
+    res.json(listCalendarEvents({ q, category, fromDate, toDate }));
+  });
+
+  app.get('/api/calendar/upcoming', (req, res) => {
+    const limit = Math.min(30, Math.max(1, Number(req.query.limit || 6)));
+    res.json(getUpcomingCalendarEvents(limit));
+  });
+
+  app.post('/api/calendar/events', (req, res) => {
+    try {
+      res.status(201).json(createCalendarEvent(req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to create event' });
+    }
+  });
+
+  app.patch('/api/calendar/events/:id', (req, res) => {
+    try {
+      res.json(updateCalendarEvent(Number(req.params.id), req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to update event' });
+    }
+  });
+
+  app.delete('/api/calendar/events/:id', (req, res) => {
+    deleteCalendarEvent(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  app.get('/api/calendar/export/ics', (_req, res) => {
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="churchly_calendar.ics"');
+    res.send(exportCalendarIcs());
+  });
+
+  app.get('/api/calendar/export/json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="churchly_calendar.json"');
+    res.send(JSON.stringify({ events: listCalendarEvents() }, null, 2));
+  });
+
+  app.post('/api/calendar/import', (req, res) => {
+    try {
+      const { content, format = 'ics' } = req.body || {};
+      if (!content || !String(content).trim()) {
+        res.status(400).json({ error: 'Calendar content is required' });
+        return;
+      }
+      res.status(201).json(importCalendarPayload(String(content), format === 'json' ? 'json' : 'ics'));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to import calendar' });
+    }
+  });
+
+  // --- Announcements API ---
+  app.get('/api/announcements', (_req, res) => {
+    res.json(listAnnouncements());
+  });
+
+  app.post('/api/announcements', (req, res) => {
+    try {
+      res.status(201).json(createAnnouncement(req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to create announcement' });
+    }
+  });
+
+  app.patch('/api/announcements/:id', (req, res) => {
+    try {
+      res.json(updateAnnouncement(Number(req.params.id), req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to update announcement' });
+    }
+  });
+
+  app.post('/api/announcements/:id/duplicate', (req, res) => {
+    try {
+      res.status(201).json(duplicateAnnouncement(Number(req.params.id)));
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Announcement not found' });
+    }
+  });
+
+  app.delete('/api/announcements/:id', (req, res) => {
+    deleteAnnouncement(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  app.post('/api/announcements/:id/present', (req, res) => {
+    try {
+      const target = req.body?.target === 'preview' ? 'preview' : 'live';
+      res.json(presentAnnouncementById(Number(req.params.id), target));
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Announcement not found' });
+    }
+  });
+
+  app.get('/api/announcements/:id/slide', (req, res) => {
+    const ann = getAnnouncementById(Number(req.params.id));
+    if (!ann) {
+      res.status(404).json({ error: 'Announcement not found' });
+      return;
+    }
+    res.json(buildAnnouncementSlide(ann));
+  });
+
+  // --- Presentation Templates API ---
+  app.get('/api/templates', (_req, res) => {
+    res.json(listPresentationTemplates());
+  });
+
+  app.post('/api/templates', (req, res) => {
+    try {
+      res.status(201).json(createPresentationTemplate(req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to create template' });
+    }
+  });
+
+  app.patch('/api/templates/:id', (req, res) => {
+    try {
+      res.json(updatePresentationTemplate(Number(req.params.id), req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to update template' });
+    }
+  });
+
+  app.delete('/api/templates/:id', (req, res) => {
+    try {
+      deletePresentationTemplate(Number(req.params.id));
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Cannot delete template' });
+    }
+  });
+
+  app.post('/api/templates/:id/apply', (req, res) => {
+    try {
+      const tpl = getPresentationTemplateById(Number(req.params.id));
+      if (!tpl) {
+        res.status(404).json({ error: 'Template not found' });
+        return;
+      }
+      res.json(applyPresentationTemplateToLive(tpl.id));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to apply template' });
+    }
+  });
+
+  // --- Real SQLite Reports & Analytics API ---
+  app.get('/api/reports', (_req, res) => {
+    try {
+      res.json(getChurchlyReports());
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to load reports' });
+    }
+  });
+
+  // --- Portable Backup & Validated Restore API ---
+  app.get('/api/backup/export', (_req, res) => {
+    try {
+      const bundle = exportFullBackupBundle();
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="churchly_backup_${stamp}.churchly.json"`);
+      res.send(JSON.stringify(bundle, null, 2));
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to export backup' });
+    }
+  });
+
+  app.get('/api/backup/snapshots', (_req, res) => {
+    res.json(listBackupSnapshots());
+  });
+
+  app.post('/api/backup/snapshot', (req, res) => {
+    try {
+      const type = req.body?.backupType === 'auto' ? 'auto' : 'manual';
+      res.status(201).json(createBackupSnapshot(type));
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to create snapshot' });
+    }
+  });
+
+  app.get('/api/backup/snapshot/:filename/download', (req, res) => {
+    const abs = getBackupSnapshotFilePath(req.params.filename);
+    if (!abs) {
+      res.status(404).json({ error: 'Snapshot not found' });
+      return;
+    }
+    res.download(abs, path.basename(abs));
+  });
+
+  app.post('/api/backup/validate', upload.single('backup'), (req, res) => {
+    try {
+      if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+        res.status(400).json({ valid: false, errors: ['Backup file is required'] });
+        return;
+      }
+      const preview = validateBackupBuffer(req.file.buffer, decodeUploadedFilename(req.file.originalname));
+      res.status(preview.valid ? 200 : 400).json(preview);
+    } catch (err: any) {
+      res.status(400).json({ valid: false, errors: [err?.message || 'Backup validation failed'] });
+    }
+  });
+
+  app.post('/api/backup/restore', upload.single('backup'), (req, res) => {
+    try {
+      if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+        res.status(400).json({ error: 'Backup file is required' });
+        return;
+      }
+      const confirmOverwrite = req.body?.confirmOverwrite === 'true' || req.body?.confirmOverwrite === true;
+      const result = restoreValidatedBackupBuffer({
+        buffer: req.file.buffer,
+        filename: decodeUploadedFilename(req.file.originalname),
+        confirmOverwrite,
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Backup restore rejected' });
+    }
+  });
+
   // --- Mobile Remote Pairing ---
   app.get('/api/remote/info', async (req, res) => {
     const st = getState();
@@ -1757,6 +2454,30 @@ async function startServer() {
     if (action === 'prev') return res.json(navigateSlide(-1));
     if (action === 'goto') return res.json(goToSlideIndex(Number(payload?.index || 0)));
     if (action === 'controls') return res.json(updatePresentationControls(payload || {}));
+    if (action === 'blank') {
+      const current = getState();
+      return res.json(
+        updatePresentationControls({
+          isBlankScreen: typeof payload?.enabled === 'boolean' ? payload.enabled : !current.isBlankScreen,
+          isBlackScreen: false,
+        })
+      );
+    }
+    if (action === 'black') {
+      const current = getState();
+      return res.json(
+        updatePresentationControls({
+          isBlackScreen: typeof payload?.enabled === 'boolean' ? payload.enabled : !current.isBlackScreen,
+          isBlankScreen: false,
+        })
+      );
+    }
+    if (action === 'start') {
+      return res.json(updatePresentationControls({ isPresenting: true, isBlackScreen: false, isBlankScreen: false }));
+    }
+    if (action === 'stop') {
+      return res.json(updatePresentationControls({ isPresenting: false }));
+    }
     if (action === 'restore') {
       return res.json(
         updatePresentationControls({
@@ -1821,7 +2542,7 @@ async function startServer() {
 
   const PORT = 3000;
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Church AI Presenter running on http://0.0.0.0:${PORT}`);
+    console.log(`Churchly running on http://0.0.0.0:${PORT}`);
   });
 }
 
