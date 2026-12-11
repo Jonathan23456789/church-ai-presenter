@@ -123,7 +123,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   ];
 
   const mediaIcon = (type: MediaItem['media_type']) => {
-    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />;
+    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />;
     if (type === 'image') return <ImageIcon className="w-4 h-4 text-[var(--accent-secondary)] shrink-0" />;
     if (type === 'video') return <Film className="w-4 h-4 text-[var(--semantic-warning)] shrink-0" />;
     return <Volume2 className="w-4 h-4 text-[var(--semantic-danger)] shrink-0" />;
@@ -143,7 +143,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         {/* Search Input Header */}
         <div className="p-4 border-b border-[var(--border-hairline)] space-y-3 bg-[var(--bg-surface)]">
           <div className="flex items-center gap-3">
-            <Search className="w-5 h-5 text-[var(--accent-primary)] shrink-0" />
+            <Search className="w-5 h-5 text-[var(--accent-ink)] shrink-0" />
             <input
               ref={inputRef}
               type="text"
@@ -160,7 +160,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             <button
               type="button"
               onClick={() => setTranslation((tr) => (tr === 'SVD' ? 'WEB' : 'SVD'))}
-              className="px-2.5 py-1 text-xs font-mono-tabular font-semibold bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] rounded-md text-[var(--accent-primary)] transition-colors cursor-pointer"
+              className="px-2.5 py-1 text-xs font-mono-tabular font-semibold bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] rounded-md text-[var(--accent-ink)] transition-colors cursor-pointer"
             >
               {translation}
             </button>
@@ -215,7 +215,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             <>
               {data.bible.length > 0 && (
                 <section className="space-y-2">
-                  <div className="text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
+                  <div className="text-xs font-semibold text-[var(--accent-ink)] flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5" />
                     <span>
                       {lang === 'ar' ? 'الكتاب المقدس' : 'Bible Verses'} ({data.bible.length})
@@ -230,7 +230,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                           className="p-3 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-[var(--accent-primary)]">
+                            <div className="text-xs font-semibold text-[var(--accent-ink)]">
                               {title} ({v.translation_code})
                             </div>
                             <p className="text-xs text-[var(--text-secondary)] line-clamp-2 mt-0.5">{v.text}</p>
@@ -269,7 +269,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                                 );
                               }}
                               title={lang === 'ar' ? 'إضافة لبرنامج الاجتماع' : 'Add to Service'}
-                              className="p-2 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                              className="p-2 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg text-[var(--accent-ink)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
                             >
                               <ListPlus className="w-3.5 h-3.5" />
                             </button>
@@ -340,7 +340,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                               );
                             }}
                             title={lang === 'ar' ? 'إضافة لبرنامج الاجتماع' : 'Add to Service'}
-                            className="p-2 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                            className="p-2 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg text-[var(--accent-ink)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
                           >
                             <ListPlus className="w-3.5 h-3.5" />
                           </button>
@@ -420,7 +420,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                               );
                             }}
                             title={lang === 'ar' ? 'إضافة لبرنامج الاجتماع' : 'Add to Service'}
-                            className="p-2 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                            className="p-2 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg text-[var(--accent-ink)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
                           >
                             <ListPlus className="w-3.5 h-3.5" />
                           </button>

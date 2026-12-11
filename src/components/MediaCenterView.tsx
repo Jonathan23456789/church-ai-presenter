@@ -520,7 +520,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
   };
 
   const categoryIcon = (type: MediaType) => {
-    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-primary)]" />;
+    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-ink)]" />;
     if (type === 'pdf') return <FileText className="w-4 h-4 text-[var(--semantic-danger)]" />;
     if (type === 'image') return <ImageIcon className="w-4 h-4 text-[var(--accent-secondary)]" />;
     if (type === 'video') return <Film className="w-4 h-4 text-[var(--semantic-success)]" />;
@@ -549,7 +549,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
               onClick={() => setChurchModeTarget({ item: recentlyOpened[0] || items[0], slideIdx: 0 })}
               className="studio-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs rounded-lg whitespace-nowrap"
             >
-              <Maximize2 className="w-4 h-4 text-[var(--accent-primary)]" />
+              <Maximize2 className="w-4 h-4 text-[var(--accent-ink)]" />
               <span>{lang === 'ar' ? 'وضع عرض الكنيسة' : 'Church Presentation Mode'}</span>
             </button>
           )}
@@ -592,7 +592,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
 
         <div className="studio-surface rounded-2xl p-4 space-y-1">
           <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5">
-            <HardDrive className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            <HardDrive className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>{lang === 'ar' ? 'مساحة التخزين المستخدمة' : 'Storage Usage'}</span>
           </div>
           <div className="text-2xl font-bold font-mono-tabular text-[var(--text-primary)]">
@@ -621,7 +621,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
 
         <div className="studio-surface rounded-2xl p-4 space-y-1">
           <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5">
-            <Star className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            <Star className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>{lang === 'ar' ? 'المفضلة وقوائم التشغيل' : 'Favorites & Playlists'}</span>
           </div>
           <div className="text-2xl font-bold font-mono-tabular text-[var(--text-primary)]">
@@ -653,7 +653,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <UploadCloud className="w-8 h-8 text-[var(--accent-primary)] shrink-0" />
+          <UploadCloud className="w-8 h-8 text-[var(--accent-ink)] shrink-0" />
           <div className="min-w-0">
             <div className="text-sm font-semibold text-[var(--text-primary)]">
               {lang === 'ar'
@@ -677,7 +677,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
 
         {uploading && (
           <div className="w-full space-y-1.5 pt-2">
-            <div className="flex justify-between text-xs text-[var(--accent-primary)] font-mono-tabular font-semibold">
+            <div className="flex justify-between text-xs text-[var(--accent-ink)] font-mono-tabular font-semibold">
               <span>{lang === 'ar' ? 'جاري الرفع والمعالجة...' : 'Uploading & analyzing metadata...'}</span>
               <span>{uploadPct}%</span>
             </div>
@@ -810,7 +810,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
               onClick={() => setFilters((f) => ({ ...f, folderId: 'all' }))}
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
                 filters.folderId === 'all'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
                   : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -822,7 +822,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
               onClick={() => setFilters((f) => ({ ...f, folderId: 'unfiled' }))}
               className={`px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
                 filters.folderId === 'unfiled'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
                   : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -834,7 +834,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                 key={fl.id}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs border transition-colors ${
                   filters.folderId === fl.id
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
                     : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
                 }`}
               >
@@ -879,7 +879,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
               <button
                 type="submit"
                 aria-label="Create folder"
-                className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-primary)]"
+                className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-ink)]"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
               </button>
@@ -917,7 +917,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
       {/* Bulk Multi-Select Actions Bar */}
       {selectedIds.size > 0 && (
         <div className="studio-surface rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 border-[var(--accent-primary)]/45 bg-[var(--accent-tint)]">
-          <div className="text-xs font-semibold text-[var(--accent-primary)] inline-flex items-center gap-2 tabular-nums">
+          <div className="text-xs font-semibold text-[var(--accent-ink)] inline-flex items-center gap-2 tabular-nums">
             <CheckSquare className="w-4 h-4" />
             <span>
               {selectedIds.size} {lang === 'ar' ? 'ملفات محددة' : 'file(s) selected'}
@@ -1191,7 +1191,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                                 onClick={() => handleQueueMediaCue(item)}
                                 title={lang === 'ar' ? 'إضافة لقائمة الاجتماع' : 'Add to Playlist'}
                                 aria-label={`Queue ${item.title}`}
-                                className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-primary)]"
+                                className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-ink)]"
                               >
                                 <ListPlus className="w-3.5 h-3.5" />
                               </button>
@@ -1206,7 +1206,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                             setChurchModeTarget({ item, slideIdx: 0 });
                           }}
                           aria-label={`Church mode ${item.title}`}
-                          className="studio-btn-secondary p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
+                          className="studio-btn-secondary p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--accent-ink)]"
                         >
                           <Maximize2 className="w-3.5 h-3.5" />
                         </button>
@@ -1345,7 +1345,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                           onClick={() => handleQueueMediaCue(deckItem)}
                           title={lang === 'ar' ? 'إضافة لقائمة الاجتماع' : 'Add to Playlist'}
                           aria-label={`Queue ${deckItem.title}`}
-                          className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-primary)]"
+                          className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-ink)]"
                         >
                           <ListPlus className="w-3.5 h-3.5" />
                         </button>
@@ -1454,7 +1454,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                           onClick={() => handleQueueMediaCue(pdfItem)}
                           title={lang === 'ar' ? 'إضافة لقائمة الاجتماع' : 'Add to Playlist'}
                           aria-label={`Queue ${pdfItem.title}`}
-                          className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-primary)]"
+                          className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-ink)]"
                         >
                           <ListPlus className="w-3.5 h-3.5" />
                         </button>

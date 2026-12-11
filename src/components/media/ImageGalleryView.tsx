@@ -147,7 +147,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
               openLightbox(0);
               setSlideshowPlaying(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-surface-subtle)] rounded-md transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] hover:bg-[var(--bg-surface-subtle)] rounded-md transition-colors"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'عرض شرائح' : 'Slideshow'}</span>
@@ -248,7 +248,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                       onClick={() => onAddPlaylistCue(img)}
                       title={lang === 'ar' ? 'إضافة لقائمة الاجتماع' : 'Add to Playlist'}
                       aria-label={`Queue ${img.title}`}
-                      className="studio-btn-secondary p-1.5 text-[var(--accent-primary)] rounded-lg shrink-0"
+                      className="studio-btn-secondary p-1.5 text-[var(--accent-ink)] rounded-lg shrink-0"
                     >
                       <ListPlus className="w-3.5 h-3.5" />
                     </button>

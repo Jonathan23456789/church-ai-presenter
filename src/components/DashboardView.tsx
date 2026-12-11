@@ -201,18 +201,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* LIVE Monitor (6 cols) */}
         <section
           data-testid="live-monitor"
-          className="lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5"
+          className={`lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-colors ${
+            state.isPresenting && !state.isBlackScreen
+              ? 'border-[color-mix(in_srgb,var(--semantic-live)_35%,var(--border-hairline))]'
+              : ''
+          }`}
         >
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <LiveBeacon active={state.isPresenting && !state.isBlackScreen} />
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--semantic-live)]">
-                  {lang === 'ar' ? 'البث المباشر (LIVE)' : 'LIVE OUTPUT'}
+                <span className="text-xs font-bold tracking-tight text-[var(--semantic-live)]">
+                  {lang === 'ar' ? 'البث المباشر' : 'Live Output'}
                 </span>
                 {state.isFrozen && (
                   <span className="text-[11px] font-semibold text-[var(--accent-secondary)]">
-                    · {lang === 'ar' ? 'الشاشة مجمدة' : 'FROZEN'}
+                    · {lang === 'ar' ? 'مجمدة' : 'Frozen'}
                   </span>
                 )}
               </div>
@@ -261,7 +265,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)] text-[11px]">
             <span className="text-[var(--text-muted)]">
               {lang === 'ar' ? 'الانتقال:' : 'Transition:'}{' '}
               <strong className="text-[var(--text-primary)]">{state.theme.transitionType}</strong>{' '}
@@ -273,7 +277,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 )
               </span>
             </span>
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="inline-flex flex-wrap items-center gap-0.5 p-0.5 rounded-lg studio-well">
               {TRANSITION_PRESETS.map((tp) => {
                 const active = state.theme.transitionPreset === tp.id;
                 return (
@@ -281,10 +285,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     key={tp.id}
                     type="button"
                     onClick={() => onUpdateControls({ transitionPreset: tp.id })}
-                    className={`px-2 py-0.5 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
-                        : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                        ? 'bg-[var(--bg-surface)] text-[var(--accent-ink)] font-semibold shadow-[var(--shadow-sm)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {lang === 'ar' ? tp.nameAr.replace(/^(الوضع|وضع)\s+/, '') : tp.nameEn.replace(' Mode', '')}
@@ -311,8 +315,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         >
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--semantic-success)]">
-                {lang === 'ar' ? 'المعاينة والتحضير (PREVIEW)' : 'PREVIEW (NEXT)'}
+              <span className="text-xs font-bold tracking-tight text-[var(--accent-ink)]">
+                {lang === 'ar' ? 'المعاينة والتحضير' : 'Preview Next'}
               </span>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
                 {preview
@@ -473,7 +477,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-0.5">
-                          <span className={`font-medium truncate ${active ? 'text-[var(--accent-primary)]' : ''}`}>
+                          <span className={`font-medium truncate ${active ? 'text-[var(--accent-ink)]' : ''}`}>
                             {slide.subtitle || slide.title}
                           </span>
                           <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] shrink-0">
@@ -492,13 +496,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div>
                     <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-2">
                       <span className="inline-flex items-center gap-1.5 font-medium">
-                        <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        <BookOpen className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                         {lang === 'ar' ? 'نتائج الكتاب المقدس' : 'Scripture Matches'}
                       </span>
                       <button
                         type="button"
                         onClick={() => onNavigateTab('bible')}
-                        className="text-[var(--accent-primary)] hover:underline cursor-pointer"
+                        className="text-[var(--accent-ink)] hover:underline cursor-pointer"
                       >
                         {lang === 'ar' ? 'فتح المكتبة' : 'Open Bible'}
                       </button>
@@ -512,7 +516,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             className="p-2.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] flex items-start justify-between gap-2"
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
+                              <div className="text-xs font-semibold text-[var(--accent-ink)] tabular-nums">
                                 {refLabel}
                               </div>
                               <p className="text-xs text-[var(--text-secondary)] line-clamp-2 mt-0.5">{v.text}</p>
@@ -576,7 +580,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onNavigateTab('hymns')}
-                        className="text-[var(--accent-primary)] hover:underline cursor-pointer"
+                        className="text-[var(--accent-ink)] hover:underline cursor-pointer"
                       >
                         {lang === 'ar' ? 'فتح الترانيم' : 'Open Hymns'}
                       </button>
@@ -659,7 +663,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('voice')}
-            className="text-xs font-medium text-[var(--accent-primary)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            className="text-xs font-medium text-[var(--accent-ink)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
           >
             {lang === 'ar' ? 'لوحة المساعد الصوتي' : 'Open AI Voice Console'}
           </button>
@@ -679,7 +683,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span>
                       {sug.intent} · {Math.round(sug.confidence * 100)}%
                     </span>
-                    <span className="font-mono-tabular font-semibold text-[var(--accent-primary)]">
+                    <span className="font-mono-tabular font-semibold text-[var(--accent-ink)]">
                       {sug.referenceLabel}
                     </span>
                   </div>
@@ -718,7 +722,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <section className="lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[var(--accent-primary)]" />
+              <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
               <span className="text-xs font-bold text-[var(--text-primary)]">
                 {lang === 'ar' ? 'شاشة المنصة ومؤقت الخدمة' : 'Stage Display & Service Timer'}
               </span>
@@ -736,7 +740,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 studio-well rounded-xl px-3.5 py-2.5">
             <span
               className={`text-xl font-bold font-mono-tabular ${
-                timerInfo?.isOvertime ? 'text-[var(--semantic-danger)]' : 'text-[var(--accent-primary)]'
+                timerInfo?.isOvertime ? 'text-[var(--semantic-danger)]' : 'text-[var(--accent-ink)]'
               }`}
             >
               {timerInfo ? formatMinutesSeconds(timerInfo.displaySec) : '30:00'}
@@ -777,7 +781,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
             <button
               type="submit"
-              className="studio-btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
+              className="studio-btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-ink)] hover:border-[var(--accent-primary)] cursor-pointer"
             >
               {lang === 'ar' ? 'إرسال' : 'Send'}
             </button>
@@ -787,7 +791,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <section className="lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[var(--accent-primary)]" />
+              <Calendar className="w-4 h-4 text-[var(--accent-ink)]" />
               <span className="text-xs font-bold text-[var(--text-primary)]">
                 {lang === 'ar' ? 'المناسبات الكنسية القادمة' : 'Upcoming Church Events'}
               </span>
@@ -810,7 +814,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className="font-semibold text-[var(--text-primary)] truncate">{ev.title}</div>
                     <div className="text-[11px] text-[var(--text-secondary)] truncate">{ev.location}</div>
                   </div>
-                  <span className="font-mono-tabular text-[11px] font-medium text-[var(--accent-primary)] shrink-0">
+                  <span className="font-mono-tabular text-[11px] font-medium text-[var(--accent-ink)] shrink-0">
                     {ev.event_date} · {ev.start_time}
                   </span>
                 </div>

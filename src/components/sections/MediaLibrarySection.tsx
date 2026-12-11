@@ -224,7 +224,7 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
                           );
                         }}
                         aria-label={`Add ${h.title} to service`}
-                        className="studio-btn-secondary p-1.5 text-[var(--accent-primary)] rounded-lg"
+                        className="studio-btn-secondary p-1.5 text-[var(--accent-ink)] rounded-lg"
                       >
                         <ListPlus className="w-3.5 h-3.5" />
                       </button>

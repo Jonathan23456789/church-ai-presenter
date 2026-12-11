@@ -128,10 +128,13 @@ export const MobileRemotePage: React.FC = () => {
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
           </div>
-          <p className="text-xs text-[var(--text-secondary)] text-center leading-relaxed">
-            أدخل رمز الربط المكون من ٦ أرقام الظاهر على شاشة الكمبيوتر على نفس شبكة الواي فاي.
-            <br />
-            Enter the 6-digit pairing code shown on the operator computer over local Wi-Fi.
+          <p className="text-xs text-[var(--text-secondary)] text-center leading-relaxed space-y-1">
+            <span dir="rtl" className="block">
+              أدخل رمز الربط المكون من ٦ أرقام الظاهر على شاشة الكمبيوتر على نفس شبكة الواي فاي.
+            </span>
+            <span dir="ltr" className="block text-[var(--text-muted)]">
+              Enter the 6-digit pairing code shown on the operator computer over local Wi-Fi.
+            </span>
           </p>
           <input
             type="text"
@@ -141,7 +144,8 @@ export const MobileRemotePage: React.FC = () => {
             onChange={(e) => setCodeInput(e.target.value)}
             placeholder="000000"
             aria-label="Pairing Code"
-            className="w-full text-center font-mono-tabular text-2xl tracking-[0.25em] bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl py-3 text-[var(--accent-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+            dir="ltr"
+            className="w-full text-center font-mono-tabular text-2xl tracking-[0.25em] bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl py-3 text-[var(--accent-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
           />
           {(pairError || authError) && (
             <p className="text-xs text-[var(--semantic-danger)] text-center font-medium">
@@ -156,7 +160,7 @@ export const MobileRemotePage: React.FC = () => {
           </button>
           <div className="text-center text-[10px] text-[var(--text-muted)] pt-1 space-y-0.5">
             <p className="font-medium text-[var(--text-secondary)]">Churchly</p>
-            <p>© 2026 Jonathan. All Rights Reserved.</p>
+            <p dir="ltr">© 2026 Jonathan. All Rights Reserved.</p>
           </div>
         </form>
       </div>
@@ -199,7 +203,7 @@ export const MobileRemotePage: React.FC = () => {
         {/* Current Live Slide Display */}
         <section className="studio-surface rounded-2xl p-4 space-y-2">
           <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-            <span className="font-semibold text-[var(--accent-primary)] truncate">
+            <span className="font-semibold text-[var(--accent-ink)] truncate">
               {currentSlide?.title || state?.activeTitle || 'Ready'}
             </span>
             <span className="font-mono-tabular shrink-0">
@@ -248,7 +252,7 @@ export const MobileRemotePage: React.FC = () => {
         {isMediaPlayback && state && (
           <section className="studio-surface !border-[var(--accent-primary)]/40 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[var(--accent-primary)]">
+              <span className="font-semibold text-[var(--accent-ink)]">
                 {state.activeItemType === 'audio' ? 'التحكم في الصوت المعروض' : 'التحكم في الفيديو المعروض'}
               </span>
               <span className="font-mono-tabular text-[var(--text-secondary)]">
@@ -325,7 +329,7 @@ export const MobileRemotePage: React.FC = () => {
             onClick={() => sendCommand('blank')}
             className={`min-h-[44px] flex items-center justify-center gap-1.5 border rounded-xl text-xs font-medium cursor-pointer transition-colors ${
               state?.isBlankScreen
-                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
                 : 'studio-btn-secondary'
             }`}
           >
@@ -383,7 +387,7 @@ export const MobileRemotePage: React.FC = () => {
         {state && state.slides.length > 0 && (
           <section className="studio-surface rounded-2xl p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[var(--accent-primary)]">اختيار شريحة / Slide Selector</span>
+              <span className="font-semibold text-[var(--accent-ink)]">اختيار شريحة / Slide Selector</span>
               <span className="font-mono-tabular text-[var(--text-secondary)]">{state.slides.length}</span>
             </div>
             <div className="flex gap-2 overflow-x-auto pb-1">
@@ -399,7 +403,7 @@ export const MobileRemotePage: React.FC = () => {
                       : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  <div className="text-[10px] font-mono-tabular font-semibold text-[var(--accent-primary)]">
+                  <div className="text-[10px] font-mono-tabular font-semibold text-[var(--accent-ink)]">
                     #{idx + 1}
                   </div>
                   <div className="text-[11px] font-medium truncate mt-0.5">{sl.label || sl.title}</div>
@@ -458,7 +462,7 @@ export const MobileRemotePage: React.FC = () => {
                         </div>
                       )}
                     </div>
-                    <span className="text-[11px] font-semibold text-[var(--accent-primary)] shrink-0">عرض</span>
+                    <span className="text-[11px] font-semibold text-[var(--accent-ink)] shrink-0">عرض</span>
                   </button>
                 ))
               )}
@@ -502,7 +506,7 @@ export const MobileRemotePage: React.FC = () => {
                         }
                         className="studio-well w-full text-start p-3 rounded-xl hover:border-[var(--accent-primary)] cursor-pointer transition-colors"
                       >
-                        <div className="text-xs font-semibold text-[var(--accent-primary)]">
+                        <div className="text-xs font-semibold text-[var(--accent-ink)]">
                           {v.translation_code === 'SVD' ? v.book_name_ar : v.book_name_en} {v.chapter}:{v.verse}
                         </div>
                         <div className="text-xs text-[var(--text-secondary)] line-clamp-2 mt-0.5">{v.text}</div>
@@ -528,8 +532,8 @@ export const MobileRemotePage: React.FC = () => {
       </main>
       <footer className="mt-8 text-center text-[11px] text-[var(--text-muted)] space-y-0.5">
         <p className="font-medium text-[var(--text-secondary)]">Churchly</p>
-        <p>Created and developed by Jonathan.</p>
-        <p className="text-[var(--accent-primary)] font-medium">© 2026 Jonathan. All Rights Reserved.</p>
+        <p dir="ltr">Created and developed by Jonathan.</p>
+        <p dir="ltr">© 2026 Jonathan. All Rights Reserved.</p>
       </footer>
     </div>
   );

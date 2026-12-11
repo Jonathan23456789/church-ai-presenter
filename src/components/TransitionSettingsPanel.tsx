@@ -10,7 +10,6 @@ import {
   RotateCcw,
   Shuffle,
   Sliders,
-  Sparkles,
   Wand2,
   X,
 } from 'lucide-react';
@@ -274,7 +273,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
       <section className="studio-surface rounded-2xl p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Wand2 className="w-4 h-4 text-[var(--accent-primary)]" />
+            <Wand2 className="w-4 h-4 text-[var(--accent-ink)]" />
             <h2 className="text-sm font-bold text-[var(--text-primary)]">
               {lang === 'ar'
                 ? 'أوضاع الانتقالات الذكية (5 قوالب احترافية)'
@@ -308,7 +307,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
                   <span className="text-xs font-semibold text-[var(--text-primary)]">
                     {lang === 'ar' ? preset.nameAr : preset.nameEn}
                   </span>
-                  <span className="text-[11px] font-mono-tabular font-semibold text-[var(--accent-primary)] shrink-0">
+                  <span className="text-[11px] font-mono-tabular font-semibold text-[var(--accent-ink)] shrink-0">
                     {preset.durationMs}ms
                   </span>
                 </div>
@@ -429,7 +428,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
         {/* Right: Precision Controls & Scope Application (6 cols) */}
         <section className="lg:col-span-6 studio-surface rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-[var(--accent-primary)]" />
+            <Sliders className="w-4 h-4 text-[var(--accent-ink)]" />
             <h3 className="text-sm font-bold text-[var(--text-primary)]">
               {lang === 'ar' ? 'إعدادات التوقيت والاتجاه والتطبيق' : 'Timing, Direction & Scope Controls'}
             </h3>
@@ -492,7 +491,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
           <div>
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>{lang === 'ar' ? 'مدة الانتقال (150ms – 2000ms)' : 'Transition Duration (150ms – 2000ms)'}</span>
-              <span className="font-mono-tabular font-semibold text-[var(--accent-primary)]" data-testid="transition-duration-value">
+              <span className="font-mono-tabular font-semibold text-[var(--accent-ink)]" data-testid="transition-duration-value">
                 {selectedType === 'none' ? (lang === 'ar' ? '0ms (فوري)' : '0ms (Instant)') : `${durationMs}ms`}
               </span>
             </div>
@@ -543,7 +542,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               />
               <span className="text-xs text-[var(--text-primary)] leading-snug">
                 <span className="font-medium inline-flex items-center gap-1">
-                  <Shuffle className="w-3 h-3 text-[var(--accent-primary)]" />
+                  <Shuffle className="w-3 h-3 text-[var(--accent-ink)]" />
                   {lang === 'ar' ? 'تنقل عشوائي متوازن' : 'Random Mode'}
                 </span>
                 <span className="text-[11px] text-[var(--text-secondary)] block">
@@ -592,7 +591,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               onClick={handleApplyCurrentSlide}
               className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-lg whitespace-nowrap shrink-0 disabled:opacity-40"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
+              <Sliders className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
               <span>
                 {lang === 'ar'
                   ? `تخصيص للشريحة #${deckSlideIndex + 1}`
@@ -616,7 +615,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
       <section className="studio-surface rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Film className="w-4 h-4 text-[var(--accent-primary)]" />
+            <Film className="w-4 h-4 text-[var(--accent-ink)]" />
             <h3 className="text-sm font-bold text-[var(--text-primary)]">
               {lang === 'ar'
                 ? 'معرض الانتقالات الاحترافية (20 انتقالاً مصنفاً)'
@@ -702,7 +701,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
       <section className="studio-surface rounded-2xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Compass className="w-4 h-4 text-[var(--accent-primary)]" />
+            <Compass className="w-4 h-4 text-[var(--accent-ink)]" />
             <h3 className="text-sm font-bold text-[var(--text-primary)]">
               {lang === 'ar'
                 ? 'انتقالات مخصصة لكل شريحة على حدة'
@@ -764,7 +763,7 @@ export const TransitionSettingsPanel: React.FC<TransitionSettingsPanelProps> = (
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-                    <span className="font-mono-tabular font-semibold text-[var(--accent-primary)] me-1.5">
+                    <span className="font-mono-tabular font-semibold text-[var(--accent-ink)] me-1.5">
                       #{idx + 1}
                     </span>
                     {s.label || s.subtitle || s.title}

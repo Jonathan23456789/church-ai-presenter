@@ -865,7 +865,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                           onClick={() => (editingSlides ? setEditingSlides(false) : startSlideDivisionEditor())}
                           className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-xl whitespace-nowrap shrink-0 cursor-pointer ${
                             editingSlides
-                              ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/50 text-[var(--accent-primary)] font-semibold'
+                              ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/50 text-[var(--accent-ink)] font-semibold'
                               : 'studio-btn-secondary'
                           }`}
                         >
@@ -894,7 +894,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                     {/* Audio Playback & Custom Recording Indexer */}
                     <div className="mb-4 p-3.5 studio-well rounded-xl space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-primary)]">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]">
                           <Volume2 className="w-3.5 h-3.5" />
                           <span>
                             {lang === 'ar' ? 'الصوت والبصمة اللحنية' : 'Hymn Audio & Melody Profile'} (
@@ -1093,7 +1093,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2 text-xs mb-2">
-                                <span className="font-semibold text-[var(--accent-primary)]">
+                                <span className="font-semibold text-[var(--accent-ink)]">
                                   {slide.label} ({slide.section_type})
                                 </span>
                                 <span
@@ -1330,7 +1330,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                     className="block w-full text-xs text-[var(--text-secondary)] file:me-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-[var(--border-hairline)] file:bg-[var(--bg-surface)] file:text-[var(--text-primary)] file:font-medium cursor-pointer"
                   />
                   {selectedFile && (
-                    <div className="text-xs text-[var(--accent-primary)] font-mono-tabular">
+                    <div className="text-xs text-[var(--accent-ink)] font-mono-tabular">
                       {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
                     </div>
                   )}
@@ -1394,7 +1394,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
 
             {importReport && (
               <div className="p-4 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-primary)]/35 space-y-2 text-xs">
-                <div className="flex items-center justify-between font-semibold text-[var(--accent-primary)]">
+                <div className="flex items-center justify-between font-semibold text-[var(--accent-ink)]">
                   <span className="inline-flex items-center gap-1.5">
                     <CopyCheck className="w-4 h-4" />
                     {lang === 'ar' ? 'تقرير الاستيراد المفصل' : 'Detailed Import Report'}

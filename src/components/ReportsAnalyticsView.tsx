@@ -44,7 +44,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
       <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-[var(--accent-primary)]" />
+            <BarChart3 className="w-5 h-5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'التقارير وإحصائيات الخدمة الفعلية' : 'Service Reports & Analytics'}</span>
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -99,7 +99,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
             ].map((k) => (
               <div key={k.label} className="studio-surface rounded-xl p-4">
                 <div className="text-[11px] font-medium text-[var(--text-secondary)]">{k.label}</div>
-                <div className="text-2xl font-bold font-mono-tabular text-[var(--accent-primary)] mt-1">
+                <div className="text-2xl font-bold font-mono-tabular text-[var(--accent-ink)] mt-1">
                   {k.val}
                 </div>
               </div>
@@ -110,7 +110,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
             {/* Top Hymns */}
             <section className="studio-surface rounded-2xl p-5 space-y-3">
               <h3 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <Music className="w-4 h-4 text-[var(--accent-primary)]" />
+                <Music className="w-4 h-4 text-[var(--accent-ink)]" />
                 <span>{isAr ? 'أكثر الترانيم استخداماً' : 'Most Used Hymns'}</span>
               </h3>
               {report.topHymns.length === 0 ? (
@@ -125,7 +125,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
                       className="studio-well px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-xs"
                     >
                       <span className="text-[var(--text-primary)] truncate">{h.title}</span>
-                      <span className="font-mono-tabular font-semibold text-[var(--accent-primary)] shrink-0">
+                      <span className="font-mono-tabular font-semibold text-[var(--accent-ink)] shrink-0">
                         {h.use_count}×
                       </span>
                     </div>
@@ -137,7 +137,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
             {/* Top Bible Passages */}
             <section className="studio-surface rounded-2xl p-5 space-y-3">
               <h3 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-[var(--accent-primary)]" />
+                <BookOpen className="w-4 h-4 text-[var(--accent-ink)]" />
                 <span>{isAr ? 'أكثر المقاطع الكتابية عرضاً' : 'Most Presented Scripture Passages'}</span>
               </h3>
               {report.topBiblePassages.length === 0 ? (
@@ -166,7 +166,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
             {/* Recent Media Usage */}
             <section className="studio-surface rounded-2xl p-5 space-y-3">
               <h3 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <FolderOpen className="w-4 h-4 text-[var(--accent-primary)]" />
+                <FolderOpen className="w-4 h-4 text-[var(--accent-ink)]" />
                 <span>{isAr ? 'الوسائط المستخدمة مؤخراً' : 'Recently Used Media'}</span>
               </h3>
               {report.recentMedia.length === 0 ? (
@@ -198,7 +198,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
             {/* Recent Services & Upcoming Calendar */}
             <section className="studio-surface rounded-2xl p-5 space-y-3">
               <h3 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-[var(--accent-primary)]" />
+                <Calendar className="w-4 h-4 text-[var(--accent-ink)]" />
                 <span>{isAr ? 'أحدث الخدمات والمناسبات القادمة' : 'Recent Services & Upcoming Events'}</span>
               </h3>
               {report.recentServices.length === 0 && report.upcomingEvents.length === 0 ? (
@@ -213,7 +213,7 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({ lang
                       className="studio-well px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-xs"
                     >
                       <span className="text-[var(--text-primary)] truncate">{srv.title}</span>
-                      <span className="font-mono-tabular font-semibold text-[var(--accent-primary)] shrink-0">
+                      <span className="font-mono-tabular font-semibold text-[var(--accent-ink)] shrink-0">
                         {formatMinutesSeconds(srv.total_duration_sec)}
                       </span>
                     </div>

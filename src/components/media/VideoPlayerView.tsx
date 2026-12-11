@@ -464,7 +464,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                       aria-label="Toggle subtitles"
                       className={`p-2 rounded-lg border transition-colors ${
                         subtitlesEnabled
-                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)]'
                           : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-muted)]'
                       }`}
                     >
@@ -503,7 +503,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenChurchMode(activeVideo)}
-                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg text-[var(--accent-primary)] whitespace-nowrap"
+                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg text-[var(--accent-ink)] whitespace-nowrap"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'عرض الكنيسة' : 'Church Mode'}</span>
@@ -570,7 +570,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActivePlaylistId(null)}
-                className="text-[11px] text-[var(--accent-primary)] hover:underline font-medium"
+                className="text-[11px] text-[var(--accent-ink)] hover:underline font-medium"
               >
                 {lang === 'ar' ? 'عرض كل الفيديوهات' : 'All Videos'}
               </button>

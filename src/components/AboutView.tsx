@@ -10,7 +10,7 @@ export const AboutView: React.FC<AboutViewProps> = ({ lang }) => {
   return (
     <div className="max-w-2xl studio-surface rounded-2xl p-6 space-y-6 text-[var(--text-primary)]">
       <div className="flex items-center gap-4">
-        <div className="w-12 h-12 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-primary)]/40 flex items-center justify-center text-[var(--accent-primary)] font-bold text-xl shrink-0">
+        <div className="w-12 h-12 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-primary)]/40 flex items-center justify-center text-[var(--accent-ink)] font-bold text-xl shrink-0">
           C
         </div>
         <div>
@@ -39,7 +39,7 @@ export const AboutView: React.FC<AboutViewProps> = ({ lang }) => {
           </div>
           <div className="flex justify-between gap-4">
             <span className="text-[var(--text-muted)]">{lang === 'ar' ? 'المطور / المنشئ' : 'Created & Developed By'}</span>
-            <span className="font-semibold text-[var(--accent-primary)]">Jonathan</span>
+            <span className="font-semibold text-[var(--accent-ink)]">Jonathan</span>
           </div>
           <div className="flex justify-between gap-4">
             <span className="text-[var(--text-muted)]">{lang === 'ar' ? 'حقوق النشر' : 'Copyright'}</span>
@@ -51,7 +51,7 @@ export const AboutView: React.FC<AboutViewProps> = ({ lang }) => {
       <div className="pt-4 border-t border-[var(--border-hairline)] text-center text-xs text-[var(--text-muted)] space-y-1">
         <p className="font-semibold text-[var(--text-primary)]">Churchly</p>
         <p>Created and developed by Jonathan.</p>
-        <p className="text-[var(--accent-primary)] font-medium">© 2026 Jonathan. All Rights Reserved.</p>
+        <p className="text-[var(--accent-ink)] font-medium">© 2026 Jonathan. All Rights Reserved.</p>
       </div>
     </div>
   );

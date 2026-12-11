@@ -205,7 +205,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
       <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Megaphone className="w-5 h-5 text-[var(--accent-primary)]" />
+            <Megaphone className="w-5 h-5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'نظام الإعلانات الكنسية' : 'Church Announcements Studio'}</span>
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -255,7 +255,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                     <div className="text-xs font-bold text-[var(--text-primary)] truncate">{item.title}</div>
                     <div className="text-[11px] text-[var(--text-secondary)] line-clamp-1">{item.body}</div>
                   </div>
-                  <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[var(--accent-tint)] text-[var(--accent-primary)] font-semibold shrink-0">
+                  <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold shrink-0">
                     {item.display_duration_sec}s
                   </span>
                 </div>
@@ -416,7 +416,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
 
             {/* Live Slide Preview */}
             <div className="lg:col-span-6 flex flex-col justify-between gap-3">
-              <div className="text-xs font-bold text-[var(--accent-primary)]">
+              <div className="text-xs font-bold text-[var(--accent-ink)]">
                 {isAr ? 'معاينة الشريحة المباشرة' : 'Live Slide Preview'}
               </div>
               <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10]">
@@ -437,7 +437,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                   onClick={saveAnnouncement}
                   className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
                 >
-                  <Save className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <Save className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   <span>{isAr ? 'حفظ' : 'Save'}</span>
                 </button>
                 <button

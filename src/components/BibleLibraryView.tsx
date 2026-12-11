@@ -361,7 +361,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 compareMode
                   ? 'bg-[var(--semantic-success)] text-white shadow-[var(--shadow-sm)]'
-                  : 'text-[var(--accent-primary)] hover:bg-[var(--bg-surface-hover)]'
+                  : 'text-[var(--accent-ink)] hover:bg-[var(--bg-surface-hover)]'
               }`}
             >
               {lang === 'ar' ? 'مقارنة SVD | WEB' : 'Compare SVD | WEB'}
@@ -455,7 +455,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                 {favorites.map((fav, idx) => (
                   <div key={idx} className="p-3.5 studio-well rounded-xl flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
+                      <div className="text-xs font-semibold text-[var(--accent-ink)] tabular-nums">
                         {fav.translation_code === 'SVD' ? fav.book_name_ar : fav.book_name_en} {fav.chapter}:{fav.verse} · {fav.translation_code}
                       </div>
                       <p className="text-sm text-[var(--text-primary)] mt-1 leading-relaxed">{fav.text}</p>
@@ -509,7 +509,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddSelectedToCollection(c.id)}
-                        className="px-2.5 py-1 text-xs font-medium bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--accent-primary)]/25 rounded-lg hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                        className="px-2.5 py-1 text-xs font-medium bg-[var(--accent-tint)] text-[var(--accent-ink)] border border-[var(--accent-primary)]/25 rounded-lg hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
                       >
                         {lang === 'ar' ? '+ إضافة التحديد الحالي' : '+ Add Current'}
                       </button>
@@ -526,7 +526,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                             setSelectedVerseNums([item.verse_start]);
                             setSidePanel('chapter');
                           }}
-                          className="block w-full text-start text-xs text-[var(--text-secondary)] hover:text-[var(--accent-primary)] py-1 transition-colors cursor-pointer"
+                          className="block w-full text-start text-xs text-[var(--text-secondary)] hover:text-[var(--accent-ink)] py-1 transition-colors cursor-pointer"
                         >
                           {item.translation_code === 'SVD' ? item.book_name_ar : item.book_name_en} {item.chapter}:{item.verse_start}
                           {item.verse_end > item.verse_start ? `-${item.verse_end}` : ''} · {item.translation_code}
@@ -563,7 +563,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                           setSelectedVerseNums([v.verse]);
                           setSearchResults(null);
                         }}
-                        className="text-xs font-semibold text-[var(--accent-primary)] hover:underline tabular-nums cursor-pointer"
+                        className="text-xs font-semibold text-[var(--accent-ink)] hover:underline tabular-nums cursor-pointer"
                       >
                         {translation === 'SVD' ? v.book_name_ar : v.book_name_en} {v.chapter}:{v.verse}
                       </button>
@@ -650,7 +650,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                     onClick={() => setCombineOnSlide((c) => !c)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       combineOnSlide
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/40 text-[var(--accent-primary)] font-semibold'
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/40 text-[var(--accent-ink)] font-semibold'
                         : 'studio-btn-secondary'
                     }`}
                   >
@@ -725,29 +725,40 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                 ))}
               </div>
 
-              {/* Recent Bible Usage Quick Chips */}
+              {/* Recent Bible Usage Quick Links (deduplicated, unboxed editorial style) */}
               {recentUsage.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pb-3 mb-3 border-b border-[var(--border-hairline)] text-[11px]">
-                  <span className="text-[var(--text-muted)] font-medium">{lang === 'ar' ? 'الأكثر استخداماً:' : 'Recent:'}</span>
-                  {recentUsage.map((u, idx) => (
-                    <button
-                      key={`${u.ref_label}-${idx}`}
-                      type="button"
-                      onClick={() => {
-                        setSelectedBook(u.book_code);
-                        setSelectedChapter(u.chapter);
-                        setSelectedVerseNums([u.verse_start]);
-                      }}
-                      className="px-2.5 py-0.5 rounded-lg bg-[var(--accent-tint)] border border-[var(--accent-primary)]/20 text-[var(--accent-primary)] font-medium hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
-                    >
-                      {u.ref_label} ({u.usage_count}×)
-                    </button>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-3 mb-3 border-b border-[var(--border-hairline)] text-xs">
+                  <span className="text-[var(--text-muted)] font-medium">
+                    {lang === 'ar' ? 'الأكثر استخداماً:' : 'Recent:'}
+                  </span>
+                  {Array.from(new Map(recentUsage.map((u) => [u.ref_label, u])).values()).map((u, idx, arr) => (
+                    <React.Fragment key={`${u.ref_label}-${idx}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBook(u.book_code);
+                          setSelectedChapter(u.chapter);
+                          setSelectedVerseNums([u.verse_start]);
+                        }}
+                        className="text-[var(--accent-ink)] font-medium hover:underline transition-colors cursor-pointer"
+                      >
+                        {u.ref_label}{' '}
+                        <span className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                          ({u.usage_count}×)
+                        </span>
+                      </button>
+                      {idx < arr.length - 1 && (
+                        <span className="text-[var(--border-strong)]" aria-hidden="true">
+                          ·
+                        </span>
+                      )}
+                    </React.Fragment>
                   ))}
                 </div>
               )}
 
-              {/* Verses List (Single OR Side-by-Side Comparison) */}
-              <div className="flex-1 overflow-y-auto max-h-[420px] space-y-2 pe-1">
+              {/* Editorial Verses Stream (Single OR Side-by-Side Comparison) */}
+              <div className="flex-1 overflow-y-auto max-h-[440px] divide-y divide-[var(--border-hairline)] pe-1">
                 {loadingChapter ? (
                   <div className="text-sm text-[var(--text-secondary)] py-8 text-center">
                     {lang === 'ar' ? 'جاري تحميل الإصحاح...' : 'Loading chapter...'}
@@ -759,14 +770,14 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                       <div
                         key={row.verse}
                         onClick={() => toggleVerseSelection(row.verse)}
-                        className={`p-3.5 rounded-xl border cursor-pointer transition-colors space-y-2 ${
+                        className={`px-3 py-3.5 cursor-pointer transition-colors space-y-2 ${
                           selected
-                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45'
-                            : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                            ? 'bg-[var(--accent-tint)] rounded-xl'
+                            : 'hover:bg-[var(--bg-surface-subtle)]/70'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono-tabular text-xs font-bold text-[var(--accent-primary)]">
+                          <span className="font-mono-tabular text-xs font-bold text-[var(--accent-sanctuary)]">
                             {row.bookNameAr} / {row.bookNameEn} {selectedChapter}:{row.verse}
                           </span>
                           <button
@@ -781,7 +792,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                           </button>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                          <p dir="rtl" className="text-base font-scripture-ar text-[var(--text-primary)] leading-relaxed border-e border-[var(--border-hairline)] pe-3">
+                          <p dir="rtl" className="text-base font-scripture-ar text-[var(--text-primary)] leading-[1.85] border-e border-[var(--border-hairline)] pe-3">
                             {row.svdText}
                           </p>
                           <p dir="ltr" className="text-sm text-[var(--text-secondary)] leading-relaxed">
@@ -799,24 +810,24 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                     return (
                       <div
                         key={v.id}
-                        className={`p-3.5 rounded-xl border transition-colors flex items-start justify-between gap-3 ${
+                        className={`px-3 py-3.5 transition-colors flex items-start justify-between gap-3 ${
                           selected
-                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45'
-                            : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                            ? 'bg-[var(--accent-tint)] rounded-xl'
+                            : 'hover:bg-[var(--bg-surface-subtle)]/70'
                         }`}
                       >
                         <button
                           type="button"
                           onClick={() => toggleVerseSelection(v.verse)}
                           dir={translation === 'SVD' ? 'rtl' : 'ltr'}
-                          className="flex-1 text-start flex items-baseline gap-2.5 cursor-pointer"
+                          className="flex-1 text-start flex items-baseline gap-3 cursor-pointer"
                         >
-                          <span className="font-mono-tabular text-xs font-bold text-[var(--accent-primary)] shrink-0">
+                          <span className="font-mono-tabular text-xs font-bold text-[var(--accent-sanctuary)] min-w-[1.5rem] shrink-0">
                             {v.verse}
                           </span>
                           <span
-                            className={`text-[var(--text-primary)] leading-relaxed ${
-                              translation === 'SVD' ? 'font-scripture-ar text-lg' : 'text-sm'
+                            className={`text-[var(--text-primary)] ${
+                              translation === 'SVD' ? 'font-scripture-ar text-[18px] leading-[1.9]' : 'text-[14.5px] leading-relaxed'
                             }`}
                           >
                             {v.text}
@@ -837,7 +848,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                             onClick={() => handleToggleFav(v)}
                             aria-label={`Favorite verse ${v.verse}`}
                             className={`p-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer ${
-                              fav ? 'text-[var(--semantic-warning)]' : 'text-[var(--text-muted)]'
+                              fav ? 'text-[var(--accent-sanctuary)]' : 'text-[var(--text-muted)]'
                             }`}
                           >
                             <Star className="w-3.5 h-3.5" fill={fav ? 'currentColor' : 'none'} />

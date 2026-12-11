@@ -60,7 +60,7 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
           onClick={onFullscreenProjector}
           className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+          <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
           <span>{lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}</span>
         </button>
 
@@ -83,6 +83,8 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
           <strong className="text-[var(--text-primary)] font-mono-tabular">{state.connectedProjectors}</strong>
         </span>
       </div>
+
+      <span className="hidden xl:block w-px h-6 bg-[var(--border-hairline)] shrink-0" aria-hidden="true" />
 
       {/* Slide Navigation & Go Live */}
       <div className="flex flex-wrap items-center gap-2">
@@ -119,6 +121,8 @@ export const OperatorProjectorToolbar: React.FC<OperatorProjectorToolbarProps> =
           </button>
         )}
       </div>
+
+      <span className="hidden xl:block w-px h-6 bg-[var(--border-hairline)] shrink-0" aria-hidden="true" />
 
       {/* Output Overrides: Black, Clear Text, Freeze, Hide/Show */}
       <div className="flex flex-wrap items-center gap-1.5">

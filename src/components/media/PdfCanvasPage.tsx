@@ -186,7 +186,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
       <div className="w-full max-w-5xl h-[86vh] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] flex flex-col overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <FileText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+            <FileText className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
             <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">{item.title}</h3>
             <span className="text-xs font-mono-tabular text-[var(--text-secondary)]">
               {pageNumber} / {totalPages}

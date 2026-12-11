@@ -5,8 +5,8 @@ import {
   ListChecks,
   Mic,
   Monitor,
+  Palette,
   Save,
-  Sparkles,
   X,
   Zap,
 } from 'lucide-react';
@@ -228,7 +228,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
                   onClick={() => openEditor('live')}
                   className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   <span>{lang === 'ar' ? 'تعديل نص المباشر' : 'Edit Live Text'}</span>
                 </button>
               )}
@@ -253,7 +253,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
               onClick={onJumpToThemes}
               className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <Palette className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span>{lang === 'ar' ? 'الخلفيات والخطوط' : 'Background & Theme'}</span>
             </button>
           </div>

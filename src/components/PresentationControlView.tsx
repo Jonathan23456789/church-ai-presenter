@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, FilePlus2, ListPlus, Sparkles } from 'lucide-react';
+import { Eye, FilePlus2, ListPlus, Palette } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
 import { OperatorProjectorToolbar } from './OperatorProjectorToolbar';
 import { LiveVideoRemoteStrip } from './LiveVideoRemoteStrip';
@@ -173,7 +173,7 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
           {/* 5 Built-In Professional Worship Themes */}
           <div className="studio-surface rounded-2xl p-5 space-y-3">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
+              <Palette className="w-4 h-4 text-[var(--accent-ink)]" />
               <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 {lang === 'ar' ? 'قوالب العرض الكنسي الجاهزة (5 ثيمات)' : 'Built-in Sanctuary Themes (5 Presets)'}
               </h3>
@@ -261,7 +261,7 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
                   <button
                     type="button"
                     onClick={onOpenTransitionGallery}
-                    className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline"
+                    className="text-[11px] font-semibold text-[var(--accent-ink)] hover:underline"
                   >
                     {lang === 'ar' ? 'معرض الانتقالات (20)' : 'Gallery (20)'}
                   </button>
@@ -491,7 +491,7 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
       {/* Custom Slide Creator */}
       <section className="studio-surface rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-4">
-          <FilePlus2 className="w-4 h-4 text-[var(--accent-primary)]" />
+          <FilePlus2 className="w-4 h-4 text-[var(--accent-ink)]" />
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
             {lang === 'ar' ? 'إنشاء وعرض شريحة مخصصة (إعلان / عنوان عظة / آية مخصصة)' : 'Custom Slide Builder'}
           </h3>

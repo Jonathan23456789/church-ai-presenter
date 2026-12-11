@@ -147,13 +147,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ lang, onReplay }) => {
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <CalendarCheck className="w-4 h-4 text-[var(--accent-primary)]" />
+                        <CalendarCheck className="w-4 h-4 text-[var(--accent-ink)]" />
                         <span className="text-sm font-bold text-[var(--text-primary)]">{srv.title}</span>
                       </div>
                       <div className="text-[11px] text-[var(--text-muted)] mt-1 font-mono-tabular flex flex-wrap items-center gap-2">
                         <span>{srv.completed_at}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-semibold text-[var(--accent-primary)]">
+                        <span className="font-semibold text-[var(--accent-ink)]">
                           {formatMinutesSeconds(srv.total_duration_sec)}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -201,7 +201,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ lang, onReplay }) => {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                      <span className="text-[var(--accent-primary)] font-semibold uppercase">{item.item_type}</span>
+                      <span className="text-[var(--accent-ink)] font-semibold uppercase">{item.item_type}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">{item.presented_at}</span>
                       <span aria-hidden="true">·</span>
@@ -215,7 +215,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ lang, onReplay }) => {
                   <button
                     type="button"
                     onClick={() => onReplay(item)}
-                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg hover:text-[var(--accent-ink)] hover:border-[var(--accent-primary)] whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <MonitorPlay className="w-3.5 h-3.5" />
                     <span>{t.actions.present}</span>
@@ -228,7 +228,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ lang, onReplay }) => {
         {tab === 'usage' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="studio-well p-4 rounded-xl space-y-2">
-              <h3 className="text-xs font-bold text-[var(--accent-primary)] flex items-center gap-1.5">
+              <h3 className="text-xs font-bold text-[var(--accent-ink)] flex items-center gap-1.5">
                 <Music className="w-3.5 h-3.5" />
                 <span>{isAr ? 'الترانيم المستخدمة مؤخراً' : 'Last-Used Hymns'}</span>
               </h3>

@@ -89,7 +89,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <Monitor className="w-4 h-4 text-[var(--accent-primary)]" />
+            <Monitor className="w-4 h-4 text-[var(--accent-ink)]" />
             <span>{lang === 'ar' ? 'إدارة الشاشات المتعددة والبروجكتور' : 'Multi-Display & Projector Configuration'}</span>
           </h3>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -123,7 +123,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
         >
           <div className="text-xs font-semibold flex items-center justify-between text-[var(--text-primary)]">
             <span>{lang === 'ar' ? 'شاشات متطابقة (Mirror)' : 'Identical Mirror Output'}</span>
-            {mode === 'mirror' && <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)]" />}
+            {mode === 'mirror' && <CheckCircle2 className="w-4 h-4 text-[var(--accent-ink)]" />}
           </div>
           <p className="text-[11px] text-[var(--text-secondary)] mt-1">
             {lang === 'ar'
@@ -143,7 +143,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
         >
           <div className="text-xs font-semibold flex items-center justify-between text-[var(--text-primary)]">
             <span>{lang === 'ar' ? 'مخرجان مستقلان (Primary + Stage)' : 'Independent Dual Outputs'}</span>
-            {mode === 'independent' && <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)]" />}
+            {mode === 'independent' && <CheckCircle2 className="w-4 h-4 text-[var(--accent-ink)]" />}
           </div>
           <p className="text-[11px] text-[var(--text-secondary)] mt-1">
             {lang === 'ar'
@@ -156,7 +156,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
       {/* Display Target Assignments & Launch Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="studio-well rounded-xl p-4 space-y-3">
-          <div className="text-xs font-semibold text-[var(--accent-primary)]">
+          <div className="text-xs font-semibold text-[var(--accent-ink)]">
             {lang === 'ar' ? 'شاشة الجمهور الرئيسية (Output 1)' : 'Primary Audience Output (/present)'}
           </div>
           <select
@@ -300,7 +300,7 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
         </label>
 
         <div className="flex items-start gap-2 text-[11px] text-[var(--text-muted)] max-w-2xl">
-          <Info className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0 mt-0.5" />
+          <Info className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0 mt-0.5" />
           <span>
             {lang === 'ar'
               ? `ملاحظة المتصفح (حالة الإذن: ${permState}): في ويندوز فعّل وضع التمديد (Win+P ← Extend). إذا لم يسمح المتصفح بنقل النافذة تلقائياً، اسحب نافذة العرض إلى البروجكتور واضغط F أو انقر نقراً مزدوجاً لملء الشاشة.`

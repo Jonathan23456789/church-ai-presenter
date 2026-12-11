@@ -241,12 +241,12 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <Disc3 className={`w-10 h-10 text-[var(--accent-primary)] ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
+                <Disc3 className={`w-10 h-10 text-[var(--accent-ink)] ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
               )}
             </div>
 
             <div className="flex-1 min-w-0 space-y-1">
-              <div className="text-xs text-[var(--accent-primary)] font-medium">
+              <div className="text-xs text-[var(--accent-ink)] font-medium">
                 {activeTrack
                   ? isPlaying
                     ? lang === 'ar'
@@ -328,7 +328,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 aria-label="Toggle shuffle"
                 className={`p-2 rounded-lg border transition-colors ${
                   shuffle
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)]'
                     : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -371,7 +371,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 aria-label={`Repeat mode ${repeatMode}`}
                 className={`p-2 rounded-lg border transition-colors ${
                   repeatMode !== 'off'
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)]'
                     : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -479,7 +479,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                           {aud.cover_url ? (
                             <img src={aud.cover_url} alt="" className="w-full h-full object-cover" />
                           ) : (
-                            <Music className="w-4 h-4 text-[var(--accent-primary)]" />
+                            <Music className="w-4 h-4 text-[var(--accent-ink)]" />
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
@@ -506,7 +506,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                           onClick={() => onProjectAudio(aud)}
                           title={lang === 'ar' ? 'تشغيل على شاشة العرض' : 'Project audio'}
                           aria-label={`Project audio ${aud.title}`}
-                          className="p-1.5 text-[var(--accent-primary)] hover:opacity-80"
+                          className="p-1.5 text-[var(--accent-ink)] hover:opacity-80"
                         >
                           <MonitorPlay className="w-4 h-4" />
                         </button>
@@ -516,7 +516,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                           type="button"
                           onClick={() => handleAddTrackToActivePlaylist(track)}
                           aria-label={`Add ${aud.title} to playlist`}
-                          className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
+                          className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-ink)]"
                         >
                           <ListPlus className="w-4 h-4" />
                         </button>
@@ -560,7 +560,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                       onClick={() => onPlayTrack(track, hymnQueue)}
                       className="flex items-center gap-3 flex-1 text-start min-w-0"
                     >
-                      <Play className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                      <Play className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                           {ht.hymn_title} — {ht.title}
@@ -575,7 +575,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                         type="button"
                         onClick={() => handleAddTrackToActivePlaylist(track)}
                         aria-label={`Add ${ht.hymn_title} to playlist`}
-                        className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
+                        className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-ink)]"
                       >
                         <ListPlus className="w-4 h-4" />
                       </button>
@@ -600,7 +600,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                     onClick={() => onPlayTrack(t, recentTracks)}
                     className="w-full p-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] hover:border-[var(--border-strong)] flex items-center gap-3 text-start transition-colors"
                   >
-                    <Play className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                    <Play className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-medium text-[var(--text-primary)] truncate">{t.title}</div>
                       <div className="text-[11px] text-[var(--text-secondary)] truncate">{t.artist}</div>
@@ -617,7 +617,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
       <aside className="lg:col-span-4 studio-surface rounded-xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
-            <ListMusic className="w-4 h-4 text-[var(--accent-primary)]" />
+            <ListMusic className="w-4 h-4 text-[var(--accent-ink)]" />
             <span>{lang === 'ar' ? 'قوائم التشغيل الصوتية' : 'Audio Playlists'}</span>
           </h3>
         </div>
@@ -720,7 +720,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                                 };
                                 onPlayTrack(targetTrack, activePlaylistQueue);
                               }}
-                              className="flex-1 text-start truncate hover:text-[var(--accent-primary)]"
+                              className="flex-1 text-start truncate hover:text-[var(--accent-ink)]"
                             >
                               {pi.title}
                             </button>

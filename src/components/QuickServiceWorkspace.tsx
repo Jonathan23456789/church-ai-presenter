@@ -179,7 +179,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
   };
 
   const mediaIcon = (type: MediaItem['media_type']) => {
-    if (type === 'presentation') return <Presentation className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />;
+    if (type === 'presentation') return <Presentation className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />;
     if (type === 'video') return <Film className="w-3.5 h-3.5 text-[var(--semantic-success)] shrink-0" />;
     if (type === 'audio') return <Volume2 className="w-3.5 h-3.5 text-[var(--semantic-warning)] shrink-0" />;
     return <ImageIcon className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0" />;
@@ -241,7 +241,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                   onClick={() => openEditor('live')}
                   className="studio-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   <span>{lang === 'ar' ? 'تعديل النص المباشر' : 'Edit Live Text'}</span>
                 </button>
               )}
@@ -279,7 +279,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                   onClick={() => onGoto(idx)}
                   className={`px-2 py-1 text-[11px] rounded-md border whitespace-nowrap shrink-0 cursor-pointer ${
                     idx === state.currentSlideIndex
-                      ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                      ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
                       : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -425,7 +425,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
               onClick={() => setShowCustomForm((v) => !v)}
               className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <Plus className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span>{lang === 'ar' ? 'إعلان سريع' : 'Quick Announcement'}</span>
             </button>
           </div>
@@ -547,9 +547,9 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                       className="p-2.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                        <BookOpen className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">{refLabel}</div>
+                          <div className="text-xs font-semibold text-[var(--accent-ink)] tabular-nums">{refLabel}</div>
                           <p className="text-[11px] text-[var(--text-secondary)] line-clamp-1">{v.text}</p>
                         </div>
                       </div>
@@ -580,7 +580,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                             pushToast(lang === 'ar' ? `تمت إضافة "${refLabel}"` : `Added "${refLabel}"`, 'success');
                           }}
                           title={lang === 'ar' ? 'إضافة للقائمة' : 'Add to Service'}
-                          className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-md text-[var(--accent-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
+                          className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-md text-[var(--accent-ink)] hover:border-[var(--accent-primary)] cursor-pointer"
                         >
                           <ListPlus className="w-3.5 h-3.5" />
                         </button>
@@ -631,7 +631,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                           pushToast(lang === 'ar' ? `تمت إضافة "${h.title}"` : `Added "${h.title}"`, 'success');
                         }}
                         title={lang === 'ar' ? 'إضافة للقائمة' : 'Add to Service'}
-                        className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-md text-[var(--accent-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
+                        className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-md text-[var(--accent-ink)] hover:border-[var(--accent-primary)] cursor-pointer"
                       >
                         <ListPlus className="w-3.5 h-3.5" />
                       </button>
@@ -686,7 +686,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                           pushToast(lang === 'ar' ? `تمت إضافة "${m.title}"` : `Added "${m.title}"`, 'success');
                         }}
                         title={lang === 'ar' ? 'إضافة للقائمة' : 'Add to Service'}
-                        className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-md text-[var(--accent-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
+                        className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-md text-[var(--accent-ink)] hover:border-[var(--accent-primary)] cursor-pointer"
                       >
                         <ListPlus className="w-3.5 h-3.5" />
                       </button>

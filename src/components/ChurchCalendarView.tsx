@@ -206,7 +206,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
       <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-[var(--accent-primary)]" />
+            <CalendarIcon className="w-5 h-5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'التقويم الكنسي والمناسبات' : 'Church Calendar & Events'}</span>
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -232,7 +232,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
             <span>JSON</span>
           </a>
           <label className="studio-btn-secondary cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0">
-            <Upload className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            <Upload className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'استيراد' : 'Import'}</span>
             <input type="file" accept=".ics,.json" onChange={handleImportFile} className="hidden" />
           </label>
@@ -312,7 +312,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
           <button
             type="button"
             onClick={() => setAnchorDate(todayStr)}
-            className="studio-btn-secondary px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[var(--accent-primary)] whitespace-nowrap cursor-pointer"
+            className="studio-btn-secondary px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[var(--accent-ink)] whitespace-nowrap cursor-pointer"
           >
             {isAr ? 'اليوم' : 'Today'}
           </button>
@@ -335,7 +335,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
       <SectionTransition transitionKey={viewMode}>
         {viewMode === 'month' ? (
           <div className="studio-surface rounded-2xl p-4">
-            <div className="grid grid-cols-7 gap-2 mb-2 text-center text-[11px] font-bold text-[var(--accent-primary)]">
+            <div className="grid grid-cols-7 gap-2 mb-2 text-center text-[11px] font-bold text-[var(--accent-ink)]">
               {dayNames.map((d) => (
                 <div key={d} className="py-1">
                   {d}
@@ -366,14 +366,14 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                       <span
                         className={
                           isToday
-                            ? 'text-[var(--accent-primary)] font-bold'
+                            ? 'text-[var(--accent-ink)] font-bold'
                             : 'text-[var(--text-secondary)] font-medium'
                         }
                       >
                         {Number(dateStr.slice(8, 10))}
                       </span>
                       {dayEvents.length > 0 && (
-                        <span className="text-[10px] font-bold text-[var(--accent-primary)] tabular-nums">
+                        <span className="text-[10px] font-bold text-[var(--accent-ink)] tabular-nums">
                           {dayEvents.length}
                         </span>
                       )}
@@ -410,14 +410,14 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                   }`}
                 >
                   <div className="flex items-center justify-between pb-2 border-b border-[var(--border-hairline)]">
-                    <span className="text-xs font-mono-tabular font-bold text-[var(--accent-primary)]">
+                    <span className="text-xs font-mono-tabular font-bold text-[var(--accent-ink)]">
                       {dateStr}
                     </span>
                     <button
                       type="button"
                       onClick={() => openNewModal(dateStr)}
                       aria-label={isAr ? `إضافة مناسبة في ${dateStr}` : `Add event on ${dateStr}`}
-                      className="studio-btn-secondary p-1 rounded text-[var(--accent-primary)] cursor-pointer"
+                      className="studio-btn-secondary p-1 rounded text-[var(--accent-ink)] cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -428,7 +428,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                     dayEvents.map((ev) => (
                       <div key={ev.id} className="studio-well p-2 rounded-lg space-y-1">
                         <div className="text-xs font-semibold text-[var(--text-primary)]">{ev.title}</div>
-                        <div className="text-[11px] font-mono-tabular text-[var(--accent-primary)]">
+                        <div className="text-[11px] font-mono-tabular text-[var(--accent-ink)]">
                           {ev.start_time} - {ev.end_time}
                         </div>
                         <div className="flex gap-2 pt-1">
@@ -478,7 +478,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
                 >
                   <div>
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-[var(--accent-primary)]">
+                      <span className="font-semibold text-[var(--accent-ink)]">
                         {getCategoryLabel(ev.category)}
                       </span>
                       <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>

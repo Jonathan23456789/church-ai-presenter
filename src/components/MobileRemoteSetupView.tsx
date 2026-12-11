@@ -70,7 +70,7 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
               <div className="text-xs text-[var(--text-secondary)]">{t.remote.pairingCode}</div>
               <div
                 data-testid="pairing-code-display"
-                className="font-mono-tabular text-3xl font-bold tracking-[0.2em] text-[var(--accent-primary)] mt-1"
+                className="font-mono-tabular text-3xl font-bold tracking-[0.2em] text-[var(--accent-ink)] mt-1"
               >
                 {info?.pairingCode || state.pairingCode}
               </div>
@@ -149,7 +149,7 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
                 className="studio-well p-3 rounded-xl flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Smartphone className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <Smartphone className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[var(--text-primary)] truncate">{rem.deviceName}</div>
                     <div className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">{rem.id}</div>

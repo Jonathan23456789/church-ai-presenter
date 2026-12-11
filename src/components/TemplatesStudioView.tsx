@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Palette, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
+import { Check, MonitorPlay, Palette, Plus, Save, Trash2 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
 import { useToast } from './ui/ToastProvider';
 import { DEFAULT_PRESENTATION_THEME } from '../shared/presentationThemes';
@@ -163,7 +163,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
       <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Palette className="w-5 h-5 text-[var(--accent-primary)]" />
+            <Palette className="w-5 h-5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'استوديو قوالب العرض الكنسية' : 'Presentation Templates Studio'}</span>
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -180,7 +180,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             onClick={handleSaveAsNew}
             className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
           >
-            <Plus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            <Plus className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'حفظ كقالب جديد' : 'Save as New'}</span>
           </button>
           <button
@@ -190,7 +190,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
             disabled={!selectedId}
             className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs disabled:opacity-50"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <MonitorPlay className="w-3.5 h-3.5" />
             <span>{isAr ? 'تطبيق على العرض المباشر' : 'Apply to Live'}</span>
           </button>
         </div>

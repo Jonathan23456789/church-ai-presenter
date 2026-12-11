@@ -178,7 +178,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
   };
 
   const renderIcon = (type: MediaItem['media_type']) => {
-    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-primary)]" />;
+    if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-ink)]" />;
     if (type === 'pdf') return <FileText className="w-4 h-4 text-[var(--semantic-danger)]" />;
     if (type === 'image') return <ImageIcon className="w-4 h-4 text-sky-400" />;
     if (type === 'video') return <Film className="w-4 h-4 text-emerald-400" />;
@@ -214,7 +214,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
 
         {activeItem.media_type === 'presentation' && !currentSlide && (
           <div className="text-center space-y-2 text-slate-300">
-            <Presentation className="w-12 h-12 text-[var(--accent-primary)] mx-auto" />
+            <Presentation className="w-12 h-12 text-[var(--accent-ink)] mx-auto" />
             <div className="text-lg font-semibold">{activeItem.title}</div>
           </div>
         )}
@@ -275,7 +275,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
                 <img src={activeItem.cover_url} alt="" className="w-full h-full object-cover" />
               ) : (
                 <Disc3
-                  className={`w-20 h-20 text-[var(--accent-primary)] ${mediaPlaying ? 'animate-spin' : ''}`}
+                  className={`w-20 h-20 text-[var(--accent-ink)] ${mediaPlaying ? 'animate-spin' : ''}`}
                   style={{ animationDuration: '7s' }}
                 />
               )}

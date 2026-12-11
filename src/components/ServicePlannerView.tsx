@@ -404,7 +404,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 studio-surface rounded-2xl p-5">
         <div>
           <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <ListChecks className="w-5 h-5 text-[var(--accent-primary)]" />
+            <ListChecks className="w-5 h-5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'مخطط الخدمة الاحترافي (Service Planner V2)' : 'Service Planner V2'}</span>
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -421,7 +421,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
             onClick={() => (onOpenStageDisplay ? onOpenStageDisplay() : openStageWindow())}
             className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer"
           >
-            <Monitor className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            <Monitor className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>{isAr ? 'فتح شاشة المنصة (/stage)' : 'Open Stage Display'}</span>
           </button>
           <button
@@ -511,7 +511,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                         <div className="text-xs font-bold text-[var(--text-primary)] truncate">{p.name}</div>
                         <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-1">
                           {p.scheduled_date && <span className="font-mono-tabular">{p.scheduled_date}</span>}
-                          <span className="font-mono-tabular font-semibold text-[var(--accent-primary)]">
+                          <span className="font-mono-tabular font-semibold text-[var(--accent-ink)]">
                             {formatMinutesSeconds(p.total_duration_sec)}
                           </span>
                           <span>
@@ -522,7 +522,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
                           p.is_template
-                            ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)]'
+                            ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)]'
                             : p.status === 'prepared'
                             ? 'bg-[color-mix(in_srgb,var(--semantic-success)_15%,transparent)] text-[var(--semantic-success)]'
                             : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hairline)]'
@@ -614,7 +614,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 <span>{isAr ? 'حفظ تلقائي' : 'Auto-save'}</span>
               </label>
               {saveState === 'saving' && (
-                <span className="text-[11px] font-medium text-[var(--accent-primary)]">{isAr ? 'جاري الحفظ...' : 'Saving...'}</span>
+                <span className="text-[11px] font-medium text-[var(--accent-ink)]">{isAr ? 'جاري الحفظ...' : 'Saving...'}</span>
               )}
               {saveState === 'saved' && (
                 <span className="text-[11px] font-medium text-[var(--semantic-success)]">{isAr ? 'تم الحفظ' : 'Saved'}</span>
@@ -663,7 +663,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 onClick={handleLoadToPlaylist}
                 className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer"
               >
-                <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <Layers className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                 <span>{isAr ? 'تحميل إلى قائمة العرض' : 'Load to Playlist'}</span>
               </button>
             </div>
@@ -720,7 +720,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               <span className="text-xs font-bold text-[var(--text-primary)]">
                 {isAr ? 'فقرات الخدمة' : 'Service Sections'} ({selectedPlan.sections.length})
               </span>
-              <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs font-mono-tabular font-semibold text-[var(--accent-primary)]">
+              <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs font-mono-tabular font-semibold text-[var(--accent-ink)]">
                 {isAr ? 'الإجمالي:' : 'Total:'} {formatMinutesSeconds(totalDurationSec)}
               </span>
             </div>
@@ -741,7 +741,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 type="button"
                 data-testid="planner-add-section-btn"
                 onClick={() => handleAddSection(newSectionType)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--accent-tint)] border border-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-primary-fg)] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--accent-tint)] border border-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-primary-fg)] transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{isAr ? 'إضافة فقرة' : 'Add Section'}</span>
@@ -771,14 +771,14 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                   <span className="cursor-grab text-[var(--text-muted)]" title={isAr ? 'اسحب لإعادة الترتيب' : 'Drag to reorder'}>
                     <GripVertical className="w-4 h-4" />
                   </span>
-                  <span className="text-xs font-mono-tabular font-semibold text-[var(--accent-primary)] w-5">{idx + 1}.</span>
+                  <span className="text-xs font-mono-tabular font-semibold text-[var(--accent-ink)] w-5">{idx + 1}.</span>
 
                   <select
                     value={sec.sectionType}
                     onChange={(e) =>
                       handleUpdateSection(sec.id, { sectionType: e.target.value as ServiceSectionType })
                     }
-                    className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--accent-primary)]"
+                    className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--accent-ink)]"
                   >
                     {SERVICE_SECTION_CATALOG.map((cat) => (
                       <option key={cat.type} value={cat.type}>
@@ -838,7 +838,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                       className={`px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
                         sec.cue
                           ? 'bg-[color-mix(in_srgb,var(--semantic-success)_12%,transparent)] border-[var(--semantic-success)] text-[var(--semantic-success)]'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--accent-primary)] hover:border-[var(--accent-primary)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--accent-ink)] hover:border-[var(--accent-primary)]'
                       }`}
                     >
                       {sec.cue
@@ -904,7 +904,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                     >
                       <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--accent-primary)] space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[var(--accent-primary)]">
+                          <span className="text-xs font-semibold text-[var(--accent-ink)]">
                             {isAr ? 'اختر المحتوى المرتبط بهذه الفقرة' : 'Attach Content to Section'}
                           </span>
                           <input
@@ -919,7 +919,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                         {/* Bible Linker */}
                         <div className="p-2.5 rounded-lg studio-well space-y-2">
                           <div className="text-[11px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                             <span>{isAr ? 'ربط قراءة كتابية' : 'Attach Scripture Passage'}</span>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -1001,7 +1001,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                         {/* Hymns + Media + Announcements Quick Picks */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
                           <div className="p-2 rounded-lg studio-well space-y-1 max-h-36 overflow-y-auto">
-                            <div className="text-[11px] font-semibold text-[var(--accent-primary)] flex items-center gap-1">
+                            <div className="text-[11px] font-semibold text-[var(--accent-ink)] flex items-center gap-1">
                               <Music className="w-3 h-3" />
                               <span>{isAr ? 'الترانيم' : 'Hymns'}</span>
                             </div>
@@ -1024,7 +1024,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                           </div>
 
                           <div className="p-2 rounded-lg studio-well space-y-1 max-h-36 overflow-y-auto">
-                            <div className="text-[11px] font-semibold text-[var(--accent-primary)] flex items-center gap-1">
+                            <div className="text-[11px] font-semibold text-[var(--accent-ink)] flex items-center gap-1">
                               <FolderOpen className="w-3 h-3" />
                               <span>{isAr ? 'الوسائط / PDF / PPTX' : 'Media / PDF / PPTX'}</span>
                             </div>
@@ -1053,7 +1053,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                           </div>
 
                           <div className="p-2 rounded-lg studio-well space-y-1 max-h-36 overflow-y-auto">
-                            <div className="text-[11px] font-semibold text-[var(--accent-primary)] flex items-center gap-1">
+                            <div className="text-[11px] font-semibold text-[var(--accent-ink)] flex items-center gap-1">
                               <Megaphone className="w-3 h-3" />
                               <span>{isAr ? 'الإعلانات' : 'Announcements'}</span>
                             </div>

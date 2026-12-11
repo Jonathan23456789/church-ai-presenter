@@ -315,7 +315,7 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
           </button>
 
           <label className="studio-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap">
-            <Upload className="w-4 h-4 text-[var(--accent-primary)]" />
+            <Upload className="w-4 h-4 text-[var(--accent-ink)]" />
             <span>{isAr ? 'فحص واستعادة نسخة (.churchly.json / .db)' : 'Validate & Restore Backup'}</span>
             <input
               type="file"
@@ -343,7 +343,7 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
         {/* Snapshot History List */}
         {snapshots.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-[var(--border-hairline)]">
-            <div className="text-xs font-semibold text-[var(--accent-primary)]">
+            <div className="text-xs font-semibold text-[var(--accent-ink)]">
               {isAr ? 'سجل اللقطات الاحتياطية المحلية' : 'Local Snapshot History'} ({snapshots.length})
             </div>
             <div className="space-y-1.5 max-h-56 overflow-y-auto">
@@ -360,7 +360,7 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
                   </div>
                   <a
                     href={`/api/backup/snapshot/${encodeURIComponent(snap.filename)}/download`}
-                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium text-[var(--accent-primary)] whitespace-nowrap"
+                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium text-[var(--accent-ink)] whitespace-nowrap"
                   >
                     <Download className="w-3 h-3" />
                     <span>{isAr ? 'تنزيل' : 'Download'}</span>
@@ -384,7 +384,7 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
       >
         {validationPreview && pendingRestoreFile && (
           <div className="p-5 space-y-4">
-            <div className="flex items-center gap-2 text-[var(--accent-primary)]">
+            <div className="flex items-center gap-2 text-[var(--accent-ink)]">
               <CheckCircle2 className="w-5 h-5 text-[var(--semantic-success)]" />
               <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 {isAr ? 'معاينة فحص النسخة الاحتياطية قبل الاستعادة' : 'Pre-Restore Validation Preview'}
@@ -418,7 +418,7 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
                   {Object.entries(validationPreview.counts).map(([k, v]) => (
                     <div key={k} className="flex justify-between text-[var(--text-secondary)]">
                       <span>{k}:</span>
-                      <span className="font-semibold text-[var(--accent-primary)]">{v}</span>
+                      <span className="font-semibold text-[var(--accent-ink)]">{v}</span>
                     </div>
                   ))}
                 </div>

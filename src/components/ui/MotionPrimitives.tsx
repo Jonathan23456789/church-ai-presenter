@@ -1,14 +1,14 @@
 import React, { useEffect, useRef } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { LucideIcon } from 'lucide-react';
 
 export const EDITORIAL_EASE = [0.16, 1, 0.3, 1] as const;
 
 export const INDICATOR_SPRING = {
   type: 'spring' as const,
-  stiffness: 460,
-  damping: 36,
-  mass: 0.8,
+  stiffness: 480,
+  damping: 38,
+  mass: 0.75,
 };
 
 export interface TabOption<T extends string> {
@@ -34,13 +34,14 @@ export function AnimatedTabBar<T extends string>({
   className = '',
 }: AnimatedTabBarProps<T>) {
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
+  const prefersReduced = useReducedMotion();
 
   useEffect(() => {
     const el = activeTabRef.current;
     if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
     }
-  }, [activeId]);
+  }, [activeId, prefersReduced]);
 
   return (
     <div
@@ -68,7 +69,7 @@ export function AnimatedTabBar<T extends string>({
             {active && (
               <motion.span
                 layoutId={layoutId}
-                transition={INDICATOR_SPRING}
+                transition={prefersReduced ? { duration: 0 } : INDICATOR_SPRING}
                 aria-hidden="true"
                 className="absolute inset-0 rounded-lg bg-[var(--accent-primary)] shadow-[var(--shadow-sm)]"
               />
@@ -94,20 +95,23 @@ export const SectionTransition: React.FC<SectionTransitionProps> = ({
   transitionKey,
   children,
   className = '',
-}) => (
-  <AnimatePresence mode="wait" initial={false}>
-    <motion.div
-      key={transitionKey}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -4 }}
-      transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  </AnimatePresence>
-);
+}) => {
+  const prefersReduced = useReducedMotion();
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={transitionKey}
+        initial={prefersReduced ? false : { opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={prefersReduced ? { opacity: 1 } : { opacity: 0, y: -3 }}
+        transition={{ duration: prefersReduced ? 0 : 0.14, ease: EDITORIAL_EASE }}
+        className={className}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+};
 
 interface AnimatedModalProps {
   open: boolean;

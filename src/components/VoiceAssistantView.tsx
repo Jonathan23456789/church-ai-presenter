@@ -534,7 +534,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
             <span>{t.voice.autoDisplayLabel}</span>
           </label>
           {interimText && (
-            <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--accent-primary)]">
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--accent-ink)]">
               <AudioLines className="w-3.5 h-3.5" />
               <span>{interimText}</span>
             </div>
@@ -734,7 +734,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           {lastResponse && (
             <div className="p-4 studio-well rounded-xl space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[var(--accent-primary)]">
+                <span className="font-semibold text-[var(--accent-ink)]">
                   {lastResponse.intent} · {lastResponse.command}
                 </span>
                 <span className="font-mono-tabular text-[var(--text-muted)]">
@@ -775,7 +775,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   className="p-3.5 studio-well rounded-xl space-y-2"
                 >
                   <div className="flex items-center justify-between text-xs gap-2">
-                    <span className="text-[var(--accent-primary)] font-semibold truncate">{sug.referenceLabel}</span>
+                    <span className="text-[var(--accent-ink)] font-semibold truncate">{sug.referenceLabel}</span>
                     <span className="font-mono-tabular text-[var(--text-muted)] shrink-0">
                       {sug.intent} · {Math.round(sug.confidence * 100)}%
                     </span>
@@ -829,7 +829,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   key={row.id}
                   className="border-b border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-subtle)] transition-colors"
                 >
-                  <td className="py-2.5 px-3 font-semibold text-[var(--accent-primary)]">{row.intent}</td>
+                  <td className="py-2.5 px-3 font-semibold text-[var(--accent-ink)]">{row.intent}</td>
                   <td className="py-2.5 px-3 font-mono-tabular">{Math.round(row.confidence * 100)}%</td>
                   <td className="py-2.5 px-3 text-[var(--text-primary)]">{row.action_taken}</td>
                   <td className="py-2.5 px-3">{row.reference || '—'}</td>

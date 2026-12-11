@@ -591,7 +591,7 @@ function OperatorConsole() {
           }`}
         >
           <div className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'justify-center' : ''}`}>
-            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] flex items-center justify-center font-bold text-sm shrink-0 shadow-[var(--shadow-sm)]">
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border border-white/15 flex items-center justify-center font-bold text-sm tracking-tight shrink-0 shadow-[var(--shadow-sm)]">
               C
             </div>
             {!sidebarCollapsed && (
@@ -771,7 +771,7 @@ function OperatorConsole() {
               onClick={() => setGlobalSearchOpen(true)}
               className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-medium studio-btn-secondary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <Search className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span className="hidden sm:inline">{t.globalSearchLabel}</span>
             </button>
 
@@ -789,7 +789,7 @@ function OperatorConsole() {
               }}
               className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-lg border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 isQuickServiceActive
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
                   : 'studio-btn-secondary'
               }`}
             >
@@ -1165,7 +1165,7 @@ function OperatorConsole() {
                 onClick={() => setActiveSection('mediaLibrary')}
                 className="flex items-center gap-3 min-w-0 text-start hover:opacity-85 transition-opacity"
               >
-                <Music className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <Music className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[var(--text-primary)] truncate max-w-[260px]">
                     {activeAudioTrack.title}
@@ -1221,10 +1221,10 @@ function OperatorConsole() {
           )}
         </AnimatePresence>
 
-        <footer className="py-4 px-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-center text-xs text-[var(--text-muted)] space-y-0.5 shrink-0">
-          <p className="font-semibold text-[var(--text-primary)]">Churchly</p>
+        <footer className="py-4 px-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-center text-[11px] text-[var(--text-muted)] space-y-0.5 shrink-0">
+          <p className="font-semibold text-[var(--text-secondary)]">Churchly</p>
           <p>Created and developed by Jonathan.</p>
-          <p className="text-[var(--accent-primary)] font-medium">© 2026 Jonathan. All Rights Reserved.</p>
+          <p dir="ltr">© 2026 Jonathan. All Rights Reserved.</p>
         </footer>
       </div>
     </div>

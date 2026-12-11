@@ -33,12 +33,12 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
   onClearAll,
 }) => {
   const iconFor = (type: ServicePlaylistItem['itemType']) => {
-    if (type === 'bible') return <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />;
+    if (type === 'bible') return <BookOpen className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />;
     if (type === 'hymn') return <Music className="w-3.5 h-3.5 text-[var(--semantic-success)] shrink-0" />;
     if (type === 'image') return <ImageIcon className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0" />;
     if (type === 'video') return <Film className="w-3.5 h-3.5 text-[var(--semantic-warning)] shrink-0" />;
     if (type === 'audio') return <Music className="w-3.5 h-3.5 text-[var(--semantic-danger)] shrink-0" />;
-    if (type === 'pptx') return <Presentation className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />;
+    if (type === 'pptx') return <Presentation className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />;
     return <FileText className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />;
   };
 
@@ -49,7 +49,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
     >
       <div className="flex items-center justify-between gap-3 mb-3.5">
         <div className="flex items-center gap-2">
-          <ListOrdered className="w-4 h-4 text-[var(--accent-primary)]" />
+          <ListOrdered className="w-4 h-4 text-[var(--accent-ink)]" />
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
             {lang === 'ar' ? 'قائمة برنامج الاجتماع' : 'Service Order Playlist'}
           </h3>

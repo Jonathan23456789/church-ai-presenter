@@ -158,7 +158,7 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
             {mediaStats && (
               <div className="studio-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 max-w-3xl">
                 <div className="flex items-center gap-3">
-                  <HardDrive className="w-5 h-5 text-[var(--accent-primary)]" />
+                  <HardDrive className="w-5 h-5 text-[var(--accent-ink)]" />
                   <div>
                     <div className="text-sm font-semibold text-[var(--text-primary)]">
                       {lang === 'ar' ? 'إحصائيات تخزين مركز الوسائط' : 'Media Center Storage Stats'}
