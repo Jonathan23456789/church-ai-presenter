@@ -1,6 +1,6 @@
 {
   "name": "Churchly",
   "description": "Modern church presentation and worship management platform for Bible verses, hymns, presentations, and live projection control.",
-  "requestFramePermissions": ["microphone"],
+  "requestFramePermissions": ["microphone", "camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

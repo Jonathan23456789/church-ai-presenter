@@ -1,5 +1,5 @@
 // © 2026 Jonathan. All Rights Reserved.
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   BookOpen,
@@ -15,6 +15,7 @@ import {
   Pause,
   Play,
   Presentation,
+  Radio,
   Search,
   Settings,
   SkipBack,
@@ -71,7 +72,11 @@ import type {
   UILanguage,
 } from './shared/types';
 
-type MainSectionKey = 'live' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings';
+const LiveStudioSection = lazy(() =>
+  import('./components/sections/LiveStudioSection').then((m) => ({ default: m.LiveStudioSection }))
+);
+
+type MainSectionKey = 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings';
 
 export default function App() {
   const pathname = window.location.pathname;
@@ -564,9 +569,10 @@ function OperatorConsole() {
     refresh();
   };
 
-  // Clean 5-section navigation
+  // Clean 6-section navigation
   const navItems: Array<{ id: MainSectionKey; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'live', label: t.nav5.liveControl, icon: LayoutDashboard },
+    { id: 'liveStudio', label: t.nav5.liveStudio, icon: Radio },
     { id: 'bibleHymns', label: t.nav5.bibleHymns, icon: BookOpen },
     { id: 'presentations', label: t.nav5.presentations, icon: Presentation },
     { id: 'mediaLibrary', label: t.nav5.mediaLibrary, icon: FolderOpen },
@@ -950,6 +956,24 @@ function OperatorConsole() {
               }}
               onRefreshPresentation={refresh}
             />
+          ) : activeSection === 'liveStudio' ? (
+            <Suspense
+              fallback={
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[var(--text-secondary)]">
+                  <div className="w-7 h-7 rounded-full border-2 border-[var(--accent-primary)] border-t-transparent animate-spin" />
+                  <span>{lang === 'ar' ? 'جاري تحميل استوديو البث...' : 'Loading Live Studio...'}</span>
+                </div>
+              }
+            >
+              <LiveStudioSection
+                lang={lang}
+                state={state}
+                onNext={() => sendWs('slide:next')}
+                onPrev={() => sendWs('slide:prev')}
+                onUpdateControls={handleUpdateControls}
+                onOpenProjector={() => handleOpenProjector('primary')}
+              />
+            </Suspense>
           ) : activeSection === 'bibleHymns' ? (
             <BibleHymnsSection
               lang={lang}

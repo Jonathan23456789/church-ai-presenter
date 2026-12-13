@@ -578,6 +578,618 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
   }
 }
 
+export function ensureBroadcastSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS broadcast_destinations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      platform TEXT NOT NULL DEFAULT 'custom',
+      rtmp_url TEXT NOT NULL,
+      stream_key_enc TEXT NOT NULL DEFAULT '',
+      stream_key_last4 TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      bitrate_kbps INTEGER NOT NULL DEFAULT 3000,
+      resolution TEXT NOT NULL DEFAULT '1280x720',
+      fps INTEGER NOT NULL DEFAULT 30,
+      status TEXT NOT NULL DEFAULT 'idle',
+      last_error TEXT NOT NULL DEFAULT '',
+      last_connected_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_scenes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      name_ar TEXT NOT NULL DEFAULT '',
+      layout_type TEXT NOT NULL DEFAULT 'full_presentation',
+      config_json TEXT NOT NULL DEFAULT '{}',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_builtin INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_logo_presets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      image_url TEXT NOT NULL DEFAULT '',
+      config_json TEXT NOT NULL DEFAULT '{}',
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_graphics_presets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'speaker',
+      graphic_json TEXT NOT NULL DEFAULT '{}',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_builtin INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at: TEXT
+    );
+  `.replace('updated_at: TEXT', "updated_at TEXT NOT NULL DEFAULT (datetime('now'))"));
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS broadcast_recordings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      filename TEXT NOT NULL,
+      format TEXT NOT NULL DEFAULT 'webm',
+      file_path TEXT NOT NULL,
+      file_size INTEGER NOT NULL DEFAULT 0,
+      duration_sec REAL NOT NULL DEFAULT 0,
+      resolution TEXT NOT NULL DEFAULT '1280x720',
+      fps INTEGER NOT NULL DEFAULT 30,
+      source_mode TEXT NOT NULL DEFAULT 'local_capture',
+      session_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      started_at TEXT NOT NULL DEFAULT (datetime('now')),
+      ended_at TEXT,
+      duration_sec INTEGER NOT NULL DEFAULT 0,
+      destinations_json TEXT NOT NULL DEFAULT '[]',
+      peak_bitrate_kbps INTEGER NOT NULL DEFAULT 0,
+      avg_bitrate_kbps INTEGER NOT NULL DEFAULT 0,
+      dropped_frames INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'live',
+      recording_id INTEGER,
+      notes TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_permissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      role_key TEXT UNIQUE NOT NULL,
+      display_name TEXT NOT NULL,
+      display_name_ar TEXT NOT NULL,
+      permissions_json TEXT NOT NULL,
+      pin_hash TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_role TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcast_audio_presets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      name_ar TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'custom',
+      channels_json TEXT NOT NULL DEFAULT '[]',
+      is_builtin INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
+  // Non-destructive migration for broadcast_recordings columns
+  const recCols = new Set(
+    (db.prepare('PRAGMA table_info(broadcast_recordings)').all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!recCols.has('status')) {
+    db.exec("ALTER TABLE broadcast_recordings ADD COLUMN status TEXT NOT NULL DEFAULT 'completed';");
+  }
+  if (!recCols.has('thumbnail_path')) {
+    db.exec("ALTER TABLE broadcast_recordings ADD COLUMN thumbnail_path TEXT NOT NULL DEFAULT '';");
+  }
+
+  // Seed built-in scenes idempotently
+  const sceneCount = (db.prepare('SELECT COUNT(*) AS cnt FROM broadcast_scenes').get() as { cnt: number }).cnt;
+  if (sceneCount === 0) {
+    const insertScene = db.prepare(
+      'INSERT INTO broadcast_scenes (name, name_ar, layout_type, config_json, sort_order, is_builtin) VALUES (?, ?, ?, ?, ?, 1)'
+    );
+    const defaultScenes: Array<[string, string, string, Record<string, unknown>, number]> = [
+      [
+        'Main Camera',
+        'الكاميرا الرئيسية',
+        'full_camera',
+        {
+          layout: 'full_camera',
+          primarySourceId: 'camera-1',
+          backgroundColor: '#090D12',
+          showFrameBorder: false,
+        },
+        1,
+      ],
+      [
+        'Presentation Only',
+        'شرائح العرض فقط',
+        'full_presentation',
+        {
+          layout: 'full_presentation',
+          primarySourceId: 'presentation-live',
+          backgroundColor: '#101A38',
+          showFrameBorder: false,
+        },
+        2,
+      ],
+      [
+        'Camera + Presentation PiP',
+        'الكاميرا + نافذة الشرائح',
+        'camera_pip_presentation',
+        {
+          layout: 'camera_pip_presentation',
+          primarySourceId: 'camera-1',
+          secondarySourceId: 'presentation-live',
+          pipCorner: 'bottom-right',
+          pipWidthPct: 32,
+          backgroundColor: '#090D12',
+          showFrameBorder: true,
+        },
+        3,
+      ],
+      [
+        'Presentation + Pastor PiP',
+        'الشرائح + كاميرا الواعظ',
+        'presentation_pip_camera',
+        {
+          layout: 'presentation_pip_camera',
+          primarySourceId: 'presentation-live',
+          secondarySourceId: 'camera-1',
+          pipCorner: 'bottom-left',
+          pipWidthPct: 26,
+          backgroundColor: '#101A38',
+          showFrameBorder: true,
+        },
+        4,
+      ],
+      [
+        'Split Side-by-Side',
+        'عرض مزدوج متجاور',
+        'split_side_by_side',
+        {
+          layout: 'split_side_by_side',
+          primarySourceId: 'camera-1',
+          secondarySourceId: 'presentation-live',
+          splitRatio: 0.5,
+          backgroundColor: '#0E141D',
+          showFrameBorder: true,
+        },
+        5,
+      ],
+      [
+        'Church Welcome Poster',
+        'بوستر الترحيب والانتظار',
+        'poster_standby',
+        {
+          layout: 'poster_standby',
+          primarySourceId: 'poster-1',
+          posterUrl: '/src/assets/images/sanctuary_midnight_indigo_1796670990283.jpg',
+          posterFit: 'cover',
+          overlayOpacity: 0.42,
+          standbyTitle: 'أهلاً بكم في البث المباشر للكنيسة · Welcome to Live Worship',
+          standbySubtitle: 'سيبدأ البث المباشر للاجتماع بعد لحظات',
+          backgroundColor: '#101A38',
+        },
+        6,
+      ],
+      [
+        'Black / Standby',
+        'شاشة سوداء / توقف',
+        'black_standby',
+        {
+          layout: 'black_standby',
+          primarySourceId: 'black',
+          backgroundColor: '#000000',
+        },
+        7,
+      ],
+    ];
+    for (const [name, nameAr, layoutType, cfg, order] of defaultScenes) {
+      insertScene.run(name, nameAr, layoutType, JSON.stringify(cfg), order);
+    }
+  }
+
+  // Seed built-in Lower-Third Graphics Presets idempotently
+  const gfxCount = (db.prepare('SELECT COUNT(*) AS cnt FROM broadcast_graphics_presets').get() as { cnt: number }).cnt;
+  if (gfxCount === 0) {
+    const insertGfx = db.prepare(
+      'INSERT INTO broadcast_graphics_presets (name, category, graphic_json, sort_order, is_builtin) VALUES (?, ?, ?, ?, 1)'
+    );
+    const presets: Array<[string, string, Record<string, unknown>, number]> = [
+      [
+        'Sanctuary Speaker · متحدث المنبر',
+        'speaker',
+        {
+          id: 'preset-speaker',
+          name: 'Sanctuary Speaker',
+          category: 'speaker',
+          visible: true,
+          primaryText: 'القس بطرس بولس · Pastor Peter Paul',
+          secondaryText: 'عظة الأحد — رسالة السلام والرجاء',
+          badgeText: 'الواعظ · SPEAKER',
+          textDirection: 'auto',
+          fontFamily: 'IBM Plex Sans Arabic',
+          primaryFontSize: 32,
+          secondaryFontSize: 20,
+          fontWeight: 700,
+          textAlign: 'start',
+          templateStyle: 'sanctuary_glass',
+          backgroundType: 'gradient',
+          backgroundColor: '#101A28',
+          gradientColorTo: '#135E4C',
+          gradientAngle: 120,
+          accentColor: '#D1A954',
+          primaryTextColor: '#F6F4EE',
+          secondaryTextColor: '#D5DBD7',
+          backgroundOpacity: 0.92,
+          blurPx: 12,
+          borderColor: '#D1A954',
+          borderWidth: 1,
+          borderRadius: 14,
+          shadowEnabled: true,
+          showAccentBar: true,
+          accentBarPosition: 'start',
+          paddingX: 24,
+          paddingY: 16,
+          anchor: 'bottom-right',
+          customXPct: 5,
+          customYPct: 82,
+          maxWidthPct: 58,
+          safeAreaMarginPct: 5,
+          entranceAnimation: 'slide-up',
+          exitAnimation: 'fade',
+          animationDurationMs: 420,
+          continuousEffect: 'none',
+          autoHideSeconds: 0,
+          layerOrder: 10,
+        },
+        1,
+      ],
+      [
+        'Scripture Banner · شريط آية كتابية',
+        'scripture',
+        {
+          id: 'preset-scripture',
+          name: 'Scripture Banner',
+          category: 'scripture',
+          visible: true,
+          primaryText: '«الرَّبُّ رَاعِيَّ فَلاَ يُعْوِزُنِي شَيْءٌ»',
+          secondaryText: 'مزمور ٢٣ : ١ · Psalm 23:1 (SVD)',
+          badgeText: 'الكتاب المقدس',
+          textDirection: 'rtl',
+          fontFamily: 'Amiri',
+          primaryFontSize: 34,
+          secondaryFontSize: 20,
+          fontWeight: 700,
+          textAlign: 'center',
+          templateStyle: 'emerald_gold',
+          backgroundType: 'solid',
+          backgroundColor: '#0F221C',
+          gradientColorTo: '#135E4C',
+          gradientAngle: 90,
+          accentColor: '#D1A954',
+          primaryTextColor: '#F6F4EE',
+          secondaryTextColor: '#D1A954',
+          backgroundOpacity: 0.94,
+          blurPx: 10,
+          borderColor: '#D1A954',
+          borderWidth: 1,
+          borderRadius: 12,
+          shadowEnabled: true,
+          showAccentBar: true,
+          accentBarPosition: 'bottom',
+          paddingX: 28,
+          paddingY: 16,
+          anchor: 'bottom-center',
+          customXPct: 15,
+          customYPct: 80,
+          maxWidthPct: 74,
+          safeAreaMarginPct: 5,
+          entranceAnimation: 'fade',
+          exitAnimation: 'fade',
+          animationDurationMs: 400,
+          continuousEffect: 'none',
+          autoHideSeconds: 0,
+          layerOrder: 10,
+        },
+        2,
+      ],
+      [
+        'Worship Hymn Title · عنوان الترنيمة',
+        'hymn',
+        {
+          id: 'preset-hymn',
+          name: 'Worship Hymn',
+          category: 'hymn',
+          visible: true,
+          primaryText: 'عجيبة نعمة ربي · Amazing Grace',
+          secondaryText: 'فريق التسبيح — خدمة العبادة',
+          badgeText: 'ترنيمة',
+          textDirection: 'auto',
+          fontFamily: 'Cairo',
+          primaryFontSize: 30,
+          secondaryFontSize: 19,
+          fontWeight: 700,
+          textAlign: 'start',
+          templateStyle: 'editorial_card',
+          backgroundType: 'gradient',
+          backgroundColor: '#171A1E',
+          gradientColorTo: '#1F2A26',
+          gradientAngle: 135,
+          accentColor: '#4BC2A2',
+          primaryTextColor: '#F3F2EE',
+          secondaryTextColor: '#A9B0B9',
+          backgroundOpacity: 0.9,
+          blurPx: 8,
+          borderColor: '#4BC2A2',
+          borderWidth: 1,
+          borderRadius: 10,
+          shadowEnabled: true,
+          showAccentBar: true,
+          accentBarPosition: 'start',
+          paddingX: 22,
+          paddingY: 14,
+          anchor: 'bottom-left',
+          customXPct: 5,
+          customYPct: 82,
+          maxWidthPct: 54,
+          safeAreaMarginPct: 5,
+          entranceAnimation: 'slide-in',
+          exitAnimation: 'fade',
+          animationDurationMs: 380,
+          continuousEffect: 'none',
+          autoHideSeconds: 12,
+          layerOrder: 10,
+        },
+        3,
+      ],
+      [
+        'Church Announcement · إعلان الكنيسة',
+        'announcement',
+        {
+          id: 'preset-announcement',
+          name: 'Church Announcement',
+          category: 'announcement',
+          visible: true,
+          primaryText: 'اجتماع الصلاة الأسبوعي — الأربعاء ٧ مساءً',
+          secondaryText: 'في القاعة الرئيسية وعبر البث المباشر لـ Churchly',
+          badgeText: 'إعلان هام',
+          textDirection: 'rtl',
+          fontFamily: 'IBM Plex Sans Arabic',
+          primaryFontSize: 28,
+          secondaryFontSize: 19,
+          fontWeight: 700,
+          textAlign: 'start',
+          templateStyle: 'breaking_banner',
+          backgroundType: 'solid',
+          backgroundColor: '#1B150B',
+          gradientColorTo: '#9A742B',
+          gradientAngle: 90,
+          accentColor: '#D1A954',
+          primaryTextColor: '#FFFBEB',
+          secondaryTextColor: '#E5DEC9',
+          backgroundOpacity: 0.95,
+          blurPx: 6,
+          borderColor: '#D1A954',
+          borderWidth: 1,
+          borderRadius: 10,
+          shadowEnabled: true,
+          showAccentBar: true,
+          accentBarPosition: 'top',
+          paddingX: 24,
+          paddingY: 14,
+          anchor: 'bottom-center',
+          customXPct: 10,
+          customYPct: 82,
+          maxWidthPct: 76,
+          safeAreaMarginPct: 5,
+          entranceAnimation: 'wipe',
+          exitAnimation: 'fade',
+          animationDurationMs: 450,
+          continuousEffect: 'subtle-shimmer',
+          autoHideSeconds: 0,
+          layerOrder: 10,
+        },
+        4,
+      ],
+    ];
+    for (const [name, cat, gfx, order] of presets) {
+      insertGfx.run(name, cat, JSON.stringify(gfx), order);
+    }
+  }
+
+  // Seed default broadcast permissions idempotently
+  const permCount = (db.prepare('SELECT COUNT(*) AS cnt FROM broadcast_permissions').get() as { cnt: number }).cnt;
+  if (permCount === 0) {
+    const insertPerm = db.prepare(
+      'INSERT INTO broadcast_permissions (role_key, display_name, display_name_ar, permissions_json, is_active) VALUES (?, ?, ?, ?, 1)'
+    );
+    const roles: Array<[string, string, string, Record<string, boolean>]> = [
+      [
+        'director',
+        'Broadcast Director (Admin)',
+        'مدير البث المباشر (صلاحية كاملة)',
+        {
+          manage_inputs: true,
+          switch_scenes: true,
+          edit_graphics: true,
+          manage_logo: true,
+          control_broadcast: true,
+          manage_destinations: true,
+          manage_recordings: true,
+          manage_permissions: true,
+        },
+      ],
+      [
+        'operator',
+        'Broadcast & Slide Operator',
+        'مشغل البث والمشاهد',
+        {
+          manage_inputs: true,
+          switch_scenes: true,
+          edit_graphics: true,
+          manage_logo: true,
+          control_broadcast: true,
+          manage_destinations: false,
+          manage_recordings: true,
+          manage_permissions: false,
+        },
+      ],
+      [
+        'graphics',
+        'Graphics & Audio Operator',
+        'مسؤول الجرافيكس والصوت',
+        {
+          manage_inputs: true,
+          switch_scenes: false,
+          edit_graphics: true,
+          manage_logo: true,
+          control_broadcast: false,
+          manage_destinations: false,
+          manage_recordings: false,
+          manage_permissions: false,
+        },
+      ],
+      [
+        'viewer',
+        'Monitor / Viewer Only',
+        'مراقب (قراءة ومشاهدة فقط)',
+        {
+          manage_inputs: false,
+          switch_scenes: false,
+          edit_graphics: false,
+          manage_logo: false,
+          control_broadcast: false,
+          manage_destinations: false,
+          manage_recordings: false,
+          manage_permissions: false,
+        },
+      ],
+    ];
+    for (const [rk, dn, dna, perms] of roles) {
+      insertPerm.run(rk, dn, dna, JSON.stringify(perms));
+    }
+  }
+
+  // Seed built-in Pro Audio Mixer Presets idempotently
+  const audioPresetCount = (
+    db.prepare('SELECT COUNT(*) AS cnt FROM broadcast_audio_presets').get() as { cnt: number }
+  ).cnt;
+  if (audioPresetCount === 0) {
+    const insertAudioPreset = db.prepare(
+      'INSERT INTO broadcast_audio_presets (name, name_ar, category, channels_json, is_builtin) VALUES (?, ?, ?, ?, 1)'
+    );
+    const makeChannel = (
+      id: string,
+      kind: string,
+      labelEn: string,
+      labelAr: string,
+      gain: number,
+      opts: Record<string, unknown> = {}
+    ) => ({
+      id,
+      kind,
+      labelEn,
+      labelAr,
+      enabled: true,
+      connected: false,
+      gain,
+      pan: 0,
+      muted: false,
+      solo: false,
+      monitorEnabled: false,
+      levelDb: -60,
+      peakDb: -60,
+      clipping: false,
+      preset: opts.preset || 'general',
+      noiseSuppression: opts.noiseSuppression ?? (kind === 'mic'),
+      echoCancellation: opts.echoCancellation ?? (kind === 'mic'),
+      autoGainControl: opts.autoGainControl ?? false,
+      dsp: {
+        highPassEnabled: opts.highPassEnabled ?? kind === 'mic',
+        highPassHz: opts.highPassHz ?? 90,
+        eqLowDb: opts.eqLowDb ?? 0,
+        eqMidDb: opts.eqMidDb ?? 0,
+        eqHighDb: opts.eqHighDb ?? 0,
+        compressorEnabled: opts.compressorEnabled ?? kind === 'mic',
+        compressorThresholdDb: opts.compressorThresholdDb ?? -20,
+        compressorRatio: opts.compressorRatio ?? 4,
+        noiseGateEnabled: opts.noiseGateEnabled ?? false,
+        noiseGateThresholdDb: opts.noiseGateThresholdDb ?? -50,
+      },
+    });
+
+    const sundayChannels = [
+      makeChannel('mic-main', 'mic', 'Main Church Mic', 'الميكروفون الرئيسي', 1.0, { preset: 'speech', highPassHz: 95, compressorThresholdDb: -18, compressorRatio: 4, noiseGateEnabled: true, noiseGateThresholdDb: -52 }),
+      makeChannel('mic-preacher', 'mic', 'Preacher Mic', 'ميكروفون الواعظ', 1.12, { preset: 'preacher', highPassHz: 110, eqLowDb: -1.5, eqMidDb: 2.5, eqHighDb: 2, compressorThresholdDb: -22, compressorRatio: 4.5, noiseGateEnabled: true, noiseGateThresholdDb: -48 }),
+      makeChannel('mic-worship', 'mic', 'Worship Team Mic', 'ميكروفون التسبيح', 0.95, { preset: 'worship', highPassHz: 80, eqLowDb: 1.5, eqMidDb: 1, eqHighDb: 2.5, compressorThresholdDb: -16, compressorRatio: 3 }),
+      makeChannel('mic-camera', 'mic', 'Camera Mic', 'ميكروفون الكاميرا', 0.65, { preset: 'general', highPassHz: 120 }),
+      makeChannel('ext-interface', 'external', 'External Interface / USB Mixer', 'مكسر خارجي / واجهة صوت', 1.0, { preset: 'external_mixer', noiseSuppression: false, echoCancellation: false, autoGainControl: false, highPassEnabled: false, compressorEnabled: false }),
+      makeChannel('aux-input', 'aux', 'Aux / Background Music', 'مدخل Aux / موسيقى', 0.75, { preset: 'media', highPassEnabled: false }),
+      makeChannel('presentation', 'presentation', 'Presentation Audio', 'صوت الشرائح', 1.0, { preset: 'media', highPassEnabled: false }),
+      makeChannel('media', 'media', 'Video Playback Audio', 'صوت الفيديو', 0.85, { preset: 'media', highPassEnabled: false }),
+      makeChannel('master', 'master', 'Master Output Mix', 'المخرج الصوتي الرئيسي', 1.0, { preset: 'master', highPassEnabled: false, compressorEnabled: true, compressorThresholdDb: -6, compressorRatio: 8 }),
+    ];
+
+    const bibleStudyChannels = sundayChannels.map((c) => {
+      if (c.id === 'mic-preacher') return { ...c, gain: 1.18 };
+      if (c.id === 'mic-worship') return { ...c, gain: 0.7, muted: true };
+      if (c.id === 'aux-input') return { ...c, gain: 0.5 };
+      return c;
+    });
+
+    const worshipChannels = sundayChannels.map((c) => {
+      if (c.id === 'mic-worship') return { ...c, gain: 1.15 };
+      if (c.id === 'ext-interface') return { ...c, gain: 1.1 };
+      if (c.id === 'aux-input') return { ...c, gain: 0.9 };
+      return c;
+    });
+
+    const specialEventChannels = sundayChannels.map((c) => ({ ...c, gain: c.id === 'master' ? 1.05 : c.gain }));
+
+    const builtinAudioPresets: Array<[string, string, string, unknown[]]> = [
+      ['Sunday Service', 'خدمة الأحد', 'sunday_service', sundayChannels],
+      ['Bible Study', 'درس الكتاب', 'bible_study', bibleStudyChannels],
+      ['Worship Meeting', 'اجتماع التسبيح', 'worship_meeting', worshipChannels],
+      ['Special Event', 'مؤتمر / مناسبة خاصة', 'special_event', specialEventChannels],
+    ];
+    for (const [name, nameAr, cat, chs] of builtinAudioPresets) {
+      insertAudioPreset.run(name, nameAr, cat, JSON.stringify(chs));
+    }
+  }
+}
+
 export function rebuildHymnsFts(db: DatabaseSync): void {
   db.exec('DELETE FROM hymns_fts;');
   const allHymns = db
@@ -613,20 +1225,46 @@ export function rebuildHymnsFts(db: DatabaseSync): void {
 }
 
 function restoreDatabaseFromPackage(): boolean {
-  if (!fs.existsSync(PACKAGE_ZIP_PATH)) return false;
   try {
-    const zip = new AdmZip(PACKAGE_ZIP_PATH);
-    const entry = zip.getEntry('church-ai-presenter/data/database/church_presenter.db');
-    if (!entry) return false;
-    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-    for (const suffix of ['-wal', '-shm', '-journal']) {
-      const sidecar = `${DB_PATH}${suffix}`;
-      if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
+    if (fs.existsSync(PACKAGE_ZIP_PATH)) {
+      const zip = new AdmZip(PACKAGE_ZIP_PATH);
+      const entry = zip.getEntry('church-ai-presenter/data/database/church_presenter.db');
+      if (entry) {
+        fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          const sidecar = `${DB_PATH}${suffix}`;
+          if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
+        }
+        fs.writeFileSync(DB_PATH, entry.getData());
+        return true;
+      }
     }
-    fs.writeFileSync(DB_PATH, entry.getData());
-    return true;
+
+    const backupsDir = path.resolve(process.cwd(), 'data', 'backups');
+    if (fs.existsSync(backupsDir)) {
+      const candidates = fs
+        .readdirSync(backupsDir)
+        .filter((f) => f.endsWith('.db'))
+        .map((f) => {
+          const full = path.join(backupsDir, f);
+          const stat = fs.statSync(full);
+          return { full, size: stat.size, mtimeMs: stat.mtimeMs };
+        })
+        .filter((item) => item.size > 1024 * 1024)
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      if (candidates.length > 0) {
+        fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          const sidecar = `${DB_PATH}${suffix}`;
+          if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
+        }
+        fs.copyFileSync(candidates[0].full, DB_PATH);
+        return true;
+      }
+    }
+    return false;
   } catch (err) {
-    console.error('Failed to self-heal database from package archive:', err);
+    console.error('Failed to self-heal database from package archive or backup:', err);
     return false;
   }
 }
@@ -662,6 +1300,7 @@ export function getDb(): DatabaseSync {
   if (!migrated) {
     ensureHymnSchema(dbInstance);
     ensureExpansionSchema(dbInstance);
+    ensureBroadcastSchema(dbInstance);
     migrated = true;
   }
   return dbInstance;

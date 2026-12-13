@@ -19,6 +19,7 @@ export const translations = {
     },
     nav5: {
       liveControl: 'التحكم المباشر',
+      liveStudio: 'استوديو البث المباشر',
       bibleHymns: 'الكتاب والترانيم',
       presentations: 'العروض التقديمية',
       mediaLibrary: 'مكتبة الوسائط',
@@ -179,6 +180,7 @@ export const translations = {
     },
     nav5: {
       liveControl: 'Live Control',
+      liveStudio: 'Live Studio',
       bibleHymns: 'Bible & Hymns',
       presentations: 'Presentations',
       mediaLibrary: 'Media Library',

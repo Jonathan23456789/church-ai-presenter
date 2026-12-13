@@ -219,6 +219,7 @@ import {
   updateMediaPlaybackProgress,
 } from './server/mediaService';
 import { decodeUploadedFilename } from './src/shared/mediaUtils';
+import { createBroadcastWebSocketServer, registerStudioRoutes } from './server/studioRoutes';
 import type { AIMode, AudioFeaturePayload, BibleTranslationCode, MediaType, UniversalHymnResult } from './src/shared/types';
 
 const execFileAsync = promisify(execFile);
@@ -263,7 +264,23 @@ async function startServer() {
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ noServer: true });
+  const broadcastWss = createBroadcastWebSocketServer();
+
+  server.on('upgrade', (request, socket, head) => {
+    const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+    if (pathname === '/ws') {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws/broadcast') {
+      broadcastWss.handleUpgrade(request, socket, head, (ws) => {
+        broadcastWss.emit('connection', ws, request);
+      });
+    } else {
+      socket.destroy();
+    }
+  });
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', 'http://localhost');
@@ -2524,6 +2541,8 @@ async function startServer() {
     }
     res.status(400).json({ error: 'Unknown remote command' });
   });
+
+  registerStudioRoutes(app);
 
   // --- Vite / Static Frontend ---
   if (process.env.NODE_ENV === 'production') {
