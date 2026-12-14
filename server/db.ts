@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1262,9 +1263,31 @@ function restoreDatabaseFromPackage(): boolean {
         return true;
       }
     }
+
+    // Final fallback: rebuild from bundled local Bible & Hymn datasets so clean/truncated containers boot cleanly
+    const bibleScript = path.resolve(process.cwd(), 'scripts', 'download_bible.py');
+    const hymnsScript = path.resolve(process.cwd(), 'scripts', 'import_hymns.py');
+    if (fs.existsSync(bibleScript)) {
+      fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+      if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        const sidecar = `${DB_PATH}${suffix}`;
+        if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
+      }
+      const pyCmd = process.platform === 'win32' ? 'python' : 'python3';
+      console.warn('Rebuilding SQLite database from local Bible & Hymn source datasets...');
+      execFileSync(pyCmd, [bibleScript], { cwd: process.cwd(), stdio: 'pipe', timeout: 60000 });
+      if (fs.existsSync(hymnsScript)) {
+        execFileSync(pyCmd, [hymnsScript], { cwd: process.cwd(), stdio: 'pipe', timeout: 30000 });
+      }
+      if (fs.existsSync(DB_PATH) && fs.statSync(DB_PATH).size > 1024) {
+        return true;
+      }
+    }
+
     return false;
   } catch (err) {
-    console.error('Failed to self-heal database from package archive or backup:', err);
+    console.error('Failed to self-heal database from package archive, backup, or source datasets:', err);
     return false;
   }
 }
@@ -1289,12 +1312,18 @@ export function getDb(): DatabaseSync {
         }
         dbInstance = null;
       }
-      console.warn('Database check failed on boot, attempting self-heal from package archive:', (err as Error).message);
+      console.warn('Database check failed on boot, attempting self-heal:', (err as Error).message);
       if (!restoreDatabaseFromPackage()) {
         throw err;
       }
       dbInstance = new DatabaseSync(DB_PATH);
       dbInstance.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = TRUNCATE; PRAGMA foreign_keys = ON;');
+      const restoredBooks = dbInstance
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='books'")
+        .get();
+      if (!restoredBooks) {
+        throw err;
+      }
     }
   }
   if (!migrated) {
