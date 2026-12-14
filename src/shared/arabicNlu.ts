@@ -348,12 +348,20 @@ export interface ParsedNaturalQuery {
     | 'context_black_screen'
     | 'context_show_screen'
     | 'context_stop_presentation'
+    | 'context_undo'
+    | 'followup_select_candidate'
+    | 'followup_other_translation'
+    | 'followup_add_last_to_plan'
+    | 'followup_continue_passage'
     | 'media_playback_control'
     | 'change_background'
     | 'bible_reference'
     | 'verse_fragment'
     | 'hymn_request'
     | 'service_preparation'
+    | 'open_previous_service_plan'
+    | 'sermon_preparation'
+    | 'presentation_deck'
     | 'media_request'
     | 'create_slide'
     | 'edit_slide'
@@ -367,6 +375,10 @@ export interface ParsedNaturalQuery {
     | 'unified_search';
   cleanSearchText: string;
   extractedTopic?: string;
+  targetAudience?: string;
+  slideCount?: number;
+  candidateIndex?: number; // 1-based ordinal index for follow-ups ("افتح التاني")
+  targetTranslation?: 'SVD' | 'WEB';
   stanzaTarget?: 'chorus' | number;
   mediaAction?: 'play' | 'pause' | 'stop';
   timerAction?: 'start' | 'pause' | 'reset';
@@ -403,9 +415,25 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 2. Context-dependent restore previous presentation
+  // 2. Context-dependent undo & restore previous presentation
   if (
-    /(رجع اللي كنت عارضه|اللي كنت عارضه قبل كده|رجع العرض السابق|العرض اللي فات|ارجع للعرض القديم|رجع اللي فات|restore previous|previous presentation|go back to last item)/i.test(
+    /(تراجع عن اخر خطوه|تراجع عن الخطوه|الغاء اخر خطوه|الغ اخر خطوه|الغي اخر خطوه|^تراجع$|^تراجع الان$|undo last step|undo last action|^undo$)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'context_undo',
+      cleanSearchText: raw,
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.96,
+    };
+  }
+
+  if (
+    /(رجع اللي كنت عارضه|اللي كنت عارضه قبل كده|رجع العرض السابق|العرض اللي فات|ارجع للعرض القديم|رجع اللي فات|رجع الترنيمه اللي قبلها|رجع الايه اللي قبلها|restore previous|previous presentation|go back to last item)/i.test(
       norm
     )
   ) {
@@ -417,6 +445,102 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       wantsAddToPlaylist: false,
       isDestructive: false,
       confidence: 0.95,
+    };
+  }
+
+  if (
+    /(افتح|هات|شغل|اعرض|رجع)\s+(?:ال)?خطه\s+(?:اللي فاتت|السابقه|الاخيره|الخدمه السابقه)|^(?:open|load)\s+(?:the\s+)?(?:previous|last)\s+(?:service\s+)?plan$/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'open_previous_service_plan',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: true,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.95,
+    };
+  }
+
+  // 2b. Follow-up conversational commands ("افتح التاني", "ابحث في ترجمة تانية", "حطها في خطة الاجتماع", "كمّل الآيات")
+  if (
+    /(ترجمه تانيه|الترجمه التانيه|الترجمه الاخري|ترجمه اخري|بالانجليزي|بالعربي|الفانديك|فان دايك|other translation|another translation|in english|in arabic|\bweb translation\b|\bsvd\b)/i.test(
+      norm
+    ) &&
+    norm.split(/\s+/).length <= 8
+  ) {
+    const targetTranslation: 'SVD' | 'WEB' | undefined =
+      /(انجليزي|english|\bweb\b)/i.test(norm)
+        ? 'WEB'
+        : /(عربي|فانديك|الفانديك|فان دايك|arabic|\bsvd\b)/i.test(norm)
+        ? 'SVD'
+        : undefined;
+    return {
+      kind: 'followup_other_translation',
+      cleanSearchText: raw,
+      targetTranslation,
+      wantsLiveDisplay,
+      wantsPreviewOnly: !wantsLiveDisplay,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.93,
+    };
+  }
+
+  if (
+    /(حطها|ضيفها|اضفها|حط النتيجه|اضف النتيجه|حط\s+(?:الترنيمه|الايه|النتيجه|العنصر|الملف)?\s*(?:دي|ده|ديه|هذه|هذا)|ضيف\s+(?:الترنيمه|الايه|النتيجه|العنصر|الملف)?\s*(?:دي|ده|ديه|هذه|هذا)|اضف\s+(?:الترنيمه|الايه|النتيجه|العنصر|الملف)?\s*(?:دي|ده|ديه|هذه|هذا))\s*(?:في|الي|ل)\s*(?:خطه الاجتماع|قائمه الخدمه|الخدمه|الاجتماع|البرنامج|البلان)/i.test(
+      norm
+    ) ||
+    /^(add it to playlist|add it to service plan|queue it)$/i.test(norm)
+  ) {
+    return {
+      kind: 'followup_add_last_to_plan',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: true,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  if (
+    /(كمل الايات|كمل القراءه|كمل الاصحاح|اللي بعده في الاصحاح|باقي الايات|continue passage|continue reading|next verses)/i.test(
+      norm
+    ) &&
+    norm.split(/\s+/).length <= 7
+  ) {
+    return {
+      kind: 'followup_continue_passage',
+      cleanSearchText: raw,
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.92,
+    };
+  }
+
+  // Follow-up ordinal pick ("افتح التاني", "اعرض التالتة", "هات الأول") — not when specifying a verse/stanza/chapter
+  if (
+    /(افتح|اعرض|هات|اختار|شغل|open|show|pick|select)\s+(?:ال)?(اول|اولي|تاني|تانيه|ثاني|ثانيه|تالت|تالته|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|نتيجه|النتيجه|first|second|third|fourth|fifth)/i.test(
+      norm
+    ) &&
+    !/(مقطع|كوبليه|شريحه|اصحاح|مزمور|سفر|انجيل|stanza|slide|chapter)/i.test(norm)
+  ) {
+    const nums = parseNumbersInOrder(norm);
+    const candidateIndex = nums[0] && nums[0] >= 1 && nums[0] <= 10 ? nums[0] : 1;
+    return {
+      kind: 'followup_select_candidate',
+      cleanSearchText: raw,
+      candidateIndex,
+      wantsLiveDisplay: /(اعرض|شغل|show|present)/i.test(norm),
+      wantsPreviewOnly: !/(اعرض|شغل|show|present)/i.test(norm),
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.93,
     };
   }
 
@@ -633,16 +757,66 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
+  // 5h. Multi-slide Presentation Deck Generation ("اعمل عرض تقديمي عن الصليب من 5 شرائح", "أنشئ عرض شرائح عن الرجاء")
+  const deckMatch =
+    norm.match(
+      /(?:اعمل|انشئ|صمم|جهز|حضر|اعرض)\s+(?:لي\s+)?(?:عرض تقديمي|عرض شرائح|برزنتيشن|برزينتيشن|شرائح|سلايدات|presentation deck|slide deck|presentation)\s+(?:عن|حول|بموضوع|في|about|on|for)\s+(.+)/i
+    ) ||
+    norm.match(/(?:create|build|generate|make)\s+(?:a\s+)?(?:\d+\s*-?\s*slide\s+)?(?:presentation|slide deck|slides)\s+(?:about|on|for)\s+(.+)/i);
+  if (deckMatch) {
+    const rawRest = deckMatch[1].trim();
+    const nums = parseNumbersInOrder(norm);
+    const slideCount = nums.find((n) => n >= 2 && n <= 12) || 5;
+    const topic = rawRest
+      .replace(/(?:من|بعدد|في|with|of)?\s*(?:\d+|اتنين|اثنين|تلاته|تلات|ثلاثه|ثلاث|اربعه|اربع|خمسه|خمس|سته|ست|سبعه|سبع|تمانيه|ثمانيه|تمان|تسعه|تسع|عشره|عشر)\s*(?:شرايح|شرائح|شريحه|سلايد|سلايدات|slides?)/gi, '')
+      .trim() || rawRest;
+    return {
+      kind: 'presentation_deck',
+      cleanSearchText: topic,
+      extractedTopic: topic,
+      slideCount,
+      wantsLiveDisplay,
+      wantsPreviewOnly: !wantsLiveDisplay,
+      wantsAddToPlaylist,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  // 5i. Sermon Preparation ("جهز عظة عن المحبة", "حضر لي عظة للشباب عن الغفران", "prepare sermon on grace")
+  const sermonMatch =
+    norm.match(
+      /(?:جهز|حضر|اعد|اكتب|ساع?دني في|اعمل)\s+(?:لي\s+)?(?:عظه|العظه|تامل|درس كتاب|رساله وعظيه)(?:\s+(?:ل?ل?شباب|ل?ل?اطفال|ل?ل?اسره|ل?ل?خدام|ل?ل?كنيسه|عام))?\s+(?:عن|حول|بموضوع|في)\s+(.+)/i
+    ) ||
+    norm.match(/(?:prepare|write|outline|build)\s+(?:a\s+)?(?:sermon|homily|message|bible study)(?:\s+(?:for\s+)?(?:youth|kids|church|family))?\s+(?:about|on|for)\s+(.+)/i);
+  if (sermonMatch) {
+    const topic = sermonMatch[1].trim();
+    const audMatch = norm.match(/(شباب|اطفال|اسره|خدام|youth|kids|family)/i);
+    return {
+      kind: 'sermon_preparation',
+      cleanSearchText: topic,
+      extractedTopic: topic,
+      targetAudience: audMatch ? audMatch[1] : undefined,
+      wantsLiveDisplay,
+      wantsPreviewOnly: !wantsLiveDisplay,
+      wantsAddToPlaylist,
+      isDestructive: false,
+      confidence: 0.95,
+    };
+  }
+
   // 6. Service / Meeting Preparation ("جهز اجتماع عن الرجاء" / "جهز اجتماع للشباب عن الرجاء")
   const servicePrepMatch =
-    norm.match(/(?:جهز|حضر|اعد|رتب|ابني|اعمل)\s+(?:لي\s+)?(?:اجتماع|خدمه|برنامج|اجتماع صلاه|اجتماع شباب|عظه|درس كتاب)(?:\s+(?:ل?ل?شباب|ل?ل?اطفال|ل?ل?كبار|عام|الصلاه|الاحد))?\s+(?:عن|حول|بموضوع|في)\s+(.+)/i) ||
+    norm.match(/(?:جهز|حضر|اعد|رتب|ابني|اعمل)\s+(?:لي\s+)?(?:اجتماع|خدمه|برنامج|اجتماع صلاه|اجتماع شباب)(?:\s+(?:ل?ل?شباب|ل?ل?اطفال|ل?ل?كبار|عام|الصلاه|الاحد))?\s+(?:عن|حول|بموضوع|في)\s+(.+)/i) ||
     norm.match(/(?:prepare|build|plan|create)\s+(?:a\s+)?(?:service|meeting|worship set|program)(?:\s+(?:for\s+)?(?:youth|kids|adults|sunday))?\s+(?:about|on|for)\s+(.+)/i);
   if (servicePrepMatch) {
     const topic = servicePrepMatch[1].trim();
+    const audMatch = norm.match(/(شباب|اطفال|كبار|صلاه|الاحد|youth|kids|adults|sunday)/i);
     return {
       kind: 'service_preparation',
       cleanSearchText: topic,
       extractedTopic: topic,
+      targetAudience: audMatch ? audMatch[1] : undefined,
       wantsLiveDisplay: false,
       wantsPreviewOnly: false,
       wantsAddToPlaylist: true,
@@ -651,10 +825,10 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 7. Verse by quote / fragment ("هات الآية اللي بتقول الرب راعي فلا يعوزني شيء" or "هات آية الرب راعي فلا يعوزني شيء")
+  // 7. Verse by quote / fragment / topic ("هات الآية اللي بتقول الرب راعي فلا يعوزني شيء" or "هات الآية اللي بتتكلم عن المحبة")
   const verseFragmentMatch =
-    norm.match(/(?:هات|هاتلي|ابحث عن|فين|ايه هي|اعرض|جيب)\s+(?:ال)?ايه\s+(?:اللي|التي|الي)\s+(?:بتقول|تقول|فيها|مضمونها)\s+(.+)/i) ||
-    norm.match(/(?:find|search|show|get)\s+(?:the\s+)?verse\s+(?:that says|saying|with|containing)\s+(.+)/i) ||
+    norm.match(/(?:هات|هاتلي|ابحث عن|فين|ايه هي|اعرض|جيب|دور علي|دورلي علي)\s+(?:ال)?ايه\s+(?:اللي|التي|الي)\s+(?:بتقول|تقول|فيها|مضمونها|بتتكلم عن|تتكلم عن|عن موضوع|عن)\s+(.+)/i) ||
+    norm.match(/(?:find|search|show|get)\s+(?:the\s+)?verse\s+(?:that says|saying|about|on|with|containing)\s+(.+)/i) ||
     (!/\d/.test(norm) &&
       norm.match(/(?:هات|هاتلي|ابحث عن|فين|اعرض|جيب)\s+(?:ال)?ايه\s+((?:\S+\s+){2,}\S+)/i));
   if (verseFragmentMatch) {
@@ -670,9 +844,9 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 8. Hymn by lyric / name ("هات الترنيمة اللي بتقول يا رب أنت تعلم")
+  // 8. Hymn by lyric / name ("هات الترنيمة اللي بتقول يا رب أنت تعلم", "دورلي على ترنيمة عن القيامة")
   const hymnLyricMatch =
-    norm.match(/(?:هات|هاتلي|ابحث عن|دور علي|افتح|اعرض|شغل|جيب)\s+(?:ال)?ترنيمه\s+(?:اللي|التي|الي)\s+(?:بتقول|تقول|فيها|مطلعها|كلماتها)\s+(.+)/i) ||
+    norm.match(/(?:هات|هاتلي|ابحث عن|دور علي|دورلي علي|افتح|اعرض|شغل|جيب)\s+(?:ال)?ترنيمه\s+(?:اللي|التي|الي)\s+(?:بتقول|تقول|فيها|مطلعها|كلماتها)\s+(.+)/i) ||
     norm.match(/(?:find|search|open|show|play)\s+(?:the\s+)?hymn\s+(?:that says|saying|starting with|with lyrics|containing)\s+(.+)/i);
   if (hymnLyricMatch) {
     const lyric = hymnLyricMatch[1].trim();
@@ -689,8 +863,9 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
 
   if (/(ترنيمه|ترانيم|تسبيحه|لحن|\bhymn\b|\bsong\b)/i.test(norm)) {
     const cleaned = norm
-      .replace(/^(هات|هاتلي|افتح|افتحلي|اعرض|اعرضلي|شغل|ابحث عن|دور علي|ضيف|find|search|open|show|play)\s+/i, '')
+      .replace(/^(هات|هاتلي|افتح|افتحلي|اعرض|اعرضلي|شغل|ابحث عن|ابحثلي عن|دور|دورلي|جيب|جبلي|ضيف|find|search|open|show|play)(?:\s+(?:عن|علي|في))?\s+/i, '')
       .replace(/(ترنيمه|الترنيمه|ترانيم|hymn|song)\s*/gi, '')
+      .replace(/^(عن|بخصوص|حول|في)\s+/i, '')
       .replace(/(علي الشاشه|في المعاينه|لقائمه الخدمه|to playlist)/gi, '')
       .trim();
     return {
@@ -821,13 +996,18 @@ export function computeLocalSemanticScore(query: string, docText: string): numbe
  */
 const TOPIC_EXPANSIONS: Array<string[]> = [
   ['الرجاء', 'رجاء', 'hope', 'امل', 'انتظر الرب', 'يتكلون علي الرب', 'المراحم', 'تعزيه', 'ثقه', 'ايمان'],
-  ['المحبه', 'محبه', 'حب', 'love', 'محبة الله', 'احب العالم', 'غفران'],
+  ['المحبه', 'محبه', 'حب', 'love', 'محبة الله', 'احب العالم', 'غفران', 'رحمه'],
   ['السلام', 'سلام', 'peace', 'امان', 'راحة', 'ملك السلام', 'سلامي اترك لكم'],
   ['الشكر', 'شكر', 'تسبيح', 'حمد', 'praise', 'thanksgiving', 'باركي يا نفسي', 'هللويا'],
   ['الصليب', 'صليب', 'فداء', 'نعمه', 'cross', 'redemption', 'grace', 'دم يسوع', 'صخر الدهور'],
   ['الصلاه', 'صلاه', 'صلاة', 'prayer', 'ارفع عيني', 'اسمع يا رب', 'علمني اصلي'],
   ['القيامه', 'قيامه', 'المسيح قام', 'resurrection', 'حي هو الرب', 'غلب الموت'],
   ['الميلاد', 'ميلاد', 'تجسد', 'christmas', 'ولد لكم', 'عمانوئيل'],
+  ['الايمان', 'ايمان', 'faith', 'ثقه', 'تؤمن', 'تصديق', 'الرب راعي'],
+  ['التوبه', 'توبه', 'غفران', 'توبوا', 'خطيه', 'repentance', 'forgiveness', 'يرحم'],
+  ['النعمة', 'نعمه', 'النعمة', 'grace', 'عجيبه نعمه ربي', 'هبه الله'],
+  ['الروح القدس', 'الروح', 'تعزيه', 'المعزي', 'holy spirit', 'روح الله'],
+  ['الشباب', 'شباب', 'القوه', 'الامانه', 'لا يستهن احد بحداثتك', 'youth'],
 ];
 
 export function expandTopicTerms(topic: string): string[] {

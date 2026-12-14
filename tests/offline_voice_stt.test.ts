@@ -162,6 +162,21 @@ test('Egyptian Arabic spoken STT transcripts resolve through NLU & Agent V2 clea
   assert.ok(plan5.actions.length >= 1);
 });
 
+import {
+  appendMessagesToActiveThread,
+  clearVisibleChatInMemory,
+  createThreadInMemory,
+  deleteThreadInMemory,
+  filterThreadsInMemory,
+  normalizeMemoryState,
+  renameThreadInMemory,
+} from '../src/agent/localMemoryManager';
+import {
+  getSpeechPlaybackState,
+  pauseSpeakingResponse,
+  resumeSpeakingResponse,
+} from '../src/agent/voiceEngine';
+
 test('Security/Offline Privacy: STT & Voice Engine contain zero cloud speech APIs or server audio uploads', () => {
   const voiceFiles = [
     path.join(process.cwd(), 'src/agent/sttWorker.ts'),
@@ -180,3 +195,55 @@ test('Security/Offline Privacy: STT & Voice Engine contain zero cloud speech API
     assert.doesNotMatch(content, /\/api\/.*(stt|transcribe|upload-audio)/i);
   }
 });
+
+test('LocalMemoryManager: migrates legacy single-thread state and supports multi-thread create, rename, filter, clear-visible, and delete', () => {
+  const legacy = normalizeMemoryState(
+    {
+      enabled: true,
+      messages: [
+        { id: 'm1', role: 'user', text: 'افتح مزمور ٢٣', timestamp: '2026-01-01T10:00:00.000Z' },
+        { id: 'm2', role: 'agent', text: 'تم تجهيز المزمور', timestamp: '2026-01-01T10:00:05.000Z' },
+      ],
+      recentCommands: ['افتح مزمور ٢٣'],
+      auditLogs: [{ id: 'a1', status: 'completed', summary: 'Displayed Psalm 23', timestamp: '2026-01-01T10:00:06.000Z' }],
+    },
+    'indexeddb'
+  );
+
+  assert.equal(legacy.threads.length, 1);
+  assert.equal(legacy.messages.length, 2);
+  assert.equal(legacy.threads[0].title, 'افتح مزمور ٢٣');
+
+  // Clear visible only creates a fresh empty thread while preserving history & auditLogs
+  const clearedView = clearVisibleChatInMemory(legacy, 'محادثة جديدة');
+  assert.equal(clearedView.messages.length, 0);
+  assert.equal(clearedView.threads.length, 2);
+  assert.equal(clearedView.auditLogs.length, 1);
+
+  // Append message auto-titles the fresh thread
+  const withReply = appendMessagesToActiveThread(clearedView, [
+    { id: 'm3', role: 'user', text: 'جهز عظة عن المحبة', timestamp: '2026-01-01T10:05:00.000Z' },
+  ]);
+  assert.equal(withReply.messages.length, 1);
+  assert.equal(withReply.threads[0].title, 'جهز عظة عن المحبة');
+
+  // Search filter
+  const matched = filterThreadsInMemory(withReply.threads, 'مزمور');
+  assert.equal(matched.length, 1);
+
+  // Rename & Delete
+  const renamed = renameThreadInMemory(withReply, withReply.activeThreadId, 'تحضير اجتماع الأحد');
+  assert.equal(renamed.threads.find((t) => t.id === renamed.activeThreadId)?.title, 'تحضير اجتماع الأحد');
+
+  const created = createThreadInMemory(renamed, 'ثالثة');
+  assert.equal(created.threads.length, 3);
+  const afterDelete = deleteThreadInMemory(created, created.activeThreadId);
+  assert.equal(afterDelete.threads.length, 2);
+});
+
+test('VoiceEngine: pause/resume/state guards operate safely without crashing when SpeechSynthesis is absent', () => {
+  assert.equal(getSpeechPlaybackState(), 'idle');
+  assert.equal(pauseSpeakingResponse(), false);
+  assert.equal(resumeSpeakingResponse(), false);
+});
+

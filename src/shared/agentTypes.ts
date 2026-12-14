@@ -279,6 +279,8 @@ export type AgentToolName =
   | 'add_to_service_playlist'
   | 'edit_service_plan'
   | 'create_custom_presentation'
+  | 'create_presentation_deck'
+  | 'prepare_sermon'
   | 'edit_slide_content'
   | 'manage_media_metadata'
   | 'delete_media_item'
@@ -290,7 +292,31 @@ export type AgentToolName =
   | 'apply_presentation_template'
   | 'control_stage_display'
   | 'get_analytics_report'
-  | 'prepare_backup_snapshot';
+  | 'prepare_backup_snapshot'
+  | 'undo_last_action';
+
+export interface AgentActionRegistryEntry {
+  tool: AgentToolName;
+  category: AgentPermissionCategory;
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  riskLevel: 'safe' | 'moderate' | 'high';
+  supportsUndo: boolean;
+  offline: true;
+  payloadFields: string[];
+}
+
+export interface AgentSessionContextPayload {
+  lastQuery?: string;
+  lastTopic?: string;
+  lastIntent?: string;
+  lastTranslation?: 'SVD' | 'WEB';
+  lastUndoId?: string;
+  lastCandidates?: AgentCandidate[];
+  recentQueries?: string[];
+}
 
 export interface AgentCandidate {
   id: string;

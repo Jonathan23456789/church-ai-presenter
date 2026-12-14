@@ -853,6 +853,66 @@ export function presentCustomSlide(input: {
   return getState();
 }
 
+export function presentCustomDeck(input: {
+  title: string;
+  subtitle?: string;
+  slides: Array<{
+    title: string;
+    subtitle?: string;
+    body: string;
+    secondaryBody?: string;
+    direction?: 'rtl' | 'ltr' | 'auto';
+  }>;
+  sourceTrigger?: string;
+}) {
+  const deckTitle = input.title.trim() || 'Presentation Deck';
+  const builtSlides: PresentationSlide[] = (input.slides || []).map((s, idx) => {
+    const dir =
+      s.direction && s.direction !== 'auto'
+        ? s.direction
+        : /[\u0600-\u06FF]/.test(`${s.title} ${s.body}`)
+        ? 'rtl'
+        : 'ltr';
+    return {
+      id: `custom-deck-${Date.now()}-${idx}`,
+      itemType: 'custom',
+      title: (s.title || deckTitle).trim(),
+      subtitle: (s.subtitle || input.subtitle)?.trim(),
+      body: (s.body || s.title || deckTitle).trim(),
+      secondaryBody: s.secondaryBody?.trim(),
+      direction: dir,
+      reference: `${deckTitle} · ${idx + 1}/${Math.max(1, input.slides.length)}`,
+      label: `${idx + 1}/${Math.max(1, input.slides.length)}`,
+    };
+  });
+  if (builtSlides.length === 0) {
+    throw new Error('Presentation deck requires at least one slide');
+  }
+
+  state.slides = builtSlides;
+  state.currentSlideIndex = 0;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'custom';
+  state.activeHymnId = undefined;
+  state.activeMediaId = undefined;
+  state.activeTitle = deckTitle;
+  state.activeBibleContext = undefined;
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  recordPresentationHistory(
+    'custom',
+    deckTitle,
+    `${builtSlides.length} slides`,
+    builtSlides[0].body,
+    builtSlides[0],
+    input.sourceTrigger || 'manual'
+  );
+  broadcastState();
+  return getState();
+}
+
 export function presentMediaItem(
   item: MediaItem,
   slideIndex = 0,
@@ -984,6 +1044,52 @@ export function previewCustomSlide(input: {
     activeTitle: slide.title,
     activeItemType: 'custom',
     slides: [slide],
+    currentSlideIndex: 0,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function previewCustomDeck(input: {
+  title: string;
+  subtitle?: string;
+  slides: Array<{
+    title: string;
+    subtitle?: string;
+    body: string;
+    secondaryBody?: string;
+    direction?: 'rtl' | 'ltr' | 'auto';
+  }>;
+}) {
+  const deckTitle = input.title.trim() || 'Presentation Deck';
+  const builtSlides: PresentationSlide[] = (input.slides || []).map((s, idx) => {
+    const dir =
+      s.direction && s.direction !== 'auto'
+        ? s.direction
+        : /[\u0600-\u06FF]/.test(`${s.title} ${s.body}`)
+        ? 'rtl'
+        : 'ltr';
+    return {
+      id: `custom-prev-deck-${Date.now()}-${idx}`,
+      itemType: 'custom',
+      title: (s.title || deckTitle).trim(),
+      subtitle: (s.subtitle || input.subtitle)?.trim(),
+      body: (s.body || s.title || deckTitle).trim(),
+      secondaryBody: s.secondaryBody?.trim(),
+      direction: dir,
+      reference: `${deckTitle} · ${idx + 1}/${Math.max(1, input.slides.length)}`,
+      label: `${idx + 1}/${Math.max(1, input.slides.length)}`,
+    };
+  });
+  if (builtSlides.length === 0) {
+    throw new Error('Preview deck requires at least one slide');
+  }
+
+  state.preview = {
+    activeTitle: deckTitle,
+    activeItemType: 'custom',
+    slides: builtSlides,
     currentSlideIndex: 0,
     updatedAt: new Date().toISOString(),
   };

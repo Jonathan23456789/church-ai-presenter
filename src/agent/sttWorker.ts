@@ -1,7 +1,7 @@
 // © 2026 Jonathan. All Rights Reserved.
 import type { SttLanguageOption, WhisperModelId } from '../shared/agentTypes';
 
-// Dynamic import from CDN to keep local bundle well under 250MB
+const LOCAL_TRANSFORMERS_PATH = '/vendor/transformers/transformers.min.js';
 const TRANSFORMERS_CDN = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3';
 
 type AutomaticSpeechRecognitionPipeline = any;
@@ -10,18 +10,36 @@ let activePipeline: any = null;
 let loadedModelId: WhisperModelId | null = null;
 let loadedBackend: 'webgpu' | 'wasm' | null = null;
 
-async function getTransformers() {
-  return await import(/* @vite-ignore */ TRANSFORMERS_CDN);
+async function getTransformers(allowRemote = false) {
+  const origin = typeof self !== 'undefined' && self.location ? self.location.origin : '';
+  const localUrl = origin ? `${origin}${LOCAL_TRANSFORMERS_PATH}` : LOCAL_TRANSFORMERS_PATH;
+  try {
+    return await import(/* @vite-ignore */ localUrl);
+  } catch (localErr) {
+    const reason = localErr instanceof Error ? localErr.message : String(localErr);
+    if (!allowRemote) {
+      throw new Error(
+        `LOCAL_RUNTIME_MISSING: Offline Transformers runtime (${LOCAL_TRANSFORMERS_PATH}) failed to load (${reason}).`
+      );
+    }
+    try {
+      return await import(/* @vite-ignore */ TRANSFORMERS_CDN);
+    } catch {
+      throw localErr;
+    }
+  }
 }
 
 function configureTransformersEnv(env: any, allowRemote: boolean): void {
+  const origin = typeof self !== 'undefined' && self.location ? self.location.origin : '';
   env.allowLocalModels = true;
   env.allowRemoteModels = allowRemote;
   env.useBrowserCache = true;
   env.useWasmCache = true;
-  env.localModelPath = '/';
+  env.localModelPath = origin ? `${origin}/models/` : '/models/';
 
   if (env.backends?.onnx?.wasm) {
+    env.backends.onnx.wasm.wasmPaths = origin ? `${origin}/vendor/transformers/` : '/vendor/transformers/';
     // Only use multi-threaded WASM when Cross-Origin Isolation (SharedArrayBuffer) is active
     env.backends.onnx.wasm.numThreads =
       typeof self !== 'undefined' && (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated
@@ -68,7 +86,7 @@ async function ensureAsrPipeline(params: {
     loadedBackend = null;
   }
 
-  const { pipeline, env } = await getTransformers();
+  const { pipeline, env } = await getTransformers(allowRemote);
   configureTransformersEnv(env, allowRemote);
 
   const onProgress = (info: Record<string, unknown>) => {

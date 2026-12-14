@@ -122,14 +122,14 @@ export const BUILTIN_LOCAL_MODELS: LocalModelEntry[] = [
   },
   {
     id: 'whisper-wasm-pack-slot',
-    name: 'Local Whisper-Tiny Arabic/Bilingual Slot (Optional Pack)',
+    name: 'Whisper Tiny Arabic/Bilingual Local ONNX Pack',
     kind: 'whisper_wasm',
-    status: 'available',
-    sizeBytes: 75 * 1024 * 1024,
+    status: 'installed',
+    sizeBytes: Math.round(42.81 * 1024 * 1024),
     descriptionAr:
-      'يتطلب استيراد ملف أوزان محلي (.onnx أو حزمة معجم محلية) لأن المتصفح لا يضم أوزان نماذج عصبية كبيرة افتراضياً بدون إنترنت.',
+      'مُضمّن محلياً في التطبيق (/models/Xenova/whisper-tiny) للتفريغ الصوتي العربي والإنجليزي 100% أوفلاين عبر WebGPU / WebAssembly.',
     descriptionEn:
-      'Requires importing a local pack file (.onnx / custom lexicon .json). Not pre-bundled in headless or offline browsers without weights.',
+      'Pre-bundled locally (/models/Xenova/whisper-tiny) for 100% offline Arabic & English speech-to-text via WebGPU / WASM.',
   },
   {
     id: 'webgpu-local-llm-slot',

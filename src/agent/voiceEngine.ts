@@ -71,56 +71,341 @@ export function getVoiceCapabilities(): VoiceCapabilities {
   };
 }
 
+export function subscribeVoicesChanged(listener: () => void): () => void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return () => {};
+  }
+  const synth = window.speechSynthesis;
+  const handler = () => listener();
+  if (typeof synth.addEventListener === 'function') {
+    synth.addEventListener('voiceschanged', handler);
+    return () => synth.removeEventListener('voiceschanged', handler);
+  }
+  const prev = synth.onvoiceschanged;
+  synth.onvoiceschanged = handler;
+  return () => {
+    if (synth.onvoiceschanged === handler) {
+      synth.onvoiceschanged = prev || null;
+    }
+  };
+}
+
+export function playSubtleChime(type: 'ready' | 'done' | 'error' = 'done'): void {
+  if (typeof window === 'undefined') return;
+  const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const baseFreq = type === 'error' ? 280 : type === 'ready' ? 520 : 640;
+    const endFreq = type === 'error' ? 220 : type === 'ready' ? 660 : 780;
+    const now = ctx.currentTime;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.12);
+    gain.gain.setValueAtTime(0.04, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 240);
+  } catch {
+    // ignore Web Audio block errors
+  }
+}
+
+export function formatTextForArabicSpeech(raw: string, lang: 'ar' | 'en' = 'ar'): string {
+  let out = raw
+    .replace(/\*\*/g, '')
+    .replace(/[`#*_•]/g, '')
+    .replace(/[«»"]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (lang === 'ar') {
+    // Expand scripture citations like "3:16-18" or "23:1" into clear spoken Arabic
+    out = out
+      .replace(/(\d+)\s*:\s*(\d+)\s*-\s*(\d+)/g, 'إصحاح $1 من عدد $2 إلى $3')
+      .replace(/(\d+)\s*:\s*(\d+)/g, 'إصحاح $1 عدد $2')
+      .replace(/\bSVD\b/gi, 'فان دايك')
+      .replace(/\bWEB\b/gi, 'الترجمة الإنجليزية')
+      .replace(/\bPPTX\b/gi, 'عرض باوربوينت')
+      .replace(/\s*\|\s*/g, ' ، ')
+      .replace(/\s*·\s*/g, ' ، ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return out;
+}
+
+function cleanSpeechText(raw: string, lang: 'ar' | 'en'): string {
+  return formatTextForArabicSpeech(raw, lang);
+}
+
+interface QueuedSpeechItem {
+  text: string;
+  lang: 'ar' | 'en';
+  cfg: VoiceSynthesisConfig;
+  callbacks?: {
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: (reason: string) => void;
+  };
+}
+
+export type SpeechPlaybackState = 'idle' | 'speaking' | 'paused';
+
+const speechQueue: QueuedSpeechItem[] = [];
+let isQueueActive = false;
+let isSpeechPaused = false;
+
+export function getSpeechQueueLength(): number {
+  return speechQueue.length;
+}
+
+export function getSpeechPlaybackState(): SpeechPlaybackState {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (isSpeechPaused || window.speechSynthesis.paused) return 'paused';
+    if (isQueueActive || window.speechSynthesis.speaking) return 'speaking';
+  }
+  return 'idle';
+}
+
+function pickVoiceForLang(
+  voices: SpeechSynthesisVoice[],
+  lang: 'ar' | 'en',
+  preferredVoiceURI?: string
+): { voice: SpeechSynthesisVoice | null; hasNativeLangVoice: boolean } {
+  if (preferredVoiceURI) {
+    const exact = voices.find((v) => v.voiceURI === preferredVoiceURI);
+    if (exact) {
+      return {
+        voice: exact,
+        hasNativeLangVoice: lang === 'ar' ? /^ar\b/i.test(exact.lang) : /^en\b/i.test(exact.lang),
+      };
+    }
+  }
+  if (lang === 'ar') {
+    const arVoice =
+      voices.find((v) => /^ar-EG/i.test(v.lang)) ||
+      voices.find((v) => /^ar-(SA|LB|JO|AE)/i.test(v.lang)) ||
+      voices.find((v) => /^ar\b/i.test(v.lang)) ||
+      null;
+    return { voice: arVoice, hasNativeLangVoice: Boolean(arVoice) };
+  }
+  const enVoice =
+    voices.find((v) => /^en-US/i.test(v.lang)) ||
+    voices.find((v) => /^en\b/i.test(v.lang)) ||
+    null;
+  return { voice: enVoice, hasNativeLangVoice: Boolean(enVoice) };
+}
+
+function drainSpeechQueue(): void {
+  if (isQueueActive || speechQueue.length === 0) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    speechQueue.length = 0;
+    return;
+  }
+
+  const next = speechQueue.shift()!;
+  const voices = window.speechSynthesis.getVoices() || [];
+  const { voice, hasNativeLangVoice } = pickVoiceForLang(voices, next.lang, next.cfg.voiceURI);
+
+  if (next.lang === 'ar' && !hasNativeLangVoice && !next.cfg.voiceURI) {
+    next.callbacks?.onError?.('No local Arabic voice installed in this OS/browser.');
+    drainSpeechQueue();
+    return;
+  }
+
+  try {
+    isQueueActive = true;
+    isSpeechPaused = false;
+    const utter = new SpeechSynthesisUtterance(next.text);
+    utter.rate = next.cfg.rate;
+    utter.volume = next.cfg.volume;
+    utter.lang = next.lang === 'ar' ? 'ar-EG' : 'en-US';
+    if (voice) utter.voice = voice;
+
+    utter.onstart = () => {
+      isSpeechPaused = false;
+      next.callbacks?.onStart?.();
+    };
+    utter.onpause = () => {
+      isSpeechPaused = true;
+    };
+    utter.onresume = () => {
+      isSpeechPaused = false;
+    };
+    utter.onend = () => {
+      isQueueActive = false;
+      isSpeechPaused = false;
+      next.callbacks?.onEnd?.();
+      drainSpeechQueue();
+    };
+    utter.onerror = () => {
+      isQueueActive = false;
+      isSpeechPaused = false;
+      next.callbacks?.onError?.('OS speech engine could not speak this utterance.');
+      drainSpeechQueue();
+    };
+    window.speechSynthesis.speak(utter);
+  } catch (err: any) {
+    isQueueActive = false;
+    isSpeechPaused = false;
+    next.callbacks?.onError?.(err?.message || 'Speech synthesis error');
+    drainSpeechQueue();
+  }
+}
+
 export function speakOfflineResponse(
   text: string,
   lang: 'ar' | 'en',
   cfg: VoiceSynthesisConfig,
   callbacks?: { onStart?: () => void; onEnd?: () => void; onError?: (reason: string) => void }
 ): boolean {
-  if (!cfg.enabled || cfg.muted || !text.trim()) return false;
+  const res = speakQueuedResponse(text, lang, cfg, { interrupt: true, ...callbacks });
+  return res.spoken;
+}
+
+export function speakQueuedResponse(
+  text: string,
+  lang: 'ar' | 'en',
+  cfg: VoiceSynthesisConfig,
+  opts?: {
+    interrupt?: boolean;
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: (reason: string) => void;
+  }
+): { spoken: boolean; queued: boolean; hasNativeVoice: boolean; reason?: string } {
+  const cleanText = cleanSpeechText(text, lang);
+  if (!cfg.enabled || cfg.muted || !cleanText) {
+    return { spoken: false, queued: false, hasNativeVoice: false, reason: 'muted_or_empty' };
+  }
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    callbacks?.onError?.('SpeechSynthesis API is not supported in this browser.');
-    return false;
+    opts?.onError?.('SpeechSynthesis API is not supported in this browser.');
+    return {
+      spoken: false,
+      queued: false,
+      hasNativeVoice: false,
+      reason: 'speech_synthesis_unsupported',
+    };
   }
 
   try {
-    window.speechSynthesis.cancel();
-    const cleanText = text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
-    const utter = new SpeechSynthesisUtterance(cleanText);
-    utter.rate = cfg.rate;
-    utter.volume = cfg.volume;
-    utter.lang = lang === 'ar' ? 'ar-EG' : 'en-US';
-
-    const voices = window.speechSynthesis.getVoices() || [];
-    if (cfg.voiceURI) {
-      const chosen = voices.find((v) => v.voiceURI === cfg.voiceURI);
-      if (chosen) utter.voice = chosen;
-    } else if (lang === 'ar') {
-      const arVoice = voices.find((v) => /^ar-EG/i.test(v.lang)) || voices.find((v) => /^ar\b/i.test(v.lang));
-      if (arVoice) utter.voice = arVoice;
-    } else {
-      const enVoice = voices.find((v) => /^en\b/i.test(v.lang));
-      if (enVoice) utter.voice = enVoice;
+    if (opts?.interrupt !== false) {
+      speechQueue.length = 0;
+      isQueueActive = false;
+      isSpeechPaused = false;
+      window.speechSynthesis.cancel();
     }
 
-    utter.onstart = () => callbacks?.onStart?.();
-    utter.onend = () => callbacks?.onEnd?.();
-    utter.onerror = () => callbacks?.onError?.('OS speech engine could not speak this utterance.');
-    window.speechSynthesis.speak(utter);
-    return true;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const { hasNativeLangVoice } = pickVoiceForLang(voices, lang, cfg.voiceURI);
+
+    if (lang === 'ar' && !hasNativeLangVoice && !cfg.voiceURI) {
+      opts?.onError?.('No local Arabic voice installed in this OS/browser.');
+      return {
+        spoken: false,
+        queued: false,
+        hasNativeVoice: false,
+        reason: 'missing_arabic_os_voice',
+      };
+    }
+
+    const wasBusy = isQueueActive || speechQueue.length > 0;
+    speechQueue.push({
+      text: cleanText,
+      lang,
+      cfg,
+      callbacks: {
+        onStart: opts?.onStart,
+        onEnd: opts?.onEnd,
+        onError: opts?.onError,
+      },
+    });
+    drainSpeechQueue();
+
+    return {
+      spoken: true,
+      queued: wasBusy,
+      hasNativeVoice: hasNativeLangVoice,
+    };
   } catch (err: any) {
-    callbacks?.onError?.(err?.message || 'Speech synthesis error');
-    return false;
+    opts?.onError?.(err?.message || 'Speech synthesis error');
+    return {
+      spoken: false,
+      queued: false,
+      hasNativeVoice: false,
+      reason: err?.message || 'speech_error',
+    };
   }
 }
 
+export function pauseSpeakingResponse(): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+      window.speechSynthesis.pause();
+      isSpeechPaused = true;
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function resumeSpeakingResponse(): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    if (window.speechSynthesis.paused || isSpeechPaused) {
+      window.speechSynthesis.resume();
+      isSpeechPaused = false;
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 export function stopSpeakingResponse(): void {
+  speechQueue.length = 0;
+  isQueueActive = false;
+  isSpeechPaused = false;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
     } catch {
       // ignore
     }
+  }
+}
+
+export interface AudioInputDeviceInfo {
+  deviceId: string;
+  label: string;
+}
+
+export async function listAudioInputDevices(): Promise<AudioInputDeviceInfo[]> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
+    return [];
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices
+      .filter((d) => d.kind === 'audioinput')
+      .map((d, idx) => ({
+        deviceId: d.deviceId,
+        label: d.label || `Microphone ${idx + 1}`,
+      }));
+  } catch {
+    return [];
   }
 }
 
@@ -153,6 +438,7 @@ function pickSupportedRecorderMimeType(): string | undefined {
  * Never falls back to any cloud STT service.
  */
 export async function startLocalMicCapture(handlers: {
+  deviceId?: string;
   onLevel: (level: number) => void;
   onRecordedBlob?: (blob: Blob, durationSec: number) => void;
   onCancelled?: () => void;
@@ -169,6 +455,7 @@ export async function startLocalMicCapture(handlers: {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
+        ...(handlers.deviceId ? { deviceId: { exact: handlers.deviceId } } : {}),
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,

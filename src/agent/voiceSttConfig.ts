@@ -15,11 +15,11 @@ export const WHISPER_MULTILINGUAL_MODELS: WhisperModelCatalogItem[] = [
   {
     id: 'Xenova/whisper-tiny',
     name: 'Whisper Tiny (Multilingual)',
-    approxDownloadMb: 75,
+    approxDownloadMb: 43,
     multilingual: true,
     arabicSupport: 'good',
-    descriptionAr: 'الأسرع والأخف (~75 MB). يدعم العربية والإنجليزية محلياً بالكامل ومناسب للأجهزة المتوسطة.',
-    descriptionEn: 'Fastest & lightest (~75 MB). Multilingual Arabic + English, ideal for CPU/WASM and WebGPU.',
+    descriptionAr: 'مُضمّن محلياً (~43 MB). يدعم العربية والإنجليزية محلياً بالكامل بدون إنترنت.',
+    descriptionEn: 'Pre-bundled locally (~43 MB). Multilingual Arabic + English, 100% offline WASM/WebGPU.',
   },
   {
     id: 'Xenova/whisper-base',
@@ -119,12 +119,133 @@ export function removeInstalledWhisperMeta(modelId: WhisperModelId): void {
   }
 }
 
+export async function inspectBundledWhisperModel(
+  modelId: WhisperModelId
+): Promise<{ bundled: boolean; filesCount: number; approxBytes: number }> {
+  const manifestUrl = `/models/${modelId}/manifest.json`;
+
+  const parseManifest = (manifest: { files?: Array<{ file: string; size: number }> }) => {
+    const files = Array.isArray(manifest.files) ? manifest.files : [];
+    const hasEncoder = files.some((f) => f.file.includes('encoder_model_quantized.onnx'));
+    const hasDecoder = files.some(
+      (f) => f.file.includes('decoder_model_merged_quantized.onnx') || f.file.includes('decoder_model_quantized.onnx')
+    );
+    const approxBytes = files.reduce((acc, f) => acc + (Number(f.size) || 0), 0);
+    return {
+      bundled: hasEncoder && hasDecoder,
+      filesCount: files.length,
+      approxBytes,
+    };
+  };
+
+  // 1) Check Cache API first (works 100% offline with zero network fetch)
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
+      const cachedResp = await cache.match(manifestUrl);
+      if (cachedResp && cachedResp.ok) {
+        const manifest = (await cachedResp.json()) as { files?: Array<{ file: string; size: number }> };
+        return parseManifest(manifest);
+      }
+    } catch {
+      // ignore cache errors
+    }
+  }
+
+  // Only tiny is pre-bundled in public/models/; avoid 404/offline network errors for base/small or offline state
+  if (
+    modelId !== 'Xenova/whisper-tiny' ||
+    typeof fetch === 'undefined' ||
+    typeof window === 'undefined' ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+  ) {
+    return { bundled: false, filesCount: 0, approxBytes: 0 };
+  }
+
+  try {
+    const res = await fetch(manifestUrl, { cache: 'no-store' });
+    if (!res.ok) return { bundled: false, filesCount: 0, approxBytes: 0 };
+    const manifest = (await res.json()) as { files?: Array<{ file: string; size: number }> };
+    return parseManifest(manifest);
+  } catch {
+    return { bundled: false, filesCount: 0, approxBytes: 0 };
+  }
+}
+
+export async function prewarmWhisperOfflineRuntime(
+  modelId: WhisperModelId = 'Xenova/whisper-tiny',
+  onProgress?: (done: number, total: number, currentFile: string) => void
+): Promise<{ cachedCount: number; totalCount: number; alreadyCachedCount: number; errors: string[] }> {
+  if (typeof caches === 'undefined' || typeof fetch === 'undefined') {
+    return { cachedCount: 0, totalCount: 0, alreadyCachedCount: 0, errors: ['Cache API unavailable'] };
+  }
+  const urls: string[] = [
+    '/vendor/transformers/transformers.min.js',
+    '/vendor/transformers/ort-wasm-simd-threaded.jsep.mjs',
+    '/vendor/transformers/ort-wasm-simd-threaded.jsep.wasm',
+  ];
+  try {
+    const manifestUrl = `/models/${modelId}/manifest.json`;
+    const mRes = await fetch(manifestUrl);
+    if (mRes.ok) {
+      urls.push(manifestUrl);
+      const data = (await mRes.json()) as { files?: Array<{ file: string }> };
+      for (const f of data.files || []) {
+        urls.push(`/models/${modelId}/${f.file}`);
+      }
+    }
+  } catch {
+    // ignore manifest error
+  }
+
+  const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
+  let cachedCount = 0;
+  let alreadyCachedCount = 0;
+  const errors: string[] = [];
+
+  for (let i = 0; i < urls.length; i++) {
+    const u = urls[i];
+    onProgress?.(i, urls.length, u);
+    try {
+      const existing = await cache.match(u);
+      if (existing) {
+        alreadyCachedCount++;
+        cachedCount++;
+        continue;
+      }
+      const resp = await fetch(u);
+      if (resp.ok) {
+        await cache.put(u, resp.clone());
+        cachedCount++;
+      } else {
+        errors.push(`${u} -> HTTP ${resp.status}`);
+      }
+    } catch (err: any) {
+      errors.push(`${u} -> ${err?.message || 'fetch error'}`);
+    }
+  }
+  onProgress?.(urls.length, urls.length, 'done');
+  return { cachedCount, totalCount: urls.length, alreadyCachedCount, errors };
+}
+
 /**
- * Inspects browser Cache API ('transformers-cache') to verify whether real ONNX weights exist locally for a modelId.
+ * Inspects browser Cache API ('transformers-cache') AND pre-bundled /models/ assets
+ * to verify whether real ONNX weights exist locally for a modelId.
  */
 export async function inspectWhisperCacheForModel(
   modelId: WhisperModelId
-): Promise<{ installed: boolean; filesCount: number; onnxFilesCount: number; approxBytes: number }> {
+): Promise<{ installed: boolean; bundledLocally?: boolean; filesCount: number; onnxFilesCount: number; approxBytes: number }> {
+  const bundledInfo = await inspectBundledWhisperModel(modelId);
+  if (bundledInfo.bundled) {
+    return {
+      installed: true,
+      bundledLocally: true,
+      filesCount: bundledInfo.filesCount,
+      onnxFilesCount: 2,
+      approxBytes: bundledInfo.approxBytes,
+    };
+  }
+
   if (typeof caches === 'undefined') {
     const reg = loadInstalledWhisperRegistry();
     return {

@@ -79,6 +79,7 @@ import {
   emergencyStopAgent,
   executeAgentActionV2,
   executeAgentBatchV2,
+  getAgentCapabilitiesSummary,
   getAgentContextSnapshot,
   getPermissionsV2,
   loadServicePlanToPlaylist,
@@ -1923,10 +1924,16 @@ async function startServer() {
   app.post('/api/agent/v2/permissions', (req, res) => {
     try {
       const { directExecution, modes, preset } = req.body || {};
+      const normalizedPreset =
+        preset === 'safe' || preset === 'safe_readonly'
+          ? 'safe_readonly'
+          : preset === 'assistive' || preset === 'live_assisted'
+          ? preset
+          : undefined;
       const updated = updatePermissionsV2({
         directExecution: typeof directExecution === 'boolean' ? directExecution : undefined,
         modes: modes && typeof modes === 'object' ? modes : undefined,
-        preset: preset === 'safe' || preset === 'assistive' || preset === 'live_assisted' ? preset : undefined,
+        preset: normalizedPreset,
       });
       res.json(updated);
     } catch (err: any) {
@@ -1936,6 +1943,14 @@ async function startServer() {
 
   app.get('/api/agent/v2/context', (_req, res) => {
     res.json(getAgentContextSnapshot());
+  });
+
+  app.get('/api/agent/v2/capabilities', (_req, res) => {
+    try {
+      res.json(getAgentCapabilitiesSummary());
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to load agent capabilities' });
+    }
   });
 
   app.get('/api/agent/v2/search', (req, res) => {
@@ -1954,13 +1969,17 @@ async function startServer() {
 
   app.post('/api/agent/v2/plan', async (req, res) => {
     try {
-      const { query, translation } = req.body || {};
+      const { query, translation, sessionContext } = req.body || {};
       if (!query || !String(query).trim()) {
         res.status(400).json({ error: 'Query is required' });
         return;
       }
       const tr = translation === 'WEB' ? 'WEB' : 'SVD';
-      const plan = await planAgentTaskV2({ query: String(query), translation: tr });
+      const plan = await planAgentTaskV2({
+        query: String(query),
+        translation: tr,
+        sessionContext: sessionContext && typeof sessionContext === 'object' ? sessionContext : undefined,
+      });
       res.json(plan);
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Failed to plan task' });
@@ -2543,6 +2562,18 @@ async function startServer() {
   });
 
   registerStudioRoutes(app);
+
+  // --- Strict Offline Model & WASM Vendor Static Serving (never fall through to SPA HTML) ---
+  const publicModelsDir = path.resolve(process.cwd(), 'public', 'models');
+  const publicVendorDir = path.resolve(process.cwd(), 'public', 'vendor');
+  app.use('/models', express.static(publicModelsDir, { fallthrough: true }));
+  app.use('/models', (_req, res) => {
+    res.status(404).type('text/plain').send('Offline model asset not found');
+  });
+  app.use('/vendor', express.static(publicVendorDir, { fallthrough: true }));
+  app.use('/vendor', (_req, res) => {
+    res.status(404).type('text/plain').send('Offline vendor asset not found');
+  });
 
   // --- Vite / Static Frontend ---
   if (process.env.NODE_ENV === 'production') {

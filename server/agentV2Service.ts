@@ -24,10 +24,12 @@ import {
   navigateSlide,
   presentAnnouncementById,
   presentBibleVerses,
+  presentCustomDeck,
   presentCustomSlide,
   presentHymn,
   presentMediaItem,
   previewBibleVerses,
+  previewCustomDeck,
   previewCustomSlide,
   previewHymn,
   previewMediaItem,
@@ -45,6 +47,7 @@ import {
   listAnnouncements,
   listCalendarEvents,
   listPresentationTemplates,
+  listServicePlansV2,
   saveServicePlanV2,
 } from './expansionService';
 import {
@@ -56,6 +59,7 @@ import {
 import {
   AGENT_PERMISSION_DEFINITIONS,
   type AgentAction,
+  type AgentActionRegistryEntry,
   type AgentActionStatus,
   type AgentActivityStep,
   type AgentCandidate,
@@ -64,6 +68,7 @@ import {
   type AgentPermissionCategory,
   type AgentPermissionConfig,
   type AgentPlan,
+  type AgentSessionContextPayload,
   type PermissionMode,
   type ServicePlanRecord,
 } from '../src/shared/agentTypes';
@@ -72,6 +77,62 @@ import {
   parseNaturalAgentIntent,
 } from '../src/shared/arabicNlu';
 import type { BibleTranslationCode, PresentationState, ServicePlaylistItem, ThemePresetId } from '../src/shared/types';
+
+export const AGENT_ACTION_REGISTRY: AgentActionRegistryEntry[] = [
+  { tool: 'search_bible', category: 'search_bible', titleAr: 'البحث في الكتاب المقدس', titleEn: 'Search Bible', descriptionAr: 'البحث بالشاهد أو النص أو الموضوع في الترجمات المحلية.', descriptionEn: 'Search references, fragments, and topics in local Bible SQLite.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'translation', 'bookCode', 'chapter'] },
+  { tool: 'open_bible_chapter', category: 'open_files', titleAr: 'فتح شاهد في المعاينة', titleEn: 'Preview Bible Passage', descriptionAr: 'تحميل الآيات أو الإصحاح في شاشة المعاينة.', descriptionEn: 'Load scripture verses or chapter in operator Preview.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd'] },
+  { tool: 'display_bible', category: 'display_bible', titleAr: 'عرض الكتاب المقدس للجمهور', titleEn: 'Display Bible Live', descriptionAr: 'بث الآيات مباشرة على شاشة البروجكتور.', descriptionEn: 'Display Bible passage on audience screen.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd', 'fullChapter'] },
+  { tool: 'search_hymns', category: 'search_hymns', titleAr: 'البحث في الترانيم', titleEn: 'Search Hymns', descriptionAr: 'البحث بالعنوان أو كلمات المقاطع والقرار.', descriptionEn: 'Search hymns by title, stanza lyrics, or topic.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query'] },
+  { tool: 'open_hymn', category: 'open_files', titleAr: 'فتح ترنيمة في المعاينة', titleEn: 'Preview Hymn', descriptionAr: 'تجهيز شرائح الترنيمة للمراجعة.', descriptionEn: 'Load hymn slides in operator Preview.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['hymnId', 'slideIndex'] },
+  { tool: 'display_hymn', category: 'display_hymns', titleAr: 'عرض ترنيمة للجمهور', titleEn: 'Display Hymn Live', descriptionAr: 'بث الترنيمة مباشرة لشاشة الجمهور.', descriptionEn: 'Present hymn slides live.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['hymnId', 'slideIndex'] },
+  { tool: 'search_media', category: 'search_media', titleAr: 'البحث في الوسائط والعروض', titleEn: 'Search Media & PPTX', descriptionAr: 'البحث في الصور والفيديو والصوت وملفات PowerPoint.', descriptionEn: 'Search local media and PPTX slide decks.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query'] },
+  { tool: 'open_media_item', category: 'open_files', titleAr: 'فتح وسائط في المعاينة', titleEn: 'Preview Media', descriptionAr: 'معاينة ملف صورة أو فيديو أو PPTX.', descriptionEn: 'Load media or PPTX in Preview.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['mediaId', 'slideIndex'] },
+  { tool: 'display_media', category: 'change_presentation', titleAr: 'عرض وسائط للجمهور', titleEn: 'Display Media Live', descriptionAr: 'بث الصورة أو الفيديو أو العرض على البروجكتور.', descriptionEn: 'Present media item live.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['mediaId', 'slideIndex'] },
+  { tool: 'control_media_playback', category: 'play_video', titleAr: 'التحكم في تشغيل الفيديو/الصوت', titleEn: 'Control Media Playback', descriptionAr: 'تشغيل أو إيقاف مؤقت أو كتم الصوت.', descriptionEn: 'Play, pause, or seek active media.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['playing', 'seekToSec', 'muted'] },
+  { tool: 'navigate_slide', category: 'navigate_slides', titleAr: 'تنقل الشرائح التالي/السابق', titleEn: 'Navigate Slides', descriptionAr: 'التحرك بين شرائح العرض النشط.', descriptionEn: 'Step forward or backward in active deck.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['delta'] },
+  { tool: 'goto_slide', category: 'navigate_slides', titleAr: 'الانتقال لمقطع أو شريحة محددة', titleEn: 'Jump to Slide/Stanza', descriptionAr: 'القفز إلى القرار أو مقطع معين.', descriptionEn: 'Jump directly to chorus or numbered stanza.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['index', 'stanzaTarget'] },
+  { tool: 'control_presentation', category: 'change_presentation', titleAr: 'التحكم في شاشة العرض', titleEn: 'Control Audience Screen', descriptionAr: 'إظهار/إخفاء العرض أو الشاشة السوداء.', descriptionEn: 'Toggle live screen, hide, or black screen.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['isPresenting', 'isBlackScreen', 'isBlankScreen', 'isFrozen'] },
+  { tool: 'restore_previous_presentation', category: 'change_presentation', titleAr: 'استرجاع العرض السابق', titleEn: 'Restore Previous Deck', descriptionAr: 'إعادة آخر عرض مختلف من سجل البث.', descriptionEn: 'Restore prior distinct item from history.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['historyId'] },
+  { tool: 'change_background_theme', category: 'change_background', titleAr: 'تغيير الخلفية والمظهر', titleEn: 'Update Projector Theme', descriptionAr: 'تبديل خلفية وثيم البروجكتور.', descriptionEn: 'Apply projector background theme preset.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['themePreset'] },
+  { tool: 'add_to_service_playlist', category: 'add_service_playlist', titleAr: 'إضافة عنصر لقائمة الخدمة', titleEn: 'Queue in Service Playlist', descriptionAr: 'إضافة آية أو ترنيمة أو شريحة لترتيب الاجتماع.', descriptionEn: 'Append item to active service playlist.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['itemType', 'title', 'hymnId', 'mediaId', 'bibleRef'] },
+  { tool: 'edit_service_plan', category: 'edit_service_plans', titleAr: 'حفظ/تعديل خطة الخدمة', titleEn: 'Save/Edit Service Plan', descriptionAr: 'حفظ خطة الاجتماع أو إعادة ترتيب عناصرها.', descriptionEn: 'Save, load, clear, or reorder service plan.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['operation', 'planName', 'topic'] },
+  { tool: 'create_custom_presentation', category: 'create_presentations', titleAr: 'إنشاء شريحة مخصصة', titleEn: 'Create Custom Slide', descriptionAr: 'إنشاء شريحة عنوان أو إعلان في المعاينة أو البث.', descriptionEn: 'Create single custom slide in Preview or Live.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['target', 'title', 'subtitle', 'body'] },
+  { tool: 'create_presentation_deck', category: 'create_presentations', titleAr: 'إنشاء عرض تقديمي متعدد الشرائح', titleEn: 'Generate Multi-Slide Deck', descriptionAr: 'توليد عرض شرائح متكامل مرتبط بالشواهد والترانيم المحلية.', descriptionEn: 'Build multi-slide deck grounded in local Scripture & Hymns.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['topic', 'slideCount', 'target', 'slides'] },
+  { tool: 'prepare_sermon', category: 'create_presentations', titleAr: 'إعداد وتجهيز العظة', titleEn: 'Prepare Sermon Outline & Deck', descriptionAr: 'تجهيز هيكل العظة والشواهد والترانيم وملاحظات المسرح.', descriptionEn: 'Prepare grounded sermon outline slides, readings, and stage notes.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['topic', 'audience', 'translation', 'target'] },
+  { tool: 'edit_slide_content', category: 'edit_presentation_content', titleAr: 'تعديل نص الشريحة الحالية', titleEn: 'Edit Slide Content', descriptionAr: 'تعديل نص الشريحة المباشرة أو المعاينة.', descriptionEn: 'Update slide title, subtitle, or body text.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['scope', 'slideIndex', 'title', 'body'] },
+  { tool: 'manage_media_metadata', category: 'manage_media_library', titleAr: 'تحديث بيانات الوسائط', titleEn: 'Manage Media Metadata', descriptionAr: 'تحديث عنوان أو تصنيف أو مفضلة الوسائط.', descriptionEn: 'Update media title, category, favorite, or folder.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['mediaId', 'title', 'category', 'isFavorite'] },
+  { tool: 'delete_media_item', category: 'delete_files', titleAr: 'حذف ملف وسائط', titleEn: 'Delete Media Item', descriptionAr: 'حذف دائم لملف من المكتبة (يتطلب تأكيداً صريحاً دائماً).', descriptionEn: 'Permanently delete media item (always confirmed).', riskLevel: 'high', supportsUndo: false, offline: true, payloadFields: ['mediaId'] },
+  { tool: 'update_app_setting', category: 'change_settings', titleAr: 'تحديث إعدادات التطبيق الآمنة', titleEn: 'Update Safe App Setting', descriptionAr: 'تغيير اللغة أو الترجمة الافتراضية دون المساس بالصلاحيات.', descriptionEn: 'Update UI language or default Bible translation.', riskLevel: 'high', supportsUndo: false, offline: true, payloadFields: ['ui_language', 'default_translation'] },
+  { tool: 'manage_service_planner', category: 'edit_service_plans', titleAr: 'إدارة مخطط الخدمة V2', titleEn: 'Manage Service Planner V2', descriptionAr: 'حفظ خطة بفقراتها أو تشغيلها مباشرة.', descriptionEn: 'Create or launch sectioned Service Planner V2 plan.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['operation', 'name', 'theme_topic', 'sections'] },
+  { tool: 'manage_calendar', category: 'edit_service_plans', titleAr: 'إدارة تقويم الكنيسة', titleEn: 'Manage Church Calendar', descriptionAr: 'قراءة أو إضافة مواعيد وفعاليات الكنيسة.', descriptionEn: 'List or schedule church calendar events.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['operation', 'title', 'event_date'] },
+  { tool: 'manage_announcements', category: 'create_presentations', titleAr: 'إنشاء وعرض الإعلانات', titleEn: 'Manage Announcements', descriptionAr: 'إنشاء إعلان كنسي وتجهيزه أو عرضه.', descriptionEn: 'Create or present church announcements.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['operation', 'title', 'body', 'presentLive'] },
+  { tool: 'apply_presentation_template', category: 'change_background', titleAr: 'تطبيق قالب عرض', titleEn: 'Apply Template', descriptionAr: 'تطبيق قالب خطوط وألوان على شاشة العرض.', descriptionEn: 'Apply visual presentation template.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['templateId', 'query'] },
+  { tool: 'control_stage_display', category: 'change_presentation', titleAr: 'التحكم في مؤقت وملاحظات المسرح', titleEn: 'Control Stage Display', descriptionAr: 'ضبط العداد وملاحظات المتحدث على شاشة المسرح.', descriptionEn: 'Control stage timer and speaker notes.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['timerAction', 'durationMinutes', 'speakerNotes'] },
+  { tool: 'get_analytics_report', category: 'read_documents', titleAr: 'جلب تقارير الاستخدام', titleEn: 'Get Analytics Report', descriptionAr: 'قراءة إحصائيات الخدمة والترانيم من SQLite.', descriptionEn: 'Load usage analytics from local SQLite.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
+  { tool: 'prepare_backup_snapshot', category: 'edit_service_plans', titleAr: 'إنشاء نسخة احتياطية محلية', titleEn: 'Prepare Backup Snapshot', descriptionAr: 'توليد لقطة نسخة احتياطية موثقة بـ SHA-256.', descriptionEn: 'Create SHA-256 verified local backup snapshot.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: [] },
+  { tool: 'search_unified', category: 'read_documents', titleAr: 'البحث الشامل الموحد', titleEn: 'Unified Smart Search', descriptionAr: 'بحث متكامل في الكتاب والترانيم والوسائط والـ PPTX.', descriptionEn: 'Search across Bible, Hymns, Media, PPTX & History.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'translation'] },
+  { tool: 'undo_last_action', category: 'change_presentation', titleAr: 'التراجع عن آخر خطوة', titleEn: 'Undo Last Agent Action', descriptionAr: 'التراجع الفوري عن آخر تغيير قام به المساعد على العرض أو القائمة.', descriptionEn: 'Revert the latest presentation/playlist state snapshot.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['undoId'] },
+];
+
+export function getAgentCapabilitiesSummary() {
+  const db = getDb();
+  const versesCount = Number((db.prepare('SELECT COUNT(*) as c FROM verses').get() as { c: number })?.c || 0);
+  const hymnsCount = Number((db.prepare('SELECT COUNT(*) as c FROM hymns').get() as { c: number })?.c || 0);
+  const mediaCount = Number((db.prepare('SELECT COUNT(*) as c FROM media_items').get() as { c: number })?.c || 0);
+  const templatesCount = Number((db.prepare('SELECT COUNT(*) as c FROM presentation_templates').get() as { c: number })?.c || 0);
+  return {
+    offlineReady: true,
+    engineName: 'Churchly Local NLU + Semantic SQLite Engine (v2)',
+    actionRegistry: AGENT_ACTION_REGISTRY,
+    permissionCount: AGENT_PERMISSION_DEFINITIONS.length,
+    libraryStats: {
+      versesCount,
+      hymnsCount,
+      mediaCount,
+      templatesCount,
+    },
+  };
+}
 
 const PERMISSIONS_SETTING_KEY = 'agent_v2_permissions_json';
 
@@ -425,6 +486,7 @@ interface UndoSnapshot {
 }
 
 const undoSnapshots = new Map<string, UndoSnapshot>();
+let latestUndoId: string | null = null;
 
 function createUndoSnapshot(label: string): string {
   const st = getState();
@@ -451,6 +513,7 @@ function createUndoSnapshot(label: string): string {
     },
     createdAt: new Date().toISOString(),
   });
+  latestUndoId = id;
   if (undoSnapshots.size > 40) {
     const oldest = undoSnapshots.keys().next().value;
     if (oldest) undoSnapshots.delete(oldest);
@@ -465,6 +528,10 @@ export function undoAgentAction(undoId: string): { success: boolean; label: stri
   }
   const nextState = restoreFullSnapshot(snap.stateSnapshot);
   undoSnapshots.delete(undoId);
+  if (latestUndoId === undoId) {
+    const keys = Array.from(undoSnapshots.keys());
+    latestUndoId = keys.length > 0 ? keys[keys.length - 1] : null;
+  }
   return { success: true, label: snap.label, state: nextState };
 }
 
@@ -889,6 +956,142 @@ export async function executeAgentActionV2(params: {
         break;
       }
 
+      case 'create_presentation_deck': {
+        const topic = String(payload.topic || payload.title || 'عرض خدمة').trim();
+        const slideCount = Math.max(2, Math.min(12, Number(payload.slideCount || 5)));
+        let deckSlides = Array.isArray(payload.slides)
+          ? (payload.slides as Array<{ title: string; subtitle?: string; body: string; secondaryBody?: string }>)
+          : [];
+
+        if (deckSlides.length === 0) {
+          const verses = searchBibleSmart(topic, translation, 3);
+          const hymns = searchHymnsSmart(topic, 2);
+          deckSlides = [
+            {
+              title: topic,
+              subtitle: 'تشيرشلي — عرض تقديمي مُعد محلياً',
+              body: `موضوع العرض: ${topic}`,
+            },
+          ];
+          for (const vh of verses) {
+            if (deckSlides.length >= slideCount - 1) break;
+            const vRef = `${vh.verse.book_name_ar || vh.verse.book_code} ${vh.verse.chapter}:${vh.verse.verse}`;
+            deckSlides.push({
+              title: vRef,
+              subtitle: `${vh.verse.book_name_en || ''} · ${translation}`,
+              body: vh.verse.text,
+            });
+          }
+          if (hymns[0] && deckSlides.length < slideCount) {
+            deckSlides.push({
+              title: `ترنيمة: ${hymns[0].hymn.title}`,
+              subtitle: hymns[0].hymn.category,
+              body: hymns[0].hymn.slides?.[0]?.text_primary || hymns[0].hymn.title,
+            });
+          }
+          const genericSections = [
+            { title: `تأمل روحي في "${topic}"`, body: `كيف نعيش مبدأ ${topic} في حياتنا اليومية داخل الكنيسة والأسرة؟` },
+            { title: 'نقاط التطبيق العملي', body: `• قراءة يومية في كلمة الله\n• صلاة وشركة صادقة حول ${topic}\n• شهادة عملية بالمحبة والخدمة` },
+            { title: 'صلاة ختامية', body: `يا رب نطلب نعمتك لكي تمتلئ قلوبنا بروح ${topic} والسلام. آمين.` },
+          ];
+          for (const sec of genericSections) {
+            if (deckSlides.length >= slideCount) break;
+            deckSlides.push({ title: sec.title, subtitle: topic, body: sec.body });
+          }
+        }
+
+        undoId = createUndoSnapshot(`Generate deck ${topic}`);
+        if (payload.target === 'live') {
+          presentCustomDeck({ title: topic, slides: deckSlides, sourceTrigger: 'agent-v2-deck' });
+          resultSummary = `تم توليد وعرض العرض التقديمي "${topic}" (${deckSlides.length} شرائح) على شاشة الجمهور.`;
+        } else {
+          previewCustomDeck({ title: topic, slides: deckSlides });
+          resultSummary = `تم توليد العرض التقديمي "${topic}" (${deckSlides.length} شرائح) في شاشة المعاينة.`;
+        }
+        data = { deckTitle: topic, slideCount: deckSlides.length, slides: deckSlides };
+        break;
+      }
+
+      case 'prepare_sermon': {
+        const topic = String(payload.topic || 'كلمة الحياة').trim();
+        const audience = payload.audience ? String(payload.audience) : '';
+        const verses = searchBibleSmart(topic, translation, 4);
+        const hymns = searchHymnsSmart(topic, 2);
+
+        const mainVerse = verses[0]?.verse;
+        const mainRef = mainVerse
+          ? `${mainVerse.book_name_ar || mainVerse.book_code} ${mainVerse.chapter}:${mainVerse.verse}`
+          : 'شاهد كتابي مقترح';
+
+        const sermonSlides: Array<{ title: string; subtitle?: string; body: string }> = [
+          {
+            title: `عظة: ${topic}`,
+            subtitle: audience ? `الجمهور: ${audience} · إعداد محلي` : 'تشيرشلي — إعداد العظة',
+            body: mainVerse ? `النص الأساسي: ${mainRef}` : `موضوع الرسالة: ${topic}`,
+          },
+        ];
+
+        for (const vh of verses.slice(0, 2)) {
+          const vRef = `${vh.verse.book_name_ar || vh.verse.book_code} ${vh.verse.chapter}:${vh.verse.verse}`;
+          sermonSlides.push({
+            title: vRef,
+            subtitle: `الشاهد الكتابي (${translation})`,
+            body: vh.verse.text,
+          });
+        }
+
+        sermonSlides.push({
+          title: `١. الأساس الكتابي لموضوع ${topic}`,
+          subtitle: mainRef,
+          body: mainVerse
+            ? `تأمل في معنى "${mainRef}" وكيف يعلن قلب الله تجاه ${topic}.`
+            : `البحث في شواهد الكتاب المقدس المرتبطة بموضوع ${topic}.`,
+        });
+        sermonSlides.push({
+          title: `٢. التحدي الروحي والنعمة`,
+          subtitle: topic,
+          body: `تطبيق عملي: كيف ننتقل من المعرفة الذهنية إلى حياة متجددة في ${topic}؟`,
+        });
+        if (hymns[0]) {
+          sermonSlides.push({
+            title: `ترنيمة ختامية: ${hymns[0].hymn.title}`,
+            subtitle: hymns[0].hymn.category,
+            body: hymns[0].hymn.slides?.[0]?.text_primary || hymns[0].hymn.title,
+          });
+        }
+        sermonSlides.push({
+          title: 'صلاة الختام والتكريس',
+          subtitle: topic,
+          body: `يا رب ثبت كلمتك في قلوبنا واجعل حياتنا شهادة حية لـ ${topic}. آمين.`,
+        });
+
+        undoId = createUndoSnapshot(`Prepare sermon ${topic}`);
+        if (payload.target === 'live') {
+          presentCustomDeck({ title: `عظة: ${topic}`, slides: sermonSlides, sourceTrigger: 'agent-v2-sermon' });
+        } else {
+          previewCustomDeck({ title: `عظة: ${topic}`, slides: sermonSlides });
+        }
+
+        const outlineNotes = [
+          `موضوع العظة: ${topic}${audience ? ` (${audience})` : ''}`,
+          `الشواهد: ${verses.map((v) => `${v.verse.book_name_ar || v.verse.book_code} ${v.verse.chapter}:${v.verse.verse}`).join('، ') || 'لم يتم تحديد شاهد مباشر'}`,
+          `الترانيم المقترحة: ${hymns.map((h) => h.hymn.title).join('، ') || 'لا توجد ترنيمة مطابقة'}`,
+          `المحاور: 1) الأساس الكتابي  2) التحدي العملي  3) صلاة التكريس`,
+        ].join('\n');
+        updateStageDisplayState({ operatorNotes: outlineNotes });
+
+        resultSummary = `تم تجهيز عظة متكاملة عن "${topic}" (${sermonSlides.length} شرائح في ${payload.target === 'live' ? 'البث المباشر' : 'المعاينة'} + ملاحظات المتحدث).`;
+        data = {
+          topic,
+          slideCount: sermonSlides.length,
+          slides: sermonSlides,
+          versesCount: verses.length,
+          hymnsCount: hymns.length,
+          outlineNotes,
+        };
+        break;
+      }
+
       case 'edit_slide_content': {
         undoId = createUndoSnapshot('Edit slide text');
         const idx = Number(payload.slideIndex ?? getState().currentSlideIndex);
@@ -1080,6 +1283,17 @@ export async function executeAgentActionV2(params: {
         break;
       }
 
+      case 'undo_last_action': {
+        const targetId = String(payload.undoId || latestUndoId || '');
+        if (!targetId || !undoSnapshots.has(targetId)) {
+          throw new Error('No undoable action snapshot is available right now.');
+        }
+        const undone = undoAgentAction(targetId);
+        resultSummary = `تم التراجع عن آخر خطوة (${undone.label}) واستعادة الحالة السابقة.`;
+        data = { undoneLabel: undone.label, activeTitle: undone.state.activeTitle };
+        break;
+      }
+
       case 'search_unified':
       default: {
         const q = String(payload.query || '');
@@ -1140,9 +1354,11 @@ function makeActionStatus(
 export async function planAgentTaskV2(params: {
   query: string;
   translation?: BibleTranslationCode;
+  sessionContext?: AgentSessionContextPayload;
 }): Promise<AgentPlan> {
   const query = (params.query || '').trim();
   const translation: BibleTranslationCode = params.translation === 'WEB' ? 'WEB' : 'SVD';
+  const sessionCtx = params.sessionContext;
   const taskId = `task_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
   const perms = getPermissionsV2();
   const contextUsed = getAgentContextSnapshot();
@@ -1186,8 +1402,264 @@ export async function planAgentTaskV2(params: {
     }
   };
 
+  // CASE A0: Conversational Follow-Ups ("افتح التاني", "ابحث في ترجمة تانية", "حطها في خطة الاجتماع", "كمّل الآيات")
+  if (parsed.kind === 'followup_select_candidate') {
+    const idx = Math.max(0, (parsed.candidateIndex || 1) - 1);
+    const list = sessionCtx?.lastCandidates || [];
+    const chosen = list[idx];
+    if (chosen) {
+      candidates.push(chosen);
+      const ref = (chosen.refData || {}) as Record<string, any>;
+      if (chosen.kind === 'bible' && (ref.bookCode || ref.verse?.book_code)) {
+        const bookCode = String(ref.bookCode || ref.verse?.book_code);
+        const chapter = Number(ref.chapter || ref.verse?.chapter || 1);
+        const verse = ref.verseStart || ref.verse?.verse || ref.verse;
+        const verseNum = typeof verse === 'number' ? verse : undefined;
+        pushAction({
+          id: `${taskId}_pick_bible`,
+          tool: parsed.wantsLiveDisplay ? 'display_bible' : 'open_bible_chapter',
+          category: parsed.wantsLiveDisplay ? 'display_bible' : 'open_files',
+          titleAr: `${parsed.wantsLiveDisplay ? 'عرض' : 'فتح'} الاختيار #${idx + 1}: ${chosen.title}`,
+          titleEn: `${parsed.wantsLiveDisplay ? 'Display' : 'Open'} Choice #${idx + 1}: ${chosen.title}`,
+          descriptionAr: chosen.snippet || 'استخدام السياق من النتائج السابقة',
+          descriptionEn: chosen.snippet || 'Resolved from prior conversation candidates',
+          payload: {
+            translation,
+            bookCode,
+            chapter,
+            ...(verseNum ? { verseStart: verseNum, verseEnd: verseNum } : { fullChapter: true }),
+          },
+          confidence: 0.94,
+          candidates,
+        });
+      } else if (chosen.kind === 'hymn' && ref.hymnId) {
+        pushAction({
+          id: `${taskId}_pick_hymn`,
+          tool: parsed.wantsLiveDisplay ? 'display_hymn' : 'open_hymn',
+          category: parsed.wantsLiveDisplay ? 'display_hymns' : 'open_files',
+          titleAr: `${parsed.wantsLiveDisplay ? 'عرض' : 'فتح'} الترنيمة #${idx + 1}: ${chosen.title}`,
+          titleEn: `${parsed.wantsLiveDisplay ? 'Display' : 'Open'} Hymn #${idx + 1}: ${chosen.title}`,
+          descriptionAr: chosen.subtitle || 'من نتائج الترانيم السابقة',
+          descriptionEn: chosen.subtitle || 'Selected from prior candidates',
+          payload: { hymnId: Number(ref.hymnId) },
+          confidence: 0.94,
+          candidates,
+        });
+      } else if (chosen.kind === 'media' && ref.mediaId) {
+        pushAction({
+          id: `${taskId}_pick_media`,
+          tool: parsed.wantsLiveDisplay ? 'display_media' : 'open_media_item',
+          category: parsed.wantsLiveDisplay ? 'change_presentation' : 'open_files',
+          titleAr: `${parsed.wantsLiveDisplay ? 'عرض' : 'فتح'} الملف #${idx + 1}: ${chosen.title}`,
+          titleEn: `${parsed.wantsLiveDisplay ? 'Display' : 'Open'} Media #${idx + 1}: ${chosen.title}`,
+          descriptionAr: chosen.subtitle || 'من نتائج الوسائط السابقة',
+          descriptionEn: chosen.subtitle || 'Selected from prior candidates',
+          payload: { mediaId: Number(ref.mediaId), slideIndex: ref.slideNumber ? Number(ref.slideNumber) - 1 : 0 },
+          confidence: 0.92,
+          candidates,
+        });
+      }
+      responseAr = `تم ربط طلبك بالنتيجة رقم **${idx + 1}** من المحادثة: **${chosen.title}**.`;
+      responseEn = `Resolved choice **#${idx + 1}** from session context: **${chosen.title}**.`;
+    } else {
+      warnings.push('No matching prior candidate exists at that position in the current session.');
+      responseAr = `لا توجد نتيجة رقم ${idx + 1} في المحادثة الحالية بعد — ابحث عن آية أو ترنيمة أولاً.`;
+      responseEn = `No candidate #${idx + 1} is available in recent session context yet.`;
+    }
+  } else if (parsed.kind === 'followup_other_translation') {
+    const activeRef = contextUsed.activeBibleContext;
+    const prevTr = activeRef?.translation || sessionCtx?.lastTranslation || translation;
+    const targetTr: BibleTranslationCode = parsed.targetTranslation || (prevTr === 'SVD' ? 'WEB' : 'SVD');
+    const candBible = sessionCtx?.lastCandidates?.find((c) => c.kind === 'bible');
+    const refData = (candBible?.refData || {}) as Record<string, any>;
+    const bookCode = activeRef?.bookCode || refData.bookCode || refData.verse?.book_code;
+    const chapter = activeRef?.chapter || refData.chapter || refData.verse?.chapter;
+    const verseStart = activeRef?.verseStart || refData.verseStart || refData.verse?.verse || refData.verse;
+
+    if (bookCode && chapter) {
+      const verses = verseStart
+        ? getVersesRange(targetTr, String(bookCode), Number(chapter), Number(verseStart), activeRef?.verseEnd || Number(verseStart))
+        : getChapterVerses(targetTr, String(bookCode), Number(chapter));
+      if (verses.length > 0) {
+        const bName = targetTr === 'SVD' ? verses[0].book_name_ar : verses[0].book_name_en;
+        candidates.push({
+          id: `tr-${targetTr}-${bookCode}-${chapter}`,
+          kind: 'bible',
+          title: `${bName || bookCode} ${chapter}:${verses[0].verse} (${targetTr})`,
+          subtitle: targetTr === 'WEB' ? 'World English Bible' : 'Smith & Van Dyck',
+          snippet: verses[0].text,
+          confidence: 0.96,
+          matchReason: 'translation_switch',
+          refData: { bookCode, chapter, verseStart: verses[0].verse },
+        });
+        pushAction({
+          id: `${taskId}_other_tr`,
+          tool: parsed.wantsLiveDisplay ? 'display_bible' : 'open_bible_chapter',
+          category: parsed.wantsLiveDisplay ? 'display_bible' : 'open_files',
+          titleAr: `${parsed.wantsLiveDisplay ? 'عرض' : 'فتح'} الشاهد بترجمة ${targetTr}`,
+          titleEn: `${parsed.wantsLiveDisplay ? 'Display' : 'Preview'} Passage in ${targetTr}`,
+          descriptionAr: verses[0].text.slice(0, 100),
+          descriptionEn: verses[0].text.slice(0, 100),
+          payload: {
+            translation: targetTr,
+            bookCode,
+            chapter,
+            verseStart: verses[0].verse,
+            verseEnd: verses[verses.length - 1].verse,
+          },
+          confidence: 0.96,
+          candidates,
+        });
+        responseAr = `تم جلب **${bName || bookCode} ${chapter}:${verses[0].verse}** بالترجمة **${targetTr}**: «${verses[0].text}»`;
+        responseEn = `Loaded **${verses[0].book_name_en || bookCode} ${chapter}:${verses[0].verse}** (${targetTr}): "${verses[0].text}"`;
+      }
+    } else if (sessionCtx?.lastQuery) {
+      const altHits = searchBibleSmart(sessionCtx.lastQuery, targetTr, 5);
+      for (const h of altHits) {
+        candidates.push({
+          id: `alt-tr-${h.verse.id}`,
+          kind: 'bible',
+          title: `${h.verse.book_name_en || h.verse.book_code} ${h.verse.chapter}:${h.verse.verse} (${targetTr})`,
+          subtitle: targetTr,
+          snippet: h.verse.text,
+          confidence: h.confidence,
+          matchReason: 'translation_switch_search',
+          refData: { bookCode: h.verse.book_code, chapter: h.verse.chapter, verse: h.verse.verse },
+        });
+      }
+      pushAction({
+        id: `${taskId}_search_other_tr`,
+        tool: 'search_bible',
+        category: 'search_bible',
+        titleAr: `بحث في ترجمة ${targetTr} عن "${sessionCtx.lastQuery}"`,
+        titleEn: `Search ${targetTr} for "${sessionCtx.lastQuery}"`,
+        descriptionAr: `${altHits.length} نتائج في ${targetTr}`,
+        descriptionEn: `${altHits.length} matches in ${targetTr}`,
+        payload: { query: sessionCtx.lastQuery, translation: targetTr },
+        confidence: altHits[0]?.confidence || 0.7,
+        candidates,
+      });
+      responseAr = `تم البحث في ترجمة **${targetTr}** (${altHits.length} نتائج).`;
+      responseEn = `Searched **${targetTr}** (${altHits.length} results).`;
+    } else {
+      warnings.push('No active Bible passage or prior query found to switch translation.');
+      responseAr = 'لا يوجد شاهد كتابي نشط أو بحث سابق لتبديل ترجمته — افتح آية أو ابحث أولاً.';
+      responseEn = 'No active passage or prior query found to switch translations.';
+    }
+  } else if (parsed.kind === 'followup_add_last_to_plan') {
+    const firstCand = sessionCtx?.lastCandidates?.[0];
+    const refData = (firstCand?.refData || {}) as Record<string, any>;
+    if (firstCand && firstCand.kind === 'hymn' && refData.hymnId) {
+      pushAction({
+        id: `${taskId}_add_last_hymn`,
+        tool: 'add_to_service_playlist',
+        category: 'add_service_playlist',
+        titleAr: `إضافة ترنيمة "${firstCand.title}" لخطة الاجتماع`,
+        titleEn: `Add "${firstCand.title}" to Service Plan`,
+        descriptionAr: 'من آخر نتيجة في المحادثة',
+        descriptionEn: 'From prior session candidate',
+        payload: { itemType: 'hymn', title: firstCand.title, hymnId: Number(refData.hymnId) },
+        confidence: 0.94,
+      });
+      responseAr = `جاهز لإضافة **"${firstCand.title}"** إلى خطة الخدمة.`;
+      responseEn = `Ready to add **"${firstCand.title}"** to service playlist.`;
+    } else if (firstCand && firstCand.kind === 'bible' && (refData.bookCode || refData.verse?.book_code)) {
+      const bCode = String(refData.bookCode || refData.verse?.book_code);
+      const ch = Number(refData.chapter || refData.verse?.chapter || 1);
+      const vStart = Number(refData.verseStart || refData.verse?.verse || refData.verse || 1);
+      const vEnd = Number(refData.verseEnd || vStart);
+      pushAction({
+        id: `${taskId}_add_last_bible`,
+        tool: 'add_to_service_playlist',
+        category: 'add_service_playlist',
+        titleAr: `إضافة "${firstCand.title}" لخطة الاجتماع`,
+        titleEn: `Add "${firstCand.title}" to Service Plan`,
+        descriptionAr: firstCand.snippet || 'من آخر نتيجة في المحادثة',
+        descriptionEn: firstCand.snippet || 'From prior session candidate',
+        payload: {
+          itemType: 'bible',
+          title: firstCand.title,
+          bibleRef: { translation, bookCode: bCode, chapter: ch, verseStart: vStart, verseEnd: vEnd, groupSize: 1 },
+        },
+        confidence: 0.94,
+      });
+      responseAr = `جاهز لإضافة **${firstCand.title}** إلى خطة الخدمة.`;
+      responseEn = `Ready to add **${firstCand.title}** to service playlist.`;
+    } else if (contextUsed.activeHymnId || contextUsed.activeBibleContext) {
+      pushAction({
+        id: `${taskId}_add_active`,
+        tool: 'add_to_service_playlist',
+        category: 'add_service_playlist',
+        titleAr: `إضافة العرض الحالي "${contextUsed.activeTitle}" لقائمة الخدمة`,
+        titleEn: `Add Active "${contextUsed.activeTitle}" to Playlist`,
+        descriptionAr: 'حفظ العنصر المعروض حالياً في خطة الاجتماع',
+        descriptionEn: 'Queue currently active presentation item',
+        payload: contextUsed.activeHymnId
+          ? { itemType: 'hymn', title: contextUsed.activeTitle, hymnId: contextUsed.activeHymnId }
+          : {
+              itemType: 'bible',
+              title: contextUsed.activeTitle,
+              bibleRef: { ...contextUsed.activeBibleContext, groupSize: 1 },
+            },
+        confidence: 0.92,
+      });
+      responseAr = `جاهز لإضافة العرض النشط **"${contextUsed.activeTitle}"** لقائمة الخدمة.`;
+      responseEn = `Ready to queue active item **"${contextUsed.activeTitle}"**.`;
+    } else {
+      warnings.push('No prior item or active scripture/hymn found to queue.');
+      responseAr = 'لا يوجد عنصر سابق محدد لإضافته — ابحث عن آية أو ترنيمة أولاً.';
+      responseEn = 'No prior item found to add to the service plan.';
+    }
+  } else if (parsed.kind === 'followup_continue_passage') {
+    const active = contextUsed.activeBibleContext;
+    if (active) {
+      const nextStart = active.verseEnd + 1;
+      const nextVerses = getVersesRange(active.translation, active.bookCode, active.chapter, nextStart, nextStart + 2);
+      if (nextVerses.length > 0) {
+        const bName = active.translation === 'SVD' ? nextVerses[0].book_name_ar : nextVerses[0].book_name_en;
+        const refStr = `${bName || active.bookCode} ${active.chapter}:${nextVerses[0].verse}${nextVerses.length > 1 ? `-${nextVerses[nextVerses.length - 1].verse}` : ''}`;
+        pushAction({
+          id: `${taskId}_cont_passage`,
+          tool: 'display_bible',
+          category: 'display_bible',
+          titleAr: `متابعة القراءة: ${refStr}`,
+          titleEn: `Continue Reading: ${refStr}`,
+          descriptionAr: nextVerses.map((v) => `${v.verse}. ${v.text}`).join(' '),
+          descriptionEn: nextVerses.map((v) => `${v.verse}. ${v.text}`).join(' '),
+          payload: {
+            translation: active.translation,
+            bookCode: active.bookCode,
+            chapter: active.chapter,
+            verseStart: nextVerses[0].verse,
+            verseEnd: nextVerses[nextVerses.length - 1].verse,
+          },
+          confidence: 0.94,
+        });
+        responseAr = `جاهز لمتابعة القراءة في **${refStr}**.`;
+        responseEn = `Ready to continue reading **${refStr}**.`;
+      } else {
+        responseAr = 'وصلت إلى نهاية الإصحاح الحالي.';
+        responseEn = 'Reached the end of the current chapter.';
+      }
+    } else {
+      pushAction({
+        id: `${taskId}_cont_slide`,
+        tool: 'navigate_slide',
+        category: 'navigate_slides',
+        titleAr: 'الانتقال للشريحة التالية',
+        titleEn: 'Advance to Next Slide',
+        descriptionAr: `متابعة العرض الحالي "${contextUsed.activeTitle}"`,
+        descriptionEn: `Advance in "${contextUsed.activeTitle}"`,
+        payload: { delta: 1 },
+        confidence: 0.9,
+      });
+      responseAr = `جاهز للانتقال للشريحة التالية في "${contextUsed.activeTitle}".`;
+      responseEn = `Ready to advance in "${contextUsed.activeTitle}".`;
+    }
+  }
+
   // CASE A: Context Navigation (Next / Prev / Stanza)
-  if (parsed.kind === 'context_next' || parsed.kind === 'context_prev') {
+  else if (parsed.kind === 'context_next' || parsed.kind === 'context_prev') {
     const delta = parsed.kind === 'context_next' ? 1 : -1;
     activityFeed.push({
       id: `step_ctx_${Date.now()}`,
@@ -1241,6 +1713,71 @@ export async function planAgentTaskV2(params: {
     });
     responseAr = `جاهز للانتقال داخل "${contextUsed.activeTitle}".`;
     responseEn = `Ready to jump inside "${contextUsed.activeTitle}".`;
+  }
+
+  // CASE C0: Explicit Undo Last Step ("تراجع عن آخر خطوة")
+  else if (parsed.kind === 'context_undo') {
+    const candidateUndoId =
+      (sessionCtx?.lastUndoId && undoSnapshots.has(sessionCtx.lastUndoId) ? sessionCtx.lastUndoId : null) ||
+      (latestUndoId && undoSnapshots.has(latestUndoId) ? latestUndoId : null) ||
+      Array.from(undoSnapshots.keys()).pop() ||
+      null;
+
+    if (candidateUndoId && undoSnapshots.has(candidateUndoId)) {
+      const snap = undoSnapshots.get(candidateUndoId)!;
+      pushAction({
+        id: `${taskId}_undo`,
+        tool: 'undo_last_action',
+        category: 'change_presentation',
+        titleAr: `التراجع عن: ${snap.label}`,
+        titleEn: `Undo: ${snap.label}`,
+        descriptionAr: `استعادة حالة العرض والقائمة قبل "${snap.label}"`,
+        descriptionEn: `Restore presentation & playlist before "${snap.label}"`,
+        payload: { undoId: candidateUndoId },
+        confidence: parsed.confidence,
+      });
+      responseAr = `جاهز للتراجع عن آخر خطوة (**${snap.label}**) وإرجاع الشاشة والقائمة كما كانت.`;
+      responseEn = `Ready to undo last action (**${snap.label}**) and restore prior state.`;
+    } else {
+      warnings.push('No undoable action snapshot exists in the current session.');
+      responseAr = 'لا توجد خطوة سابقة قابلة للتراجع في هذه الجلسة حتى الآن.';
+      responseEn = 'No undoable action snapshot is available in this session yet.';
+    }
+  }
+
+  // CASE C1: Open Previous Saved Service Plan ("افتح الخطة اللي فاتت")
+  else if (parsed.kind === 'open_previous_service_plan') {
+    const plans = listServicePlansV2();
+    const latestPlan = plans[0];
+    if (latestPlan) {
+      candidates.push({
+        id: `plan-${latestPlan.id}`,
+        kind: 'plan',
+        title: latestPlan.name,
+        subtitle: `${latestPlan.items.length || latestPlan.sections.length} عنصر · ${latestPlan.theme_topic || 'خطة خدمة'}`,
+        confidence: 0.95,
+        matchReason: 'latest_saved_service_plan',
+        refData: { planId: latestPlan.id },
+      });
+      pushAction({
+        id: `${taskId}_load_prev_plan`,
+        tool: 'edit_service_plan',
+        category: 'edit_service_plans',
+        titleAr: `فتح خطة الخدمة السابقة: ${latestPlan.name}`,
+        titleEn: `Load Previous Service Plan: ${latestPlan.name}`,
+        descriptionAr: `تحميل ${latestPlan.items.length || latestPlan.sections.length} عناصر إلى قائمة الخدمة النشطة`,
+        descriptionEn: `Load ${latestPlan.items.length || latestPlan.sections.length} cues into active service playlist`,
+        payload: { operation: 'load', planId: latestPlan.id },
+        confidence: 0.95,
+        candidates,
+      });
+      responseAr = `تم العثور على أحدث خطة خدمة محفوظة: **"${latestPlan.name}"** (${latestPlan.items.length || latestPlan.sections.length} عناصر).`;
+      responseEn = `Found latest saved service plan: **"${latestPlan.name}"**.`;
+    } else {
+      warnings.push('No saved service plans exist in SQLite yet.');
+      responseAr = 'لا توجد خطط خدمة محفوظة سابقاً لفتحها حتى الآن (القاعدة لا تحتوي على خطط مسبقة).';
+      responseEn = 'No previously saved service plan exists in SQLite yet.';
+    }
   }
 
   // CASE C: Restore Previous Presentation
@@ -1962,18 +2499,215 @@ export async function planAgentTaskV2(params: {
 
     pushAction({
       id: `${taskId}_prep_save_plan`,
-      tool: 'edit_service_plan',
+      tool: 'manage_service_planner',
       category: 'edit_service_plans',
       titleAr: `حفظ خطة الخدمة باسم "اجتماع عن ${topic}"`,
       titleEn: `Save Service Plan "Service: ${topic}"`,
-      descriptionAr: 'حفظ ترتيب الاجتماع في قاعدة البيانات للرجوع إليه لاحقاً',
-      descriptionEn: 'Persist service plan into SQLite Service Plans',
-      payload: { operation: 'save', planName: `اجتماع عن ${topic}`, topic },
+      descriptionAr: 'حفظ ترتيب الاجتماع وبنوده في مخطط الخدمة (Service Planner)',
+      descriptionEn: 'Persist structured service plan into SQLite Service Planner V2',
+      payload: {
+        operation: 'create',
+        name: `اجتماع عن ${topic}`,
+        theme_topic: topic,
+        status: 'prepared',
+        sections: [
+          {
+            id: `sec_open_${Date.now()}`,
+            sectionType: 'opening',
+            title: `افتتاح وترحيب: ${topic}`,
+            durationSec: 300,
+          },
+          ...(bibleHits[0]
+            ? [
+                {
+                  id: `sec_bible_${Date.now()}`,
+                  sectionType: 'bible',
+                  title: `${bibleHits[0].verse.book_name_ar || bibleHits[0].verse.book_code} ${bibleHits[0].verse.chapter}:${bibleHits[0].verse.verse}`,
+                  durationSec: 480,
+                },
+              ]
+            : []),
+          ...(hymnHits[0]
+            ? [
+                {
+                  id: `sec_hymn_${Date.now()}`,
+                  sectionType: 'hymns',
+                  title: hymnHits[0].hymn.title,
+                  durationSec: 420,
+                },
+              ]
+            : []),
+          {
+            id: `sec_sermon_${Date.now()}`,
+            sectionType: 'sermon',
+            title: `كلمة الاجتماع: ${topic}`,
+            durationSec: 1500,
+          },
+        ],
+      },
       confidence: 0.9,
     });
 
     responseAr = `تم إعداد خطة متكاملة لاجتماع عن **"${topic}"** (${bibleHits.length} آيات مقترحة و ${hymnHits.length} ترانيم) — راجع الخطوات أدناه أو نفّذها.`;
     responseEn = `Prepared a multi-step service plan for **"${topic}"** (${bibleHits.length} Bible verses, ${hymnHits.length} hymns).`;
+  }
+
+  // CASE H2: Sermon Preparation ("جهز عظة عن المحبة")
+  else if (parsed.kind === 'sermon_preparation') {
+    const topic = parsed.extractedTopic || parsed.cleanSearchText;
+    const bibleHits = searchBibleSmart(topic, translation, 4);
+    const hymnHits = searchHymnsSmart(topic, 3);
+
+    for (const bh of bibleHits) {
+      candidates.push({
+        id: `sermon-b-${bh.verse.id}`,
+        kind: 'bible',
+        title: `${bh.verse.book_name_ar || bh.verse.book_code} ${bh.verse.chapter}:${bh.verse.verse}`,
+        subtitle: `${bh.verse.book_name_en} (${translation})`,
+        snippet: bh.verse.text,
+        confidence: bh.confidence,
+        matchReason: 'sermon_scripture',
+        refData: { bookCode: bh.verse.book_code, chapter: bh.verse.chapter, verse: bh.verse.verse },
+      });
+    }
+    for (const hh of hymnHits) {
+      candidates.push({
+        id: `sermon-h-${hh.hymn.id}`,
+        kind: 'hymn',
+        title: hh.hymn.title,
+        subtitle: hh.hymn.category,
+        snippet: hh.hymn.slides?.[0]?.text_primary || '',
+        confidence: hh.confidence,
+        matchReason: 'sermon_hymn',
+        refData: { hymnId: hh.hymn.id },
+      });
+    }
+
+    activityFeed.push({
+      id: `step_sermon_${Date.now()}`,
+      phase: 'search',
+      labelAr: `إعداد هيكل عظة عن "${topic}": ${bibleHits.length} شواهد و ${hymnHits.length} ترانيم`,
+      labelEn: `Prepared sermon outline on "${topic}": ${bibleHits.length} verses & ${hymnHits.length} hymns`,
+      timestamp: nowIso(),
+      status: 'success',
+    });
+
+    pushAction({
+      id: `${taskId}_sermon_search_b`,
+      tool: 'search_bible',
+      category: 'search_bible',
+      titleAr: `تجميع الشواهد الكتابية للعظة عن "${topic}"`,
+      titleEn: `Gather Scripture for Sermon on "${topic}"`,
+      descriptionAr: bibleHits[0]
+        ? `أبرز شاهد: ${bibleHits[0].verse.book_name_ar} ${bibleHits[0].verse.chapter}:${bibleHits[0].verse.verse}`
+        : `بحث الآيات المرتبطة بـ "${topic}"`,
+      descriptionEn: `Retrieve supporting Bible passages locally`,
+      payload: { query: topic, translation },
+      confidence: bibleHits[0]?.confidence || 0.78,
+    });
+
+    pushAction({
+      id: `${taskId}_sermon_build`,
+      tool: 'prepare_sermon',
+      category: 'create_presentations',
+      titleAr: `توليد شرائح وملاحظات عظة "${topic}"`,
+      titleEn: `Generate Sermon Deck & Stage Notes for "${topic}"`,
+      descriptionAr: parsed.wantsLiveDisplay
+        ? 'تجهيز هيكل العظة وعرضه على الشاشة + تحديث ملاحظات المسرح'
+        : 'تجهيز شرائح العظة في المعاينة + إرسال المحاور لشاشة المسرح (/stage)',
+      descriptionEn: 'Build sermon slides in Preview + update Stage speaker notes',
+      payload: {
+        topic,
+        audience: parsed.targetAudience || '',
+        translation,
+        target: parsed.wantsLiveDisplay ? 'live' : 'preview',
+      },
+      confidence: 0.94,
+    });
+
+    if (bibleHits[0]) {
+      const v = bibleHits[0].verse;
+      const vRef = `${v.book_name_ar || v.book_code} ${v.chapter}:${v.verse}`;
+      pushAction({
+        id: `${taskId}_sermon_queue_v`,
+        tool: 'add_to_service_playlist',
+        category: 'add_service_playlist',
+        titleAr: `إضافة شاهد العظة (${vRef}) للقائمة`,
+        titleEn: `Queue Key Verse (${v.book_name_en} ${v.chapter}:${v.verse})`,
+        descriptionAr: v.text.slice(0, 90),
+        descriptionEn: v.text.slice(0, 90),
+        payload: {
+          itemType: 'bible',
+          title: vRef,
+          subtitle: `عظة: ${topic}`,
+          bibleRef: { translation, bookCode: v.book_code, chapter: v.chapter, verseStart: v.verse, verseEnd: v.verse, groupSize: 1 },
+        },
+        confidence: bibleHits[0].confidence,
+      });
+    }
+
+    if (hymnHits[0]) {
+      pushAction({
+        id: `${taskId}_sermon_queue_h`,
+        tool: 'add_to_service_playlist',
+        category: 'add_service_playlist',
+        titleAr: `إضافة ترنيمة "${hymnHits[0].hymn.title}" بعد العظة`,
+        titleEn: `Queue Closing Hymn "${hymnHits[0].hymn.title}"`,
+        descriptionAr: hymnHits[0].hymn.category,
+        descriptionEn: hymnHits[0].hymn.category,
+        payload: { itemType: 'hymn', title: hymnHits[0].hymn.title, hymnId: hymnHits[0].hymn.id },
+        confidence: hymnHits[0].confidence,
+      });
+    }
+
+    responseAr = `تم إعداد مسودة عظة متكاملة عن **"${topic}"** تتضمن ${bibleHits.length} شواهد كتابية و ${hymnHits.length} ترانيم وملاحظات شاشة المسرح.`;
+    responseEn = `Prepared a grounded sermon package on **"${topic}"** (${bibleHits.length} Bible verses, ${hymnHits.length} hymns, Stage notes).`;
+  }
+
+  // CASE H3: Multi-Slide Presentation Deck Generation ("اعمل عرض تقديمي عن الصليب من 5 شرائح")
+  else if (parsed.kind === 'presentation_deck') {
+    const topic = parsed.extractedTopic || parsed.cleanSearchText;
+    const slideCount = parsed.slideCount || 5;
+    const bibleHits = searchBibleSmart(topic, translation, 3);
+    const hymnHits = searchHymnsSmart(topic, 2);
+
+    for (const bh of bibleHits) {
+      candidates.push({
+        id: `deck-b-${bh.verse.id}`,
+        kind: 'bible',
+        title: `${bh.verse.book_name_ar || bh.verse.book_code} ${bh.verse.chapter}:${bh.verse.verse}`,
+        subtitle: bh.verse.book_name_en,
+        snippet: bh.verse.text,
+        confidence: bh.confidence,
+        matchReason: 'deck_source_verse',
+        refData: { bookCode: bh.verse.book_code, chapter: bh.verse.chapter, verse: bh.verse.verse },
+      });
+    }
+
+    pushAction({
+      id: `${taskId}_gen_deck`,
+      tool: 'create_presentation_deck',
+      category: 'create_presentations',
+      titleAr: `إنشاء عرض تقديمي عن "${topic}" (${slideCount} شرائح)`,
+      titleEn: `Generate ${slideCount}-Slide Deck on "${topic}"`,
+      descriptionAr: parsed.wantsLiveDisplay
+        ? 'بناء الشرائح وعرضها مباشرة على البروجكتور'
+        : 'بناء الشرائح وتجهيزها في شاشة المعاينة للمراجعة',
+      descriptionEn: parsed.wantsLiveDisplay
+        ? 'Generate multi-slide deck and display Live'
+        : 'Generate multi-slide deck in Preview',
+      payload: {
+        topic,
+        slideCount,
+        translation,
+        target: parsed.wantsLiveDisplay ? 'live' : 'preview',
+      },
+      confidence: 0.93,
+      candidates,
+    });
+
+    responseAr = `تم تجهيز خطة لإنشاء عرض تقديمي من **${slideCount} شرائح** عن **"${topic}"** مدعوم بـ ${bibleHits.length} آيات و ${hymnHits.length} ترانيم محلية.`;
+    responseEn = `Prepared a **${slideCount}-slide presentation deck** about **"${topic}"** grounded in ${bibleHits.length} verses and ${hymnHits.length} hymns.`;
   }
 
   // CASE I: Media / PPTX Request

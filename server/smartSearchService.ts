@@ -97,6 +97,10 @@ export function resolveBibleQuerySmart(
 /**
  * Searches Bible verses by quote/fragment or topic with semantic + token + FTS ranking.
  */
+const TOPICAL_PREFERRED_BOOKS = new Set([
+  'JHN', '1CO', '1JN', 'ROM', 'EPH', 'GAL', 'COL', 'PHP', 'MAT', 'LUK', 'HEB', '1PE', 'PSA', 'PRO',
+]);
+
 export function searchBibleSmart(
   query: string,
   translation: BibleTranslationCode = 'SVD',
@@ -106,8 +110,38 @@ export function searchBibleSmart(
   const normQ = normalizeArabicRich(query);
   if (!normQ) return [];
 
-  // 1. Direct FTS & LIKE search
-  const direct = searchBible(query, translation, Math.max(20, limit * 2));
+  const qTokens = tokenizeMeaningfulWords(query);
+  const isShortTopicalQuery = qTokens.length <= 2;
+
+  const scoreVerseCandidate = (vNorm: string, bookCode: string, baseScore: number): number => {
+    let score = baseScore;
+    if (isShortTopicalQuery && qTokens.length > 0) {
+      // Count repeated occurrences of the primary keyword(s) in the verse (e.g., "1CO 13:13" repeats "المحبة")
+      let occurrences = 0;
+      for (const tk of qTokens) {
+        if (tk.length < 3) continue;
+        const matches = vNorm.match(new RegExp(tk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'));
+        if (matches) occurrences += matches.length;
+      }
+      if (occurrences >= 2) score += 0.03;
+
+      if (TOPICAL_PREFERRED_BOOKS.has(bookCode)) {
+        score += 0.04;
+      }
+      // Deprioritize negative historical/conflict narratives when searching positive devotional topics
+      if (/(بغضته|بغضها|ابغض|حزن أمنون|حزن امنون|اكره|كرهها)/i.test(vNorm)) {
+        score -= 0.09;
+      }
+      // Concise memorable verses score slightly higher than long narrative paragraphs on topical lookups
+      if (vNorm.length >= 25 && vNorm.length <= 160) {
+        score += 0.015;
+      }
+    }
+    return Math.min(0.995, Math.max(0.1, Number(score.toFixed(4))));
+  };
+
+  // 1. Direct FTS & LIKE search (fetch deep window so NT epistles aren't crowded out by OT rowid order)
+  const direct = searchBible(query, translation, isShortTopicalQuery ? Math.max(120, limit * 10) : Math.max(24, limit * 3));
   const seenIds = new Set<number>();
   const scored: Array<{ verse: BibleVerse; confidence: number; matchType: 'exact' | 'fuzzy' | 'semantic' }> = [];
 
@@ -115,17 +149,17 @@ export function searchBibleSmart(
     seenIds.add(v.id);
     const vNorm = normalizeArabicRich(v.text);
     const exactSub = vNorm.includes(normQ);
-    const sem = exactSub ? 0.98 : Math.max(0.75, computeLocalSemanticScore(query, v.text));
+    const base = exactSub ? 0.91 : Math.max(0.72, computeLocalSemanticScore(query, v.text));
     scored.push({
       verse: v,
-      confidence: sem,
+      confidence: scoreVerseCandidate(vNorm, v.book_code, base),
       matchType: exactSub ? 'exact' : 'semantic',
     });
   }
 
-  // 2. If few direct hits, scan using meaningful tokens & topic expansions via LIKE OR
-  if (scored.length < limit) {
-    const expanded = Array.from(new Set([...tokenizeMeaningfulWords(query), ...expandTopicTerms(query)])).slice(0, 6);
+  // 2. Supplement topical queries or sparse direct results using expanded terms + LIKE scan
+  if (scored.length < limit || isShortTopicalQuery) {
+    const expanded = Array.from(new Set([...qTokens, ...expandTopicTerms(query)])).slice(0, 8);
     for (const term of expanded) {
       if (term.length < 3) continue;
       const rows = db
@@ -136,21 +170,26 @@ export function searchBibleSmart(
            FROM verses v
            JOIN books b ON b.id = v.book_id
            WHERE v.translation_code = ? AND v.text_normalized LIKE ?
-           LIMIT 25`
+           ORDER BY CASE WHEN v.book_code IN ('1CO','1JN','JHN','ROM','PSA','MAT','EPH','GAL','PHP') THEN 0 ELSE 1 END, v.id ASC
+           LIMIT 30`
         )
         .all(translation, `%${term}%`) as unknown as BibleVerse[];
 
       for (const r of rows) {
         if (seenIds.has(r.id)) continue;
         seenIds.add(r.id);
-        const sem = Math.max(0.55, computeLocalSemanticScore(expanded.join(' '), r.text));
+        const rNorm = normalizeArabicRich(r.text);
+        const exactSub = rNorm.includes(normQ);
+        const base = exactSub
+          ? 0.91
+          : Math.max(0.58, computeLocalSemanticScore(expanded.join(' '), r.text));
         scored.push({
           verse: r,
-          confidence: sem,
-          matchType: 'semantic',
+          confidence: scoreVerseCandidate(rNorm, r.book_code, base),
+          matchType: exactSub ? 'exact' : 'semantic',
         });
       }
-      if (scored.length >= limit * 3) break;
+      if (scored.length >= Math.max(limit * 8, 90)) break;
     }
   }
 

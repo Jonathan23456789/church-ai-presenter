@@ -65,14 +65,16 @@ function ensureWorker(): Worker {
         typeof info.progress === 'number' && Number.isFinite(info.progress)
           ? Math.min(100, Math.max(0, Math.round(info.progress)))
           : null;
-      job.onProgress?.({
-        modelId: job.modelId,
-        file: info.file,
-        progress: pct,
-        loadedBytes: info.loaded,
-        totalBytes: info.total,
-        statusLabel: info.status || 'loading',
-      });
+      if (typeof job.onProgress === 'function') {
+        job.onProgress({
+          modelId: job.modelId,
+          file: info.file,
+          progress: pct,
+          loadedBytes: info.loaded,
+          totalBytes: info.total,
+          statusLabel: info.status || 'loading',
+        });
+      }
       return;
     }
 
@@ -144,18 +146,20 @@ export async function downloadWhisperModel(
   modelId: WhisperModelId,
   onProgress?: (progress: SttDownloadProgress) => void
 ): Promise<{ modelId: WhisperModelId; backend: 'webgpu' | 'wasm'; filesCount: number }> {
+  const existing = await inspectWhisperCacheForModel(modelId);
   const backend = await resolveDeviceBackend();
   const worker = ensureWorker();
   const jobId = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
+  const useLocalOnly = Boolean(existing.bundledLocally);
   const result = await new Promise<WorkerResultMessage>((resolve, reject) => {
     activeJobs.set(jobId, { resolve, reject, onProgress, modelId });
     worker.postMessage({
       id: jobId,
-      type: 'download',
+      type: useLocalOnly ? 'load' : 'download',
       modelId,
       preferredBackend: backend,
-      allowRemote: true,
+      allowRemote: !useLocalOnly,
     });
   });
 
