@@ -7,10 +7,12 @@ import {
   MonitorPlay,
   Plus,
   Save,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
 import { useToast } from './ui/ToastProvider';
+import { CollapsiblePanel } from './ui/MotionPrimitives';
 import { DEFAULT_PRESENTATION_THEME } from '../shared/presentationThemes';
 import type {
   AnnouncementItem,
@@ -314,104 +316,113 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                    {isAr ? 'تاريخ المناسبة' : 'Event Date'}
-                  </label>
-                  <input
-                    type="date"
-                    value={draft.event_date}
-                    onChange={(e) => setDraft((d) => ({ ...d, event_date: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                    {isAr ? 'مدة العرض (ثانية)' : 'Duration (sec)'}
-                  </label>
-                  <input
-                    type="number"
-                    min={3}
-                    max={300}
-                    value={draft.display_duration_sec}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, display_duration_sec: Math.max(3, Number(e.target.value) || 15) }))
-                    }
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
-                  />
-                </div>
-              </div>
+              <CollapsiblePanel
+                testId="announcement-advanced-panel"
+                icon={SlidersHorizontal}
+                title={isAr ? 'خيارات التصميم والصورة والجدولة' : 'Layout, Image & Schedule Settings'}
+                subtitle={`${draft.layout_preset} · ${draft.display_duration_sec}s`}
+              >
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                        {isAr ? 'تاريخ المناسبة' : 'Event Date'}
+                      </label>
+                      <input
+                        type="date"
+                        value={draft.event_date}
+                        onChange={(e) => setDraft((d) => ({ ...d, event_date: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                        {isAr ? 'مدة العرض (ثانية)' : 'Duration (sec)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={3}
+                        max={300}
+                        value={draft.display_duration_sec}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, display_duration_sec: Math.max(3, Number(e.target.value) || 15) }))
+                        }
+                        className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] font-mono-tabular focus:outline-none focus:border-[var(--accent-primary)]"
+                      />
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                    {isAr ? 'قالب التصميم' : 'Layout Preset'}
-                  </label>
-                  <select
-                    value={draft.layout_preset}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, layout_preset: e.target.value as AnnouncementLayoutPreset }))
-                    }
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                  >
-                    {PRESETS.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {isAr ? p.labelAr : p.labelEn}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                        {isAr ? 'قالب التصميم' : 'Layout Preset'}
+                      </label>
+                      <select
+                        value={draft.layout_preset}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, layout_preset: e.target.value as AnnouncementLayoutPreset }))
+                        }
+                        className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                      >
+                        {PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {isAr ? p.labelAr : p.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                    {isAr ? 'صورة من المكتبة' : 'Library Image'}
-                  </label>
-                  <select
-                    value={draft.media_id || ''}
-                    onChange={(e) => {
-                      const mid = e.target.value ? Number(e.target.value) : null;
-                      const found = images.find((im) => im.id === mid);
-                      setDraft((d) => ({
-                        ...d,
-                        media_id: mid,
-                        image_url: found ? found.stream_url : '',
-                      }));
-                    }}
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                  >
-                    <option value="">{isAr ? '— بدون صورة —' : '— No Image —'}</option>
-                    {images.map((im) => (
-                      <option key={im.id} value={im.id}>
-                        {im.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                        {isAr ? 'صورة من المكتبة' : 'Library Image'}
+                      </label>
+                      <select
+                        value={draft.media_id || ''}
+                        onChange={(e) => {
+                          const mid = e.target.value ? Number(e.target.value) : null;
+                          const found = images.find((im) => im.id === mid);
+                          setDraft((d) => ({
+                            ...d,
+                            media_id: mid,
+                            image_url: found ? found.stream_url : '',
+                          }));
+                        }}
+                        className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                      >
+                        <option value="">{isAr ? '— بدون صورة —' : '— No Image —'}</option>
+                        {images.map((im) => (
+                          <option key={im.id} value={im.id}>
+                            {im.title}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                  {isAr ? 'ربط بخطة خدمة (اختياري)' : 'Target Service Plan (optional)'}
-                </label>
-                <select
-                  value={draft.target_service_plan_id || ''}
-                  onChange={(e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      target_service_plan_id: e.target.value ? Number(e.target.value) : null,
-                    }))
-                  }
-                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                >
-                  <option value="">{isAr ? '— عام —' : '— General —'}</option>
-                  {plans.map((pl) => (
-                    <option key={pl.id} value={pl.id}>
-                      {pl.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                      {isAr ? 'ربط بخطة خدمة (اختياري)' : 'Target Service Plan (optional)'}
+                    </label>
+                    <select
+                      value={draft.target_service_plan_id || ''}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          target_service_plan_id: e.target.value ? Number(e.target.value) : null,
+                        }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    >
+                      <option value="">{isAr ? '— عام —' : '— General —'}</option>
+                      {plans.map((pl) => (
+                        <option key={pl.id} value={pl.id}>
+                          {pl.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </CollapsiblePanel>
             </div>
 
             {/* Live Slide Preview */}
@@ -435,7 +446,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                   type="button"
                   data-testid="announcement-save-btn"
                   onClick={saveAnnouncement}
-                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   <span>{isAr ? 'حفظ' : 'Save'}</span>
@@ -443,7 +454,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePresent('preview')}
-                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-[var(--semantic-success)]"
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs text-[var(--semantic-success)] cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>{isAr ? 'معاينة' : 'Stage Preview'}</span>
@@ -452,7 +463,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                   type="button"
                   data-testid="announcement-present-live-btn"
                   onClick={() => handlePresent('live')}
-                  className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs"
+                  className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg text-xs cursor-pointer"
                 >
                   <MonitorPlay className="w-3.5 h-3.5" />
                   <span>{isAr ? 'عرض مباشر' : 'Present Live'}</span>
@@ -477,7 +488,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                       });
                       pushToast(isAr ? `تمت إضافة "${title}" إلى قائمة الخدمة` : `Added "${title}" to Service Order`);
                     }}
-                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
+                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs cursor-pointer"
                   >
                     <ListPlus className="w-3.5 h-3.5" />
                     <span>{isAr ? 'للقائمة' : 'Playlist'}</span>

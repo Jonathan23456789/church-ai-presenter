@@ -20,11 +20,13 @@ import type {
   UILanguage,
 } from '../../shared/types';
 
-type SettingsSubTab = 'general' | 'displays' | 'remote' | 'reports' | 'database' | 'about';
+export type SettingsSubTab = 'general' | 'displays' | 'remote' | 'reports' | 'database' | 'about';
 
 interface SettingsManagementSectionProps {
   lang: UILanguage;
   state: PresentationState;
+  subTab?: SettingsSubTab;
+  onChangeSubTab?: (tab: SettingsSubTab) => void;
   defaultTranslation: BibleTranslationCode;
   aiMode: AIMode;
   aiModel?: string;
@@ -53,6 +55,8 @@ interface SettingsManagementSectionProps {
 export const SettingsManagementSection: React.FC<SettingsManagementSectionProps> = ({
   lang,
   state,
+  subTab: externalSubTab,
+  onChangeSubTab,
   defaultTranslation,
   aiMode,
   aiModel,
@@ -77,7 +81,12 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
   onControlSecondary,
   onClearSecondary,
 }) => {
-  const [subTab, setSubTab] = useState<SettingsSubTab>('general');
+  const [internalSubTab, setInternalSubTab] = useState<SettingsSubTab>('general');
+  const subTab = externalSubTab ?? internalSubTab;
+  const setSubTab = (next: SettingsSubTab) => {
+    setInternalSubTab(next);
+    onChangeSubTab?.(next);
+  };
   const [mediaStats, setMediaStats] = useState<MediaStorageStats | null>(null);
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Database,
   Edit3,
   Eraser,
@@ -22,11 +23,13 @@ import {
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   Save,
   Search,
   Send,
   Shield,
   Sparkles,
+  Square,
   Trash2,
   Undo2,
   WifiOff,
@@ -99,7 +102,14 @@ interface VoiceAssistantViewProps {
   onChangeUserRole?: (role: AgentRoleKey) => void;
   onToggleOnlineHymnDiscovery?: (val: boolean) => void;
   onNavigateAppView?: (
-    section: 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings',
+    section:
+      | 'live'
+      | 'liveStudio'
+      | 'bibleHymns'
+      | 'presentations'
+      | 'mediaLibrary'
+      | 'aiAssistant'
+      | 'settings',
     subTab?: string
   ) => void;
 }
@@ -209,6 +219,14 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   const [streamingAssistantText, setStreamingAssistantText] = useState<string>('');
   const [streamingStatusLabel, setStreamingStatusLabel] = useState<string>('');
   const [providersCatalog, setProvidersCatalog] = useState<AiProviderDescriptor[]>([]);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [localEngineStatus, setLocalEngineStatus] = useState<{
+    deterministicNluReady: boolean;
+    localLlmReady: boolean;
+    localLlmState: 'verified_ready' | 'no_verified_llm';
+    activeModel?: { name: string; runtimeType: string; lastLatencyMs: number } | null;
+    policy?: { strictOfflineActive: boolean; blockedCount: number };
+  } | null>(null);
 
   // Intelligent Hymn Discovery state
   const [missingHymnOfferQuery, setMissingHymnOfferQuery] = useState<string | null>(null);
@@ -265,11 +283,18 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const refreshModelsAndCaps = useCallback(async () => {
     try {
-      const caps = await inspectDeviceAiCapabilities();
+      const [caps, localRes] = await Promise.all([
+        inspectDeviceAiCapabilities(),
+        fetch('/api/ai/local-engine/status?probeOllama=false').catch(() => null),
+      ]);
       setDeviceCaps(caps);
+      if (localRes && localRes.ok) {
+        setLocalEngineStatus(await localRes.json());
+      }
     } catch {
       // ignore
     }
@@ -288,11 +313,12 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
 
   const refreshAgentServerData = useCallback(async () => {
     try {
-      const [permRes, ctxRes, capRes, provRes] = await Promise.all([
+      const [permRes, ctxRes, capRes, provRes, localRes] = await Promise.all([
         fetch('/api/agent/v2/permissions'),
         fetch('/api/agent/v2/context'),
         fetch('/api/agent/v2/capabilities'),
         fetch('/api/ai/providers/status'),
+        fetch('/api/ai/local-engine/status?probeOllama=false'),
       ]);
       if (permRes.ok) setPermissions(await permRes.json());
       if (ctxRes.ok) setContextSnapshot(await ctxRes.json());
@@ -300,6 +326,9 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
       if (provRes.ok) {
         const pData = await provRes.json();
         if (Array.isArray(pData.providers)) setProvidersCatalog(pData.providers);
+      }
+      if (localRes.ok) {
+        setLocalEngineStatus(await localRes.json());
       }
       setServerOfflineNotice(false);
     } catch {
@@ -751,10 +780,17 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           );
         }
 
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+        }
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
         const effectiveOnlineHymns = allowOnlineHymnDiscovery || autoOnlineHymnFallback;
         const res = await fetch('/api/ai/orchestrate/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             query: trimmed,
             providerId: normalizedMode,
@@ -974,6 +1010,19 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
       } catch (err) {
         setStreamingAssistantText('');
         setStreamingStatusLabel('');
+        if ((err as Error)?.name === 'AbortError') {
+          await appendMemoryUpdate((prev) =>
+            appendMessagesToActiveThread(prev, [
+              {
+                id: `sys_stop_${Date.now()}`,
+                role: 'system',
+                text: isAr ? 'تم إيقاف التوليد بناءً على طلبك.' : 'Generation stopped by operator.',
+                timestamp: new Date().toISOString(),
+              },
+            ])
+          );
+          return;
+        }
         const msg = (err as Error)?.message || '';
         const isReachabilityError = /Failed to fetch|NetworkError|ECONNREFUSED/i.test(msg);
         if (isReachabilityError) setServerOfflineNotice(true);
@@ -996,6 +1045,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           ])
         );
       } finally {
+        abortControllerRef.current = null;
         setPlanning(false);
       }
     },
@@ -1193,23 +1243,55 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     }
   };
 
+  const handleStopGenerating = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setPlanning(false);
+    setStreamingStatusLabel('');
+    setStreamingAssistantText('');
+  };
+
+  const handleCopyMessage = async (msgId: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(msgId);
+      window.setTimeout(() => setCopiedMsgId((cur) => (cur === msgId ? null : cur)), 1600);
+    } catch {
+      pushToast(isAr ? 'تعذر النسخ إلى الحافظة' : 'Copy to clipboard unavailable', 'error');
+    }
+  };
+
   const handleNewConversation = async () => {
+    if (abortControllerRef.current) abortControllerRef.current.abort();
     setActivePlan(null);
     setPlanError(null);
     setMissingHymnOfferQuery(null);
     setOnlineDiscoveryResponse(null);
     setSessionContext({ recentQueries: [], roleKey: userRole });
+    fetch('/api/ai/local-engine/conversations/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: memory.activeThreadId }),
+    }).catch(() => {});
     await appendMemoryUpdate((prev) =>
       createThreadInMemory(prev, isAr ? 'محادثة جديدة' : 'New Conversation')
     );
   };
 
   const handleClearVisibleOnly = async () => {
+    if (abortControllerRef.current) abortControllerRef.current.abort();
     setActivePlan(null);
     setPlanError(null);
     setMissingHymnOfferQuery(null);
     setOnlineDiscoveryResponse(null);
     setSessionContext({ recentQueries: [], roleKey: userRole });
+    fetch('/api/ai/local-engine/conversations/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: memory.activeThreadId }),
+    }).catch(() => {});
     await appendMemoryUpdate((prev) =>
       clearVisibleChatInMemory(prev, isAr ? 'محادثة جديدة' : 'New Conversation')
     );
@@ -1287,6 +1369,27 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               {(contextSnapshot?.currentSlideIndex ?? state.currentSlideIndex) + 1}/
               {Math.max(1, contextSnapshot?.totalSlides ?? state.slides.length)})
             </p>
+            {normalizedMode === 'offline' && (
+              <div
+                data-testid="offline-local-engine-status"
+                className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-1.5"
+              >
+                <span className="inline-flex items-center gap-1 font-medium text-[var(--semantic-success)]">
+                  <WifiOff className="w-3 h-3" />
+                  <span>{isAr ? 'محرك أوفلاين نشط' : 'Offline Local Engine Active'}</span>
+                </span>
+                <span>·</span>
+                <span>
+                  {localEngineStatus?.localLlmReady && localEngineStatus.activeModel
+                    ? isAr
+                      ? `نموذج محلي مُتحقق: ${localEngineStatus.activeModel.name}`
+                      : `Verified Local LLM: ${localEngineStatus.activeModel.name}`
+                    : isAr
+                    ? 'فهم عربي/إنجليزي مدمج + SQLite جاهز · لا يوجد نموذج GGUF محلي مُثبت'
+                    : 'Built-in Arabic/English NLU + SQLite Ready · No Local GGUF LLM Installed'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -1520,9 +1623,18 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {memory.messages.map((msg) => {
+                  {memory.messages.map((msg, msgIdx) => {
                     const isUser = msg.role === 'user';
                     const isSystem = msg.role === 'system';
+                    let precedingUserQuery: string | null = null;
+                    if (!isUser && !isSystem) {
+                      for (let i = msgIdx - 1; i >= 0; i--) {
+                        if (memory.messages[i].role === 'user') {
+                          precedingUserQuery = memory.messages[i].text;
+                          break;
+                        }
+                      }
+                    }
                     return (
                       <div
                         key={msg.id}
@@ -1561,6 +1673,37 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                           <p className="leading-relaxed whitespace-pre-wrap">
                             {renderFormattedText(msg.text)}
                           </p>
+                          {!isUser && !isSystem && (
+                            <div className="flex items-center justify-end gap-1 pt-1">
+                              <button
+                                type="button"
+                                data-testid={`msg-copy-btn-${msgIdx}`}
+                                onClick={() => handleCopyMessage(msg.id, msg.text)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                                title={isAr ? 'نسخ الرد' : 'Copy response'}
+                              >
+                                {copiedMsgId === msg.id ? (
+                                  <Check className="w-3 h-3 text-[var(--semantic-success)]" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                <span>{copiedMsgId === msg.id ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ' : 'Copy'}</span>
+                              </button>
+                              {precedingUserQuery && (
+                                <button
+                                  type="button"
+                                  data-testid={`msg-retry-btn-${msgIdx}`}
+                                  disabled={planning}
+                                  onClick={() => submitCommand(precedingUserQuery!)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer disabled:opacity-50"
+                                  title={isAr ? 'إعادة المحاولة' : 'Retry'}
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>{isAr ? 'إعادة' : 'Retry'}</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -2205,6 +2348,18 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   className="flex-1 min-w-0 resize-none bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-2xl px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] leading-relaxed"
                 />
 
+                {planning && (
+                  <button
+                    type="button"
+                    data-testid="agent-stop-generating-btn"
+                    onClick={handleStopGenerating}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 rounded-2xl text-xs font-semibold border border-[var(--semantic-danger)] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_12%,transparent)] shrink-0 cursor-pointer min-h-[48px]"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span className="hidden sm:inline">{isAr ? 'إيقاف التوليد' : 'Stop'}</span>
+                  </button>
+                )}
+
                 <button
                   type="submit"
                   data-testid="agent-send-btn"
@@ -2416,6 +2571,11 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
+                            fetch('/api/ai/local-engine/conversations/clear', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ sessionId: memory.activeThreadId }),
+                            }).catch(() => {});
                             const next = await clearAllAgentMemory(true);
                             setMemory(next);
                             setSessionContext({ recentQueries: [], roleKey: userRole });

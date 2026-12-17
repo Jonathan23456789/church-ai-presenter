@@ -1,38 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  BookOpen,
-  Calendar,
   Check,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
+  Edit3,
+  Eraser,
   Eye,
-  ListPlus,
-  Mic,
-  MicOff,
-  Monitor,
-  Music,
-  Pause,
+  EyeOff,
   Play,
-  RotateCcw,
-  Search,
+  Snowflake,
+  Sparkles,
+  Square,
   X,
 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
-import { OperatorProjectorToolbar } from './OperatorProjectorToolbar';
 import { ServicePlaylistPanel } from './ServicePlaylistPanel';
 import { LiveVideoRemoteStrip } from './LiveVideoRemoteStrip';
-import { openStageWindow } from '../hooks/usePresentationSync';
-import { computeLiveTimerDisplaySec, formatMinutesSeconds } from '../shared/servicePlannerUtils';
-import { TRANSITION_PRESETS } from '../shared/slideTransitions';
-import { useT } from '../i18n';
-import { LiveBeacon } from './ui/MotionPrimitives';
+import { LiveBeacon, PrevNextPager } from './ui/MotionPrimitives';
+import { useSequentialNavigation } from '../hooks/useSequentialNavigation';
 import { useToast } from './ui/ToastProvider';
 import type {
-  BibleTranslationCode,
-  BibleVerse,
-  CalendarEvent,
-  Hymn,
   PresentationState,
   ServicePlaylistItem,
   UILanguage,
@@ -41,20 +26,12 @@ import type {
 interface DashboardViewProps {
   lang: UILanguage;
   state: PresentationState;
-  defaultTranslation: BibleTranslationCode;
   onNext: () => void;
   onPrev: () => void;
   onGoto: (index: number) => void;
   onUpdateControls: (updates: Record<string, unknown>) => void;
   onConfirmSuggestion: (id: string) => void;
   onDismissSuggestion: (id: string) => void;
-  onPresentBibleVerse: (verse: BibleVerse) => void;
-  onPreviewBibleVerse: (verse: BibleVerse) => void;
-  onPresentHymn: (hymn: Hymn) => void;
-  onPreviewHymn: (hymn: Hymn) => void;
-  onOpenProjector: () => void;
-  onCloseProjector: () => void;
-  onFullscreenProjector: () => void;
   onControlVideo: (cmd: {
     playing?: boolean;
     seekToSec?: number;
@@ -65,240 +42,251 @@ interface DashboardViewProps {
   onGotoPreview: (index: number) => void;
   onSendPreviewLive: () => void;
   onClearPreview: () => void;
-  onAddPlaylistCue: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
+  onAddPlaylistCue?: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
   onActivatePlaylistCue: (cueId: string, target: 'live' | 'preview') => void;
   onMovePlaylistCue: (cueId: string, direction: 'up' | 'down') => void;
   onRemovePlaylistCue: (cueId: string) => void;
   onClearPlaylist: () => void;
-  onNavigateTab: (tab: 'bible' | 'hymns' | 'voice' | 'remote' | 'presentation') => void;
+  onOpenEditor?: (target: 'live' | 'preview') => void;
+  onOpenAiAssistant: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   lang,
   state,
-  defaultTranslation,
   onNext,
   onPrev,
   onGoto,
   onUpdateControls,
   onConfirmSuggestion,
   onDismissSuggestion,
-  onPresentBibleVerse,
-  onPreviewBibleVerse,
-  onPresentHymn,
-  onPreviewHymn,
-  onOpenProjector,
-  onCloseProjector,
-  onFullscreenProjector,
   onControlVideo,
   onGotoPreview,
   onSendPreviewLive,
   onClearPreview,
-  onAddPlaylistCue,
   onActivatePlaylistCue,
   onMovePlaylistCue,
   onRemovePlaylistCue,
   onClearPlaylist,
-  onNavigateTab,
+  onOpenEditor,
+  onOpenAiAssistant,
 }) => {
-  const t = useT(lang);
+  const isAr = lang === 'ar';
   const { pushToast } = useToast();
-  const [quickQuery, setQuickQuery] = useState('');
-  const [bibleHits, setBibleHits] = useState<BibleVerse[]>([]);
-  const [hymnHits, setHymnHits] = useState<Hymn[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [upcomingEvents, setUpcomingEvents] = useState<CalendarEvent[]>([]);
-  const [stageNoteDraft, setStageNoteDraft] = useState('');
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    fetch('/api/calendar/upcoming?limit=4')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data) => setUpcomingEvents(Array.isArray(data) ? data : []))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, []);
+  const [displayTab, setDisplayTab] = useState<'program' | 'preview'>('program');
 
   const currentSlide = state.slides[state.currentSlideIndex];
   const preview = state.preview;
   const previewSlide = preview?.slides[preview.currentSlideIndex];
-  const stageTimer = state.stageDisplay?.timer;
-  const timerInfo = stageTimer ? computeLiveTimerDisplaySec(stageTimer, nowMs) : null;
+  const hasPreview = Boolean(preview && preview.slides.length > 0);
+  const showingPreview = displayTab === 'preview';
 
-  const handleStageTimer = async (action: 'start' | 'pause' | 'reset') => {
-    await fetch('/api/stage/timer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
-    });
-  };
+  const activeDeckSlides = showingPreview ? preview?.slides || [] : state.slides;
+  const activeDeckIndex = showingPreview ? preview?.currentSlideIndex || 0 : state.currentSlideIndex;
+  const canStepPrev = activeDeckSlides.length > 0 && activeDeckIndex > 0;
+  const canStepNext = activeDeckSlides.length > 0 && activeDeckIndex < activeDeckSlides.length - 1;
 
-  const handleSendStageNote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const note = stageNoteDraft;
-    await fetch('/api/stage/update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operatorNotes: note }),
-    });
-    setStageNoteDraft('');
-    pushToast(
-      note.trim()
-        ? lang === 'ar'
-          ? 'تم إرسال الملاحظة إلى شاشة المنصة'
-          : 'Note sent to Stage Display'
-        : lang === 'ar'
-        ? 'تم مسح ملاحظة المنصة'
-        : 'Stage note cleared',
-      'info'
-    );
-  };
-
-  const handleQuickSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = quickQuery.trim();
-    if (!q) return;
-    setSearching(true);
-    try {
-      const [bRes, hRes] = await Promise.all([
-        fetch(`/api/bible/search?q=${encodeURIComponent(q)}&translation=${defaultTranslation}&limit=6`),
-        fetch(`/api/hymns?q=${encodeURIComponent(q)}`),
-      ]);
-      if (bRes.ok) {
-        const bData = await bRes.json();
-        setBibleHits(bData.verses || []);
+  const handleStepPrev = () => {
+    if (showingPreview) {
+      if (preview && preview.currentSlideIndex > 0) {
+        onGotoPreview(preview.currentSlideIndex - 1);
       }
-      if (hRes.ok) {
-        const hData = await hRes.json();
-        setHymnHits((hData || []).slice(0, 5));
-      }
-    } finally {
-      setSearching(false);
+    } else {
+      onPrev();
     }
   };
 
-  return (
-    <div className="space-y-5">
-      {/* Persistent Operator Projector Toolbar */}
-      <OperatorProjectorToolbar
-        lang={lang}
-        state={state}
-        onOpenProjector={onOpenProjector}
-        onCloseProjector={onCloseProjector}
-        onFullscreenProjector={onFullscreenProjector}
-        onPrev={onPrev}
-        onNext={onNext}
-        onUpdateControls={onUpdateControls}
-        onSendPreviewLive={onSendPreviewLive}
-      />
+  const handleStepNext = () => {
+    if (showingPreview) {
+      if (preview && preview.currentSlideIndex < preview.slides.length - 1) {
+        onGotoPreview(preview.currentSlideIndex + 1);
+      }
+    } else {
+      onNext();
+    }
+  };
 
-      {/* Dual Stage Monitors: LIVE Output vs PREVIEW (Next) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* LIVE Monitor (6 cols) */}
+  const { swipeHandlers } = useSequentialNavigation({
+    enabled: activeDeckSlides.length > 1,
+    canPrev: canStepPrev,
+    canNext: canStepNext,
+    onPrev: handleStepPrev,
+    onNext: handleStepNext,
+    dir: isAr ? 'rtl' : 'ltr',
+  });
+
+  const editableSlide = showingPreview ? previewSlide : currentSlide;
+  const isSlideTextEditable = Boolean(
+    editableSlide &&
+      (editableSlide.itemType === 'bible' ||
+        editableSlide.itemType === 'hymn' ||
+        editableSlide.itemType === 'custom' ||
+        editableSlide.itemType === 'audio')
+  );
+
+  return (
+    <div className="space-y-5" data-testid="direct-control-workspace">
+      {/* Primary Split: Consolidated Main Display Area (7 cols) | Meeting Program List (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* ONE MAIN DISPLAY AREA with Preview | Program Switcher */}
         <section
-          data-testid="live-monitor"
-          className={`lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-colors ${
-            state.isPresenting && !state.isBlackScreen
+          data-testid={showingPreview ? 'preview-monitor' : 'live-monitor'}
+          className={`lg:col-span-7 studio-surface rounded-2xl p-4 sm:p-5 flex flex-col gap-4 transition-colors ${
+            !showingPreview && state.isPresenting && !state.isBlackScreen
               ? 'border-[color-mix(in_srgb,var(--semantic-live)_35%,var(--border-hairline))]'
               : ''
           }`}
         >
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <LiveBeacon active={state.isPresenting && !state.isBlackScreen} />
-                <span className="text-xs font-bold tracking-tight text-[var(--semantic-live)]">
-                  {lang === 'ar' ? 'البث المباشر' : 'Live Output'}
-                </span>
-                {state.isFrozen && (
-                  <span className="text-[11px] font-semibold text-[var(--accent-secondary)]">
-                    · {lang === 'ar' ? 'مجمدة' : 'Frozen'}
-                  </span>
-                )}
+          {/* Top Bar: Preview | Program Switcher + Title + Edit + Go Live */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {/* Preview | Program Segmented Switcher */}
+              <div
+                role="tablist"
+                aria-label={isAr ? 'تبديل شاشة العرض' : 'Display output switcher'}
+                className="inline-flex items-center gap-1 p-1 rounded-xl studio-well shrink-0"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={displayTab === 'preview'}
+                  data-testid="main-display-tab-preview"
+                  onClick={() => setDisplayTab('preview')}
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    displayTab === 'preview'
+                      ? 'bg-[var(--accent-secondary)] text-white shadow-[var(--shadow-sm)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'المعاينة' : 'Preview'}</span>
+                  {hasPreview && displayTab !== 'preview' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--semantic-success)]" aria-hidden="true" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={displayTab === 'program'}
+                  data-testid="main-display-tab-program"
+                  onClick={() => setDisplayTab('program')}
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    displayTab === 'program'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] shadow-[var(--shadow-sm)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <LiveBeacon active={state.isPresenting && !state.isBlackScreen} />
+                  <span>{isAr ? 'البث المباشر' : 'Program'}</span>
+                </button>
               </div>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
-                {state.activeTitle} ·{' '}
-                <span className="font-mono-tabular text-[var(--text-muted)]">
-                  {state.slides.length > 0 ? `${state.currentSlideIndex + 1}/${state.slides.length}` : '0/0'}
-                </span>
-              </p>
+
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                  {showingPreview
+                    ? preview
+                      ? preview.activeTitle
+                      : isAr
+                      ? 'لا توجد شريحة في المعاينة'
+                      : 'No Preview Staged'
+                    : state.activeTitle}
+                </div>
+                <div className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                  {activeDeckSlides.length > 0
+                    ? `${activeDeckIndex + 1} / ${activeDeckSlides.length}`
+                    : '0 / 0'}
+                  {!showingPreview && state.isFrozen && ` · ${isAr ? 'مجمدة' : 'Frozen'}`}
+                </div>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('presentation')}
-                className="studio-btn-secondary px-2.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
-              >
-                {lang === 'ar' ? 'الثيمات والخطوط' : 'Themes & Style'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('voice')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  state.isMicListening
-                    ? 'bg-[color-mix(in_srgb,var(--semantic-success)_14%,transparent)] border-[var(--semantic-success)] text-[var(--semantic-success)]'
-                    : 'studio-btn-secondary text-[var(--text-secondary)]'
-                }`}
-              >
-                {state.isMicListening ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                <span>{state.isMicListening ? t.status.micListening : t.status.micMuted}</span>
-              </button>
-            </div>
-          </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {isSlideTextEditable && onOpenEditor && (
+                <button
+                  type="button"
+                  onClick={() => onOpenEditor(showingPreview ? 'preview' : 'live')}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>{isAr ? 'تعديل النص' : 'Edit Text'}</span>
+                </button>
+              )}
 
-          <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10]">
-            <SlideCanvas
-              slide={currentSlide}
-              slideIndex={state.currentSlideIndex}
-              theme={state.theme}
-              isPresenting={state.isPresenting}
-              isBlackScreen={state.isBlackScreen}
-              isBlankScreen={state.isBlankScreen}
-              videoControl={state.videoControl}
-              compact
-              isFrozen={state.isFrozen}
-            />
-          </div>
+              {showingPreview && hasPreview && (
+                <button
+                  type="button"
+                  onClick={onClearPreview}
+                  className="studio-btn-secondary px-3 min-h-[38px] text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  {isAr ? 'إفراغ' : 'Clear'}
+                </button>
+              )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)] text-[11px]">
-            <span className="text-[var(--text-muted)]">
-              {lang === 'ar' ? 'الانتقال:' : 'Transition:'}{' '}
-              <strong className="text-[var(--text-primary)]">{state.theme.transitionType}</strong>{' '}
-              <span className="font-mono-tabular text-[var(--text-muted)]">
-                (
-                {state.theme.transitionType === 'none' || state.theme.transitionType === 'instant'
-                  ? '0ms'
-                  : `${state.theme.fadeDurationMs}ms`}
-                )
-              </span>
-            </span>
-            <div className="inline-flex flex-wrap items-center gap-0.5 p-0.5 rounded-lg studio-well">
-              {TRANSITION_PRESETS.map((tp) => {
-                const active = state.theme.transitionPreset === tp.id;
-                return (
-                  <button
-                    key={tp.id}
-                    type="button"
-                    onClick={() => onUpdateControls({ transitionPreset: tp.id })}
-                    className={`px-2 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bg-surface)] text-[var(--accent-ink)] font-semibold shadow-[var(--shadow-sm)]'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {lang === 'ar' ? tp.nameAr.replace(/^(الوضع|وضع)\s+/, '') : tp.nameEn.replace(' Mode', '')}
-                  </button>
-                );
-              })}
+              {hasPreview && (
+                <button
+                  type="button"
+                  data-testid="direct-go-live-btn"
+                  onClick={() => {
+                    onSendPreviewLive();
+                    setDisplayTab('program');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold bg-[var(--semantic-success)] text-white hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إرسال للبث المباشر' : 'Go Live'}</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {(state.activeItemType === 'video' || state.activeItemType === 'audio') && (
+          {/* Single Unified Stage Canvas (supports touch swipe + keyboard arrow navigation) */}
+          <div
+            {...swipeHandlers}
+            className={`aspect-video w-full rounded-xl overflow-hidden border flex items-center justify-center touch-pan-y select-none ${
+              showingPreview && !previewSlide
+                ? 'border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)]'
+                : 'border-[var(--border-strong)] bg-[#0B0D10]'
+            }`}
+          >
+            {showingPreview ? (
+              preview && previewSlide ? (
+                <SlideCanvas
+                  slide={previewSlide}
+                  slideIndex={preview.currentSlideIndex}
+                  theme={state.theme}
+                  isPresenting
+                  isBlackScreen={false}
+                  isBlankScreen={false}
+                  compact
+                />
+              ) : (
+                <div className="text-center px-6 space-y-2 max-w-sm">
+                  <Eye className="w-6 h-6 text-[var(--text-muted)] mx-auto" />
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    {isAr
+                      ? 'اختر أي فقرة من برنامج الاجتماع أو المكتبة للمعاينة والتأكد قبل عرضها على البروجكتور.'
+                      : 'Stage any item from the Program List, Bible, Hymns, or Library to review before going live.'}
+                  </p>
+                </div>
+              )
+            ) : (
+              <SlideCanvas
+                slide={currentSlide}
+                slideIndex={state.currentSlideIndex}
+                theme={state.theme}
+                isPresenting={state.isPresenting}
+                isBlackScreen={state.isBlackScreen}
+                isBlankScreen={state.isBlankScreen}
+                videoControl={state.videoControl}
+                compact
+                isFrozen={state.isFrozen}
+              />
+            )}
+          </div>
+
+          {/* Video/Audio Playback Controls (when live item is video/audio) */}
+          {!showingPreview && (state.activeItemType === 'video' || state.activeItemType === 'audio') && (
             <LiveVideoRemoteStrip
               lang={lang}
               videoControl={state.videoControl}
@@ -306,344 +294,111 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onControl={onControlVideo}
             />
           )}
-        </section>
 
-        {/* PREVIEW Monitor (6 cols) */}
-        <section
-          data-testid="preview-monitor"
-          className="lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <span className="text-xs font-bold tracking-tight text-[var(--accent-ink)]">
-                {lang === 'ar' ? 'المعاينة والتحضير' : 'Preview Next'}
-              </span>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
-                {preview
-                  ? `${preview.activeTitle} · ${preview.currentSlideIndex + 1}/${preview.slides.length}`
-                  : lang === 'ar'
-                  ? 'اختر آية أو ترنيمة أو وسيطاً للمعاينة قبل البث'
-                  : 'Stage any hymn, verse, image, video, or slide before going live'}
-              </p>
-            </div>
+          {/* Slide Navigation + 4 Simplified Display Utility Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <PrevNextPager
+              lang={lang}
+              canPrev={canStepPrev}
+              canNext={canStepNext}
+              onPrev={handleStepPrev}
+              onNext={handleStepNext}
+              currentLabel={
+                activeDeckSlides.length > 0 ? `${activeDeckIndex + 1} / ${activeDeckSlides.length}` : '0 / 0'
+              }
+              prevTestId="display-prev-slide"
+              nextTestId="display-next-slide"
+            />
 
-            <div className="flex items-center gap-2 shrink-0">
-              {preview && (
-                <>
-                  <button
-                    type="button"
-                    onClick={onClearPreview}
-                    className="studio-btn-secondary px-2.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'إفراغ' : 'Clear'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onSendPreviewLive}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[var(--semantic-success)] text-white hover:opacity-90 rounded-lg transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'عرض على البروجكتور' : 'Go Live'}</span>
-                  </button>
-                </>
-              )}
+            {/* 4 Clean Output Utility Controls: Black Screen, Clear Text, Freeze, Hide/Show */}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={isAr ? 'أدوات الشاشة' : 'Display utilities'}>
+              <button
+                type="button"
+                data-testid="utility-black-screen"
+                title={isAr ? 'تعتيم شاشة الجمهور باللون الأسود فوراً' : 'Immediately turn audience output black'}
+                onClick={() => onUpdateControls({ isBlackScreen: !state.isBlackScreen })}
+                className={`inline-flex items-center gap-1.5 px-3 min-h-[42px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  state.isBlackScreen
+                    ? 'bg-[var(--semantic-danger)] border-[var(--semantic-danger)] text-white'
+                    : 'bg-[color-mix(in_srgb,var(--semantic-danger)_8%,var(--bg-surface-subtle))] border-[color-mix(in_srgb,var(--semantic-danger)_35%,var(--border-hairline))] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_14%,transparent)]'
+                }`}
+              >
+                <Square className="w-3.5 h-3.5" />
+                <span>{isAr ? 'شاشة سوداء' : 'Black Screen'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="utility-clear-text"
+                title={isAr ? 'مسح النص مع إبقاء الخلفية ظاهرة' : 'Clear text while keeping slide background'}
+                onClick={() => onUpdateControls({ isBlankScreen: !state.isBlankScreen })}
+                className={`inline-flex items-center gap-1.5 px-3 min-h-[42px] text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  state.isBlankScreen
+                    ? 'bg-[color-mix(in_srgb,var(--semantic-warning)_16%,transparent)] border-[var(--semantic-warning)] text-[var(--semantic-warning)] font-semibold'
+                    : 'studio-btn-secondary'
+                }`}
+              >
+                <Eraser className="w-3.5 h-3.5" />
+                <span>{isAr ? 'مسح النص' : 'Clear Text'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="utility-freeze-screen"
+                title={isAr ? 'تجميد الشاشة الحالية أثناء التنقل' : 'Freeze audience output while browsing'}
+                onClick={() => onUpdateControls({ isFrozen: !state.isFrozen })}
+                className={`inline-flex items-center gap-1.5 px-3 min-h-[42px] text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  state.isFrozen
+                    ? 'bg-[color-mix(in_srgb,var(--accent-secondary)_16%,transparent)] border-[var(--accent-secondary)] text-[var(--accent-secondary)] font-semibold'
+                    : 'studio-btn-secondary'
+                }`}
+              >
+                <Snowflake className="w-3.5 h-3.5" />
+                <span>{isAr ? (state.isFrozen ? 'إلغاء التجميد' : 'تجميد') : state.isFrozen ? 'Unfreeze' : 'Freeze'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="utility-toggle-visibility"
+                title={isAr ? 'إخفاء أو إظهار عرض الشرائح' : 'Hide or show active presentation'}
+                onClick={() => onUpdateControls({ isPresenting: !state.isPresenting })}
+                className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[42px] text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                {state.isPresenting ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{state.isPresenting ? (isAr ? 'إخفاء' : 'Hide') : isAr ? 'إظهار' : 'Show'}</span>
+              </button>
             </div>
           </div>
 
-          <div
-            className={`aspect-video w-full rounded-xl overflow-hidden border flex items-center justify-center ${
-              preview && previewSlide
-                ? 'border-[var(--border-strong)] bg-[#0B0D10]'
-                : 'border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)]'
-            }`}
-          >
-            {preview && previewSlide ? (
-              <SlideCanvas
-                slide={previewSlide}
-                slideIndex={preview.currentSlideIndex}
-                theme={state.theme}
-                isPresenting
-                isBlackScreen={false}
-                isBlankScreen={false}
-                compact
-              />
-            ) : (
-              <div className="text-center px-6 space-y-2">
-                <Eye className="w-6 h-6 text-[var(--text-muted)] mx-auto" />
-                <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto leading-relaxed">
-                  {lang === 'ar'
-                    ? 'شاشة التحضير المستقلة — يمكنك تصفح وتجهيز المحتوى التالي بدون مقاطعة البروجكتور.'
-                    : 'Independent Preview monitor — prepare and navigate upcoming slides without disrupting live projection.'}
-                </p>
+          {/* Active Deck Slide Chips for Quick 1-Tap Jump */}
+          {activeDeckSlides.length > 1 && (
+            <div className="pt-2 border-t border-[var(--border-hairline)]">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                {activeDeckSlides.map((sl, idx) => {
+                  const active = idx === activeDeckIndex;
+                  return (
+                    <button
+                      key={sl.id}
+                      type="button"
+                      onClick={() => (showingPreview ? onGotoPreview(idx) : onGoto(idx))}
+                      className={`px-3 min-h-[36px] text-xs rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        active
+                          ? showingPreview
+                            ? 'bg-[color-mix(in_srgb,var(--accent-secondary)_14%,transparent)] border-[var(--accent-secondary)] text-[var(--accent-secondary)] font-semibold'
+                            : 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
+                          : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {sl.label || `#${idx + 1}`}
+                    </button>
+                  );
+                })}
               </div>
-            )}
-          </div>
-
-          {preview && preview.slides.length > 1 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pt-1">
-              <button
-                type="button"
-                disabled={preview.currentSlideIndex <= 0}
-                onClick={() => onGotoPreview(preview.currentSlideIndex - 1)}
-                aria-label="Previous preview slide"
-                className="studio-btn-secondary p-1.5 rounded-lg disabled:opacity-40 shrink-0 cursor-pointer"
-              >
-                {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
-              </button>
-              <div className="flex-1 flex items-center gap-1 overflow-x-auto">
-                {preview.slides.map((ps, pIdx) => (
-                  <button
-                    key={ps.id}
-                    type="button"
-                    onClick={() => onGotoPreview(pIdx)}
-                    className={`px-2 py-1 text-[11px] rounded-md border whitespace-nowrap shrink-0 cursor-pointer ${
-                      pIdx === preview.currentSlideIndex
-                        ? 'bg-[color-mix(in_srgb,var(--semantic-success)_14%,transparent)] border-[var(--semantic-success)] text-[var(--semantic-success)] font-semibold'
-                        : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {ps.label || `#${pIdx + 1}`}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                disabled={preview.currentSlideIndex >= preview.slides.length - 1}
-                onClick={() => onGotoPreview(preview.currentSlideIndex + 1)}
-                aria-label="Next preview slide"
-                className="studio-btn-secondary p-1.5 rounded-lg disabled:opacity-40 shrink-0 cursor-pointer"
-              >
-                {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-              </button>
             </div>
           )}
         </section>
-      </div>
 
-      {/* Middle Workspace: Quick Search & Active Deck (7 cols) | Service Playlist (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <section className="lg:col-span-7 studio-surface rounded-2xl p-5 flex flex-col">
-          <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-3">{t.dashboard.quickSearch}</h2>
-          <form onSubmit={handleQuickSearch} className="flex gap-2 mb-4">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-              <input
-                type="text"
-                value={quickQuery}
-                onChange={(e) => setQuickQuery(e.target.value)}
-                placeholder={t.dashboard.quickSearchPlaceholder}
-                aria-label={t.dashboard.quickSearch}
-                className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg ps-9 pe-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={searching}
-              className="studio-btn-secondary px-4 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {t.actions.search}
-            </button>
-            {(bibleHits.length > 0 || hymnHits.length > 0) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBibleHits([]);
-                  setHymnHits([]);
-                  setQuickQuery('');
-                }}
-                className="studio-btn-secondary px-3 py-2 text-xs rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {lang === 'ar' ? 'مسح' : 'Clear'}
-              </button>
-            )}
-          </form>
-
-          <div className="flex-1 overflow-y-auto space-y-3 max-h-[320px] pe-1">
-            {bibleHits.length === 0 && hymnHits.length === 0 ? (
-              <div>
-                <h3 className="text-xs font-medium text-[var(--text-muted)] mb-2">{t.dashboard.slideDeck}</h3>
-                <div className="space-y-1.5">
-                  {state.slides.map((slide, idx) => {
-                    const active = idx === state.currentSlideIndex;
-                    return (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        onClick={() => onGoto(idx)}
-                        className={`w-full text-start px-3 py-2.5 rounded-xl border text-xs transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--text-primary)]'
-                            : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-0.5">
-                          <span className={`font-medium truncate ${active ? 'text-[var(--accent-ink)]' : ''}`}>
-                            {slide.subtitle || slide.title}
-                          </span>
-                          <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] shrink-0">
-                            #{idx + 1}
-                          </span>
-                        </div>
-                        <p className="text-[var(--text-secondary)] line-clamp-1">{slide.body}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {bibleHits.length > 0 && (
-                  <div>
-                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-2">
-                      <span className="inline-flex items-center gap-1.5 font-medium">
-                        <BookOpen className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                        {lang === 'ar' ? 'نتائج الكتاب المقدس' : 'Scripture Matches'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigateTab('bible')}
-                        className="text-[var(--accent-ink)] hover:underline cursor-pointer"
-                      >
-                        {lang === 'ar' ? 'فتح المكتبة' : 'Open Bible'}
-                      </button>
-                    </div>
-                    <div className="space-y-2">
-                      {bibleHits.map((v) => {
-                        const refLabel = `${lang === 'ar' ? v.book_name_ar : v.book_name_en} ${v.chapter}:${v.verse}`;
-                        return (
-                          <div
-                            key={`${v.translation_code}-${v.book_code}-${v.chapter}-${v.verse}`}
-                            className="p-2.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] flex items-start justify-between gap-2"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-[var(--accent-ink)] tabular-nums">
-                                {refLabel}
-                              </div>
-                              <p className="text-xs text-[var(--text-secondary)] line-clamp-2 mt-0.5">{v.text}</p>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => onPreviewBibleVerse(v)}
-                                title={lang === 'ar' ? 'تحضير في المعاينة' : 'Stage in Preview'}
-                                className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--semantic-success)] rounded-md transition-colors cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onAddPlaylistCue({
-                                    itemType: 'bible',
-                                    title: refLabel,
-                                    subtitle: v.translation_code,
-                                    bibleRef: {
-                                      translation: v.translation_code as BibleTranslationCode,
-                                      bookCode: v.book_code,
-                                      chapter: v.chapter,
-                                      verseStart: v.verse,
-                                      verseEnd: v.verse,
-                                    },
-                                  });
-                                  pushToast(
-                                    lang === 'ar' ? `تمت إضافة "${refLabel}" لقائمة الخدمة` : `Added "${refLabel}" to playlist`,
-                                    'success'
-                                  );
-                                }}
-                                title={lang === 'ar' ? 'إضافة لبرنامج الاجتماع' : 'Add to Playlist'}
-                                className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] rounded-md transition-colors cursor-pointer"
-                              >
-                                <ListPlus className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onPresentBibleVerse(v)}
-                                className="studio-btn-primary px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer"
-                              >
-                                {t.actions.present}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {hymnHits.length > 0 && (
-                  <div>
-                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-2">
-                      <span className="inline-flex items-center gap-1.5 font-medium">
-                        <Music className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
-                        {lang === 'ar' ? 'نتائج الترانيم' : 'Hymn Matches'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigateTab('hymns')}
-                        className="text-[var(--accent-ink)] hover:underline cursor-pointer"
-                      >
-                        {lang === 'ar' ? 'فتح الترانيم' : 'Open Hymns'}
-                      </button>
-                    </div>
-                    <div className="space-y-2">
-                      {hymnHits.map((h) => (
-                        <div
-                          key={h.id}
-                          className="p-2.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-[var(--text-primary)] truncate">{h.title}</div>
-                            <div className="text-[11px] text-[var(--text-muted)]">
-                              {h.language.toUpperCase()} · {h.category} · {h.slides?.length || 0}{' '}
-                              {lang === 'ar' ? 'شرائح' : 'slides'}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onPreviewHymn(h)}
-                              title={lang === 'ar' ? 'تحضير في المعاينة' : 'Stage in Preview'}
-                              className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--semantic-success)] rounded-md transition-colors cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onAddPlaylistCue({
-                                  itemType: 'hymn',
-                                  title: h.title,
-                                  subtitle: `${h.category} · ${h.slides?.length || 0} slides`,
-                                  hymnId: h.id,
-                                });
-                                pushToast(
-                                  lang === 'ar' ? `تمت إضافة "${h.title}" لقائمة الخدمة` : `Added "${h.title}" to playlist`,
-                                  'success'
-                                );
-                              }}
-                              title={lang === 'ar' ? 'إضافة لبرنامج الاجتماع' : 'Add to Playlist'}
-                              className="p-1.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] rounded-md transition-colors cursor-pointer"
-                            >
-                              <ListPlus className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onPresentHymn(h)}
-                              className="studio-btn-primary px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer"
-                            >
-                              {t.actions.present}
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-
+        {/* Meeting Program List */}
         <div className="lg:col-span-5">
           <ServicePlaylistPanel
             lang={lang}
@@ -656,30 +411,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Pending AI Suggestions Queue */}
-      <section className="studio-surface rounded-2xl p-5">
-        <div className="flex items-center justify-between gap-4 mb-3">
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t.dashboard.pendingApprovals}</h2>
+      {/* Integrated AI Service Assistant Strip & Actionable Pending Confirmations */}
+      <section className="studio-surface rounded-2xl p-4 space-y-3" data-testid="direct-ai-strip">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Sparkles className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                {isAr ? 'مساعد الخدمة الذكي' : 'AI Service Assistant'}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                {state.pendingSuggestions.length > 0
+                  ? isAr
+                    ? `${state.pendingSuggestions.length} اقتراح بانتظار موافقتك قبل العرض`
+                    : `${state.pendingSuggestions.length} suggestion(s) awaiting operator confirmation`
+                  : isAr
+                  ? 'افتح المساعد الذكي لتجهيز الشرائح أو البحث عن الآيات والترانيم وخطة الاجتماع.'
+                  : 'Open the AI Service Assistant to find passages, hymns, or prepare service decks.'}
+              </div>
+            </div>
+          </div>
+
           <button
             type="button"
-            onClick={() => onNavigateTab('voice')}
-            className="text-xs font-medium text-[var(--accent-ink)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            data-testid="direct-open-ai-assistant"
+            onClick={onOpenAiAssistant}
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-ink)] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {lang === 'ar' ? 'لوحة المساعد الصوتي' : 'Open AI Voice Console'}
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{isAr ? 'فتح المساعد الذكي' : 'Open AI Assistant'}</span>
           </button>
         </div>
 
-        {state.pendingSuggestions.length === 0 ? (
-          <p className="text-xs text-[var(--text-muted)] py-2">{t.dashboard.noPending}</p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {state.pendingSuggestions.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-hairline)]">
             {state.pendingSuggestions.map((sug) => (
               <div
                 key={sug.id}
-                className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl p-4 flex flex-col justify-between gap-3"
+                className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] mb-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] mb-1">
                     <span>
                       {sug.intent} · {Math.round(sug.confidence * 100)}%
                     </span>
@@ -687,28 +459,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       {sug.referenceLabel}
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--text-primary)] mb-1">“{sug.transcript}”</p>
-                  <p className="text-xs text-[var(--text-secondary)]">{sug.reason}</p>
+                  <p className="text-xs text-[var(--text-primary)] mb-0.5">“{sug.transcript}”</p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">{sug.reason}</p>
                 </div>
-                <div className="flex items-center gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
+                <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-hairline)]">
                   <button
                     type="button"
                     onClick={() => {
                       onConfirmSuggestion(sug.id);
-                      pushToast(lang === 'ar' ? 'تم تنفيذ الاقتراح' : 'Suggestion applied', 'success');
+                      pushToast(isAr ? 'تم تنفيذ الاقتراح' : 'Suggestion applied', 'success');
                     }}
-                    className="studio-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                    className="studio-btn-primary inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
-                    <span>{t.actions.confirm}</span>
+                    <span>{isAr ? 'تأكيد وعرض' : 'Confirm'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onDismissSuggestion(sug.id)}
-                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                    className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span>{t.actions.dismiss}</span>
+                    <span>{isAr ? 'تجاهل' : 'Dismiss'}</span>
                   </button>
                 </div>
               </div>
@@ -716,113 +488,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </section>
-
-      {/* Stage Display Quick Strip & Upcoming Calendar Events */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
-              <span className="text-xs font-bold text-[var(--text-primary)]">
-                {lang === 'ar' ? 'شاشة المنصة ومؤقت الخدمة' : 'Stage Display & Service Timer'}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => openStageWindow()}
-              className="studio-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-xs cursor-pointer"
-            >
-              <Monitor className="w-3.5 h-3.5" />
-              <span>{lang === 'ar' ? 'فتح شاشة المنصة (/stage)' : 'Open Stage (/stage)'}</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 studio-well rounded-xl px-3.5 py-2.5">
-            <span
-              className={`text-xl font-bold font-mono-tabular ${
-                timerInfo?.isOvertime ? 'text-[var(--semantic-danger)]' : 'text-[var(--accent-ink)]'
-              }`}
-            >
-              {timerInfo ? formatMinutesSeconds(timerInfo.displaySec) : '30:00'}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleStageTimer(stageTimer?.running ? 'pause' : 'start')}
-                className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer"
-              >
-                {stageTimer?.running ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                <span>{stageTimer?.running ? (lang === 'ar' ? 'إيقاف' : 'Pause') : lang === 'ar' ? 'بدء' : 'Start'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleStageTimer('reset')}
-                className="studio-btn-secondary p-1.5 rounded-lg text-[var(--text-secondary)] cursor-pointer"
-                aria-label="Reset Stage Timer"
-              >
-                <RotateCcw className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          <form onSubmit={handleSendStageNote} className="flex gap-2">
-            <input
-              type="text"
-              value={stageNoteDraft}
-              onChange={(e) => setStageNoteDraft(e.target.value)}
-              placeholder={
-                state.stageDisplay?.operatorNotes
-                  ? `${lang === 'ar' ? 'الملاحظة الحالية:' : 'Current:'} ${state.stageDisplay.operatorNotes}`
-                  : lang === 'ar'
-                  ? 'إرسال ملاحظة سريعة للمنصة فقط...'
-                  : 'Send private note to Stage Display...'
-              }
-              className="flex-1 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-lg px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-            />
-            <button
-              type="submit"
-              className="studio-btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-ink)] hover:border-[var(--accent-primary)] cursor-pointer"
-            >
-              {lang === 'ar' ? 'إرسال' : 'Send'}
-            </button>
-          </form>
-        </section>
-
-        <section className="lg:col-span-6 studio-surface rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[var(--accent-ink)]" />
-              <span className="text-xs font-bold text-[var(--text-primary)]">
-                {lang === 'ar' ? 'المناسبات الكنسية القادمة' : 'Upcoming Church Events'}
-              </span>
-            </div>
-            <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">{upcomingEvents.length}</span>
-          </div>
-
-          {upcomingEvents.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)] py-4 text-center">
-              {lang === 'ar' ? 'لا توجد مناسبات قادمة مجدولة' : 'No upcoming events scheduled'}
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {upcomingEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="px-3 py-2 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[var(--text-primary)] truncate">{ev.title}</div>
-                    <div className="text-[11px] text-[var(--text-secondary)] truncate">{ev.location}</div>
-                  </div>
-                  <span className="font-mono-tabular text-[11px] font-medium text-[var(--accent-ink)] shrink-0">
-                    {ev.event_date} · {ev.start_time}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
     </div>
   );
 };

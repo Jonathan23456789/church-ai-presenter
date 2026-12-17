@@ -8,9 +8,11 @@ import {
   FolderOpen,
   Globe,
   LayoutDashboard,
-  Menu,
+  Maximize2,
   Monitor,
+  MonitorOff,
   Moon,
+  MoreHorizontal,
   Music,
   Pause,
   Play,
@@ -20,6 +22,7 @@ import {
   Settings,
   SkipBack,
   SkipForward,
+  Sparkles,
   Sun,
   X,
   Zap,
@@ -53,8 +56,15 @@ import {
   PresentationsSection,
   type PresentationsSubTab,
 } from './components/sections/PresentationsSection';
-import { MediaLibrarySection } from './components/sections/MediaLibrarySection';
-import { SettingsManagementSection } from './components/sections/SettingsManagementSection';
+import {
+  MediaLibrarySection,
+  type MediaLibSubTab,
+} from './components/sections/MediaLibrarySection';
+import {
+  SettingsManagementSection,
+  type SettingsSubTab,
+} from './components/sections/SettingsManagementSection';
+import { VoiceAssistantView } from './components/VoiceAssistantView';
 import type { ActiveAudioTrack } from './components/media/AudioPlayerView';
 import { ProjectorPage } from './pages/ProjectorPage';
 import { MobileRemotePage } from './pages/MobileRemotePage';
@@ -77,7 +87,14 @@ const LiveStudioSection = lazy(() =>
   import('./components/sections/LiveStudioSection').then((m) => ({ default: m.LiveStudioSection }))
 );
 
-type MainSectionKey = 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings';
+type MainSectionKey =
+  | 'live'
+  | 'liveStudio'
+  | 'bibleHymns'
+  | 'presentations'
+  | 'mediaLibrary'
+  | 'aiAssistant'
+  | 'settings';
 
 export default function App() {
   const pathname = window.location.pathname;
@@ -134,8 +151,11 @@ function OperatorConsole() {
   const [liveSubTab, setLiveSubTab] = useState<LiveSubTab>('console');
   const [bibleHymnsSubTab, setBibleHymnsSubTab] = useState<BibleHymnsSubTab>('bible');
   const [presentationsSubTab, setPresentationsSubTab] = useState<PresentationsSubTab>('stage');
+  const [mediaLibrarySubTab, setMediaLibrarySubTab] = useState<MediaLibSubTab>('files');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('general');
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [projectorMenuOpen, setProjectorMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const { theme: uiTheme, toggleTheme } = useUITheme();
@@ -593,25 +613,114 @@ function OperatorConsole() {
     refresh();
   };
 
-  // Clean 6-section navigation
-  const navItems: Array<{ id: MainSectionKey; label: string; icon: typeof LayoutDashboard }> = [
-    { id: 'live', label: t.nav5.liveControl, icon: LayoutDashboard },
-    { id: 'liveStudio', label: t.nav5.liveStudio, icon: Radio },
-    { id: 'bibleHymns', label: t.nav5.bibleHymns, icon: BookOpen },
-    { id: 'presentations', label: t.nav5.presentations, icon: Presentation },
-    { id: 'mediaLibrary', label: t.nav5.mediaLibrary, icon: FolderOpen },
-    { id: 'settings', label: t.nav5.settingsManagement, icon: Settings },
+  // Clean 7-section top-level navigation (AI Service Assistant promoted to primary nav)
+  const navItems: Array<{ id: MainSectionKey; label: string; shortLabel: string; icon: typeof LayoutDashboard }> = [
+    { id: 'live', label: t.nav5.liveControl, shortLabel: lang === 'ar' ? 'التحكم' : 'Control', icon: LayoutDashboard },
+    { id: 'liveStudio', label: t.nav5.liveStudio, shortLabel: lang === 'ar' ? 'الاستوديو' : 'Studio', icon: Radio },
+    { id: 'bibleHymns', label: t.nav5.bibleHymns, shortLabel: lang === 'ar' ? 'الكتاب' : 'Bible', icon: BookOpen },
+    { id: 'presentations', label: t.nav5.presentations, shortLabel: lang === 'ar' ? 'العروض' : 'Slides', icon: Presentation },
+    { id: 'mediaLibrary', label: t.nav5.mediaLibrary, shortLabel: lang === 'ar' ? 'المكتبة' : 'Library', icon: FolderOpen },
+    { id: 'aiAssistant', label: t.nav5.aiAssistant, shortLabel: lang === 'ar' ? 'المساعد' : 'AI', icon: Sparkles },
+    { id: 'settings', label: t.nav5.settingsManagement, shortLabel: lang === 'ar' ? 'الإعدادات' : 'Settings', icon: Settings },
   ];
+
+  // Primary 5 mobile bottom nav items + More overflow sheet for Presentations & Settings
+  const mobilePrimaryNavIds: MainSectionKey[] = ['live', 'liveStudio', 'bibleHymns', 'mediaLibrary', 'aiAssistant'];
+
+  const handleNavigateAppView = (
+    section: MainSectionKey | string,
+    subTab?: string
+  ) => {
+    setMobileMoreOpen(false);
+    // Backwards-compatible mapping for relocated modules
+    if (section === 'live' && subTab === 'voice') {
+      setActiveSection('aiAssistant');
+      return;
+    }
+    if (section === 'live' && subTab === 'servicePlanner') {
+      setMediaLibrarySubTab('planner');
+      setActiveSection('mediaLibrary');
+      return;
+    }
+    if (section === 'live' && subTab === 'displays') {
+      setSettingsSubTab('displays');
+      setActiveSection('settings');
+      return;
+    }
+    if (section === 'aiAssistant') {
+      setActiveSection('aiAssistant');
+      return;
+    }
+    if (section === 'live') {
+      setActiveSection('live');
+      if (subTab === 'quickService' || subTab === 'console') {
+        setLiveSubTab(subTab);
+      } else {
+        setLiveSubTab('console');
+      }
+      return;
+    }
+    if (section === 'bibleHymns') {
+      setActiveSection('bibleHymns');
+      if (subTab === 'bible' || subTab === 'hymns' || subTab === 'smartSearch') {
+        setBibleHymnsSubTab(subTab);
+      }
+      return;
+    }
+    if (section === 'presentations') {
+      setActiveSection('presentations');
+      if (
+        subTab === 'stage' ||
+        subTab === 'announcements' ||
+        subTab === 'templatesStudio' ||
+        subTab === 'transitions' ||
+        subTab === 'decksMedia'
+      ) {
+        setPresentationsSubTab(subTab);
+      }
+      return;
+    }
+    if (section === 'mediaLibrary') {
+      setActiveSection('mediaLibrary');
+      if (
+        subTab === 'files' ||
+        subTab === 'planner' ||
+        subTab === 'calendar' ||
+        subTab === 'savedHymns' ||
+        subTab === 'history'
+      ) {
+        setMediaLibrarySubTab(subTab);
+      }
+      return;
+    }
+    if (section === 'settings') {
+      setActiveSection('settings');
+      if (
+        subTab === 'general' ||
+        subTab === 'displays' ||
+        subTab === 'remote' ||
+        subTab === 'reports' ||
+        subTab === 'database' ||
+        subTab === 'about'
+      ) {
+        setSettingsSubTab(subTab);
+      }
+      return;
+    }
+    if (section === 'liveStudio') {
+      setActiveSection('liveStudio');
+    }
+  };
 
   const isQuickServiceActive = activeSection === 'live' && liveSubTab === 'quickService';
   const isLiveActive = Boolean(state?.isPresenting && !state?.isBlackScreen);
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex transition-colors duration-200">
-      {/* Sidebar Navigation (5 Clean Sections) */}
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex transition-colors duration-200 overflow-x-clip">
+      {/* Desktop / Tablet Collapsible Sidebar Navigation */}
       <aside
         className={`hidden lg:flex shrink-0 flex-col border-e border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-[width] duration-200 ease-[var(--ease-editorial)] sticky top-0 h-screen ${
-          sidebarCollapsed ? 'w-[76px] px-2.5 py-4' : 'w-[260px] p-4'
+          sidebarCollapsed ? 'w-[76px] px-2.5 py-4' : 'w-[252px] p-4'
         }`}
       >
         {/* Brand Header */}
@@ -639,14 +748,14 @@ function OperatorConsole() {
               onClick={() => setSidebarCollapsed(true)}
               aria-label={lang === 'ar' ? 'طي القائمة الجانبية' : 'Collapse sidebar'}
               title={lang === 'ar' ? 'طي القائمة' : 'Collapse sidebar'}
-              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors shrink-0"
+              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors shrink-0 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4 ltr:rotate-180" />
             </button>
           )}
         </div>
 
-        <nav className="flex-1 space-y-1" aria-label="Primary Navigation">
+        <nav className="flex-1 space-y-1 overflow-y-auto no-scrollbar" aria-label="Primary Navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.id;
@@ -656,10 +765,15 @@ function OperatorConsole() {
                 type="button"
                 data-testid={`nav-section-${item.id}`}
                 title={sidebarCollapsed ? item.label : undefined}
-                onClick={() => setActiveSection(item.id)}
+                onClick={() => {
+                  setActiveSection(item.id);
+                  if (item.id === 'live' && liveSubTab !== 'console') {
+                    setLiveSubTab('console');
+                  }
+                }}
                 className={`relative w-full flex items-center ${
                   sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
-                } py-2.5 rounded-xl text-xs transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                } py-2.5 min-h-[42px] rounded-xl text-xs transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                   active
                     ? 'text-[var(--accent-primary-fg)] font-semibold'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-subtle)] hover:text-[var(--text-primary)] font-medium'
@@ -685,7 +799,7 @@ function OperatorConsole() {
               onClick={() => setSidebarCollapsed(false)}
               aria-label={lang === 'ar' ? 'توسيع القائمة الجانبية' : 'Expand sidebar'}
               title={lang === 'ar' ? 'توسيع القائمة' : 'Expand sidebar'}
-              className="w-full flex items-center justify-center py-2.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors mt-2"
+              className="w-full flex items-center justify-center py-2.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors mt-2 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4 ltr:rotate-180" />
             </button>
@@ -764,17 +878,12 @@ function OperatorConsole() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean 3-Zone Top Bar */}
-        <header className="flex items-center justify-between gap-2 sm:gap-6 px-3.5 sm:px-6 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md sticky top-0 z-30">
-          {/* Zone 1: Menu (mobile) + Active Section Title */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Toggle Menu"
-              className="lg:hidden p-2 rounded-lg studio-btn-secondary shrink-0 min-h-[40px] min-w-[40px] flex items-center justify-center"
-            >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            </button>
+        <header className="flex items-center justify-between gap-2 sm:gap-5 px-3 sm:px-6 h-[52px] sm:h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md sticky top-0 z-30">
+          {/* Zone 1: Compact Brand (mobile) + Active Section Title + Live Status */}
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="lg:hidden w-7 h-7 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] flex items-center justify-center font-bold text-xs shrink-0">
+              C
+            </div>
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
                 {navItems.find((n) => n.id === activeSection)?.label}
@@ -799,7 +908,7 @@ function OperatorConsole() {
               aria-label={t.globalSearchLabel}
               title={t.globalSearchLabel}
               onClick={() => setGlobalSearchOpen(true)}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-medium studio-btn-secondary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 min-h-[38px] text-xs font-medium studio-btn-secondary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span className="hidden sm:inline">{t.globalSearchLabel}</span>
@@ -809,6 +918,7 @@ function OperatorConsole() {
               type="button"
               data-testid="toggle-quick-service"
               aria-label={t.quickServiceModeLabel}
+              title={t.quickServiceModeLabel}
               onClick={() => {
                 if (isQuickServiceActive) {
                   setLiveSubTab('console');
@@ -817,7 +927,7 @@ function OperatorConsole() {
                   setLiveSubTab('quickService');
                 }
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-lg border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-h-[38px] text-xs font-medium rounded-lg border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 isQuickServiceActive
                   ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
                   : 'studio-btn-secondary'
@@ -833,88 +943,100 @@ function OperatorConsole() {
               onClick={(e) => toggleTheme(e)}
               aria-label={uiTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               title={uiTheme === 'dark' ? (lang === 'ar' ? 'الوضع الفاتح' : 'Light Theme') : (lang === 'ar' ? 'الوضع الداكن' : 'Dark Theme')}
-              className="p-2 rounded-lg studio-btn-secondary shrink-0 cursor-pointer"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg studio-btn-secondary shrink-0 cursor-pointer"
             >
               {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
           </div>
 
-          {/* Zone 3: Primary CTA */}
-          <div className="shrink-0">
+          {/* Zone 3: Primary Projector Action & Quick Window Lifecycle Controls */}
+          <div className="relative flex items-center gap-1 shrink-0">
             <button
               type="button"
               data-testid="topbar-open-projector"
               onClick={() => handleOpenProjector('primary')}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap shrink-0 cursor-pointer shadow-[var(--shadow-sm)]"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 min-h-[38px] text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap shrink-0 cursor-pointer shadow-[var(--shadow-sm)]"
             >
               <Monitor className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.actions.openProjector}</span>
               <span className="sm:hidden">{lang === 'ar' ? 'العرض' : 'Show'}</span>
+              {state && state.connectedProjectors > 0 && (
+                <span className="font-mono-tabular text-[10px] opacity-85">({state.connectedProjectors})</span>
+              )}
             </button>
+
+            <button
+              type="button"
+              data-testid="topbar-projector-menu-btn"
+              onClick={() => setProjectorMenuOpen((v) => !v)}
+              aria-label={lang === 'ar' ? 'خيارات نافذة العرض' : 'Projector window controls'}
+              title={lang === 'ar' ? 'ملء الشاشة / إغلاق العرض' : 'Fullscreen / Close Projector'}
+              className="hidden sm:inline-flex items-center justify-center min-h-[38px] min-w-[34px] px-1.5 rounded-lg studio-btn-secondary cursor-pointer"
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" />
+            </button>
+
+            <AnimatePresence>
+              {projectorMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                  transition={{ duration: 0.14, ease: EDITORIAL_EASE }}
+                  className="absolute top-full end-0 mt-1.5 w-56 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-modal)] p-1.5 z-50 space-y-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleOpenProjector('primary');
+                      setProjectorMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs rounded-lg hover:bg-[var(--bg-surface-subtle)] text-[var(--text-primary)] cursor-pointer text-start"
+                  >
+                    <Monitor className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                    <span>{lang === 'ar' ? 'فتح شاشة البروجكتور' : 'Open Projector'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleFullscreenProjector('primary');
+                      setProjectorMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs rounded-lg hover:bg-[var(--bg-surface-subtle)] text-[var(--text-primary)] cursor-pointer text-start"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                    <span>{lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen Projector'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCloseProjector('all');
+                      setProjectorMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs rounded-lg hover:bg-[var(--bg-surface-subtle)] text-[var(--semantic-danger)] cursor-pointer text-start"
+                  >
+                    <MonitorOff className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'إغلاق شاشة العرض' : 'Close Projector'}</span>
+                  </button>
+                  <div className="border-t border-[var(--border-hairline)] my-1" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleNavigateAppView('settings', 'displays');
+                      setProjectorMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs rounded-lg hover:bg-[var(--bg-surface-subtle)] text-[var(--text-secondary)] cursor-pointer text-start"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'إعدادات الشاشات المتعددة' : 'Multi-Display Settings'}</span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </header>
 
-        {/* Mobile Drawer */}
-        <AnimatePresence>
-          {mobileMenuOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
-              className="lg:hidden bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] p-3 space-y-2 shadow-[var(--shadow-sm)]"
-            >
-              <div className="grid grid-cols-2 gap-2">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeSection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveSection(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`flex items-center gap-2 px-3 min-h-[44px] rounded-xl text-xs font-medium transition-colors ${
-                        active
-                          ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
-                          : 'bg-[var(--bg-surface-subtle)] text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-hairline)]">
-                <button
-                  type="button"
-                  onClick={(e) => toggleTheme(e)}
-                  className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg studio-btn-secondary text-xs font-medium"
-                >
-                  {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                  <span>{uiTheme === 'dark' ? (lang === 'ar' ? 'فاتح' : 'Light') : lang === 'ar' ? 'داكن' : 'Dark'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextLang: UILanguage = lang === 'ar' ? 'en' : 'ar';
-                    setLang(nextLang);
-                    persistSetting({ ui_language: nextLang });
-                  }}
-                  className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg studio-btn-secondary text-xs font-medium"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'English' : 'العربية'}</span>
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <main className="flex-1 p-4 sm:p-5 md:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3.5 sm:p-5 md:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto">
           {!state ? (
             <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[var(--text-secondary)]">
               <div className="w-8 h-8 rounded-full border-2 border-[var(--accent-primary)] border-t-transparent animate-spin" />
@@ -929,28 +1051,6 @@ function OperatorConsole() {
               subTab={liveSubTab}
               onChangeSubTab={setLiveSubTab}
               defaultTranslation={defaultTranslation}
-              aiMode={aiMode}
-              aiModel={aiModel}
-              userRole={userRole}
-              allowOnlineHymnDiscovery={allowOnlineHymnDiscovery}
-              autoOnlineHymnFallback={autoOnlineHymnFallback}
-              aiStatus={aiStatus}
-              onChangeAIMode={(mode) => {
-                setAiMode(mode);
-                persistSetting({ ai_mode: mode });
-              }}
-              onChangeAIModel={(model) => {
-                setAiModel(model);
-                persistSetting({ ai_model: model });
-              }}
-              onChangeUserRole={(role) => {
-                setUserRole(role);
-                persistSetting({ user_role: role });
-              }}
-              onToggleOnlineHymnDiscovery={(val) => {
-                setAllowOnlineHymnDiscovery(val);
-                persistSetting({ allow_online_hymn_discovery: val });
-              }}
               onNext={() => sendWs('slide:next')}
               onPrev={() => sendWs('slide:prev')}
               onGoto={(idx) => sendWs('slide:goto', idx)}
@@ -978,10 +1078,6 @@ function OperatorConsole() {
               onClearPlaylist={handleClearPlaylist}
               onEditLiveSlide={handleEditLiveSlide}
               onEditPreviewSlide={handleEditPreviewSlide}
-              onUpdateDisplayConfig={handleUpdateDisplayConfig}
-              onSendPreviewToSecondary={handleSendPreviewToSecondary}
-              onControlSecondary={handleControlSecondary}
-              onClearSecondary={handleClearSecondary}
               onJumpToBible={() => {
                 setBibleHymnsSubTab('bible');
                 setActiveSection('bibleHymns');
@@ -994,24 +1090,7 @@ function OperatorConsole() {
                 setPresentationsSubTab('stage');
                 setActiveSection('presentations');
               }}
-              onNavigateAppView={(section, subTab) => {
-                setActiveSection(section);
-                if (section === 'live' && subTab) {
-                  setLiveSubTab(subTab as LiveSubTab);
-                } else if (section === 'bibleHymns' && (subTab === 'bible' || subTab === 'hymns')) {
-                  setBibleHymnsSubTab(subTab);
-                } else if (
-                  section === 'presentations' &&
-                  (subTab === 'stage' ||
-                    subTab === 'announcements' ||
-                    subTab === 'templatesStudio' ||
-                    subTab === 'transitions' ||
-                    subTab === 'decksMedia')
-                ) {
-                  setPresentationsSubTab(subTab);
-                }
-              }}
-              onRefreshPresentation={refresh}
+              onOpenAiAssistant={() => setActiveSection('aiAssistant')}
             />
           ) : activeSection === 'liveStudio' ? (
             <Suspense
@@ -1111,12 +1190,18 @@ function OperatorConsole() {
           ) : activeSection === 'mediaLibrary' ? (
             <MediaLibrarySection
               lang={lang}
+              subTab={mediaLibrarySubTab}
+              onChangeSubTab={setMediaLibrarySubTab}
               onRefreshPresentation={refresh}
               onPreviewMedia={handlePreviewMedia}
               onAddPlaylistCue={handleAddPlaylistCue}
               onReplayHistory={handleReplayHistory}
               onPresentHymn={(h) => handlePresentHymn(h, 0)}
               onPreviewHymn={(h) => handlePreviewHymn(h, 0)}
+              onOpenPresentationsTab={(tab) => {
+                setPresentationsSubTab(tab);
+                setActiveSection('presentations');
+              }}
               activeAudioTrack={activeAudioTrack}
               audioPlaying={audioPlaying}
               audioTime={audioTime}
@@ -1157,10 +1242,44 @@ function OperatorConsole() {
               onNextAudio={() => stepAudioQueue(1)}
               onPrevAudio={() => stepAudioQueue(-1)}
             />
+          ) : activeSection === 'aiAssistant' ? (
+            <VoiceAssistantView
+              lang={lang}
+              state={state}
+              defaultTranslation={defaultTranslation}
+              aiMode={aiMode}
+              aiModel={aiModel}
+              userRole={userRole}
+              allowOnlineHymnDiscovery={allowOnlineHymnDiscovery}
+              autoOnlineHymnFallback={autoOnlineHymnFallback}
+              aiStatus={aiStatus}
+              onUpdateControls={handleUpdateControls}
+              onConfirmSuggestion={handleConfirmSuggestion}
+              onDismissSuggestion={handleDismissSuggestion}
+              onChangeAIMode={(mode) => {
+                setAiMode(mode);
+                persistSetting({ ai_mode: mode });
+              }}
+              onChangeAIModel={(model) => {
+                setAiModel(model);
+                persistSetting({ ai_model: model });
+              }}
+              onChangeUserRole={(role) => {
+                setUserRole(role);
+                persistSetting({ user_role: role });
+              }}
+              onToggleOnlineHymnDiscovery={(val) => {
+                setAllowOnlineHymnDiscovery(val);
+                persistSetting({ allow_online_hymn_discovery: val });
+              }}
+              onNavigateAppView={handleNavigateAppView}
+            />
           ) : (
             <SettingsManagementSection
               lang={lang}
               state={state}
+              subTab={settingsSubTab}
+              onChangeSubTab={setSettingsSubTab}
               defaultTranslation={defaultTranslation}
               aiMode={aiMode}
               aiModel={aiModel}
@@ -1322,11 +1441,172 @@ function OperatorConsole() {
           )}
         </AnimatePresence>
 
-        <footer className="py-4 px-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-center text-[11px] text-[var(--text-muted)] space-y-0.5 shrink-0">
+        <footer className="hidden lg:block py-4 px-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-center text-[11px] text-[var(--text-muted)] space-y-0.5 shrink-0">
           <p className="font-semibold text-[var(--text-secondary)]">Churchly</p>
           <p>Created and developed by Jonathan.</p>
           <p dir="ltr">© 2026 Jonathan. All Rights Reserved.</p>
         </footer>
+
+        {/* Mobile Bottom More Sheet (Presentations + Settings + Projector Controls + Language) */}
+        <AnimatePresence>
+          {mobileMoreOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              onClick={() => setMobileMoreOpen(false)}
+              className="lg:hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end"
+            >
+              <motion.div
+                initial={{ y: 24, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 24, opacity: 0 }}
+                transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full bg-[var(--bg-surface)] border-t border-[var(--border-strong)] rounded-t-2xl p-4 pb-20 space-y-3 shadow-[var(--shadow-modal)]"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-[var(--border-hairline)]">
+                  <span className="text-xs font-bold text-[var(--text-primary)]">
+                    {lang === 'ar' ? 'المزيد والأدوات' : 'More Modules & Tools'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMoreOpen(false)}
+                    aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+                    className="p-1.5 rounded-lg studio-btn-secondary cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="mobile-nav-presentations"
+                    onClick={() => {
+                      setActiveSection('presentations');
+                      setMobileMoreOpen(false);
+                    }}
+                    className={`flex items-center gap-2 px-3 min-h-[46px] rounded-xl text-xs font-semibold cursor-pointer ${
+                      activeSection === 'presentations'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                        : 'studio-well text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Presentation className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{t.nav5.presentations}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="mobile-nav-settings"
+                    onClick={() => {
+                      setActiveSection('settings');
+                      setMobileMoreOpen(false);
+                    }}
+                    className={`flex items-center gap-2 px-3 min-h-[46px] rounded-xl text-xs font-semibold cursor-pointer ${
+                      activeSection === 'settings'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                        : 'studio-well text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Settings className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{t.nav5.settingsManagement}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleFullscreenProjector('primary');
+                      setMobileMoreOpen(false);
+                    }}
+                    className="flex items-center justify-center gap-1.5 px-2 min-h-[44px] rounded-xl studio-btn-secondary text-[11px] font-medium cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCloseProjector('all');
+                      setMobileMoreOpen(false);
+                    }}
+                    className="flex items-center justify-center gap-1.5 px-2 min-h-[44px] rounded-xl studio-btn-secondary text-[11px] font-medium text-[var(--semantic-danger)] cursor-pointer"
+                  >
+                    <MonitorOff className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'إغلاق العرض' : 'Close Show'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextLang: UILanguage = lang === 'ar' ? 'en' : 'ar';
+                      setLang(nextLang);
+                      persistSetting({ ui_language: nextLang });
+                    }}
+                    className="flex items-center justify-center gap-1.5 px-2 min-h-[44px] rounded-xl studio-btn-secondary text-[11px] font-medium cursor-pointer"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'English' : 'العربية'}</span>
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Fixed Mobile Bottom Navigation Bar */}
+        <nav
+          data-testid="mobile-bottom-nav"
+          aria-label="Mobile Bottom Navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-safe shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
+        >
+          <div className="grid grid-cols-6 items-stretch h-[58px]">
+            {mobilePrimaryNavIds.map((id) => {
+              const item = navItems.find((n) => n.id === id)!;
+              const Icon = item.icon;
+              const active = activeSection === id && !mobileMoreOpen;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`mobile-nav-${id}`}
+                  onClick={() => {
+                    setActiveSection(id);
+                    setMobileMoreOpen(false);
+                    if (id === 'live' && liveSubTab !== 'console') {
+                      setLiveSubTab('console');
+                    }
+                  }}
+                  className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] transition-colors cursor-pointer ${
+                    active
+                      ? 'text-[var(--accent-ink)] font-bold'
+                      : 'text-[var(--text-secondary)] font-medium'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--accent-ink)]' : ''}`} />
+                  <span className="truncate max-w-full leading-tight">{item.shortLabel}</span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              data-testid="mobile-nav-more"
+              onClick={() => setMobileMoreOpen((v) => !v)}
+              className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] transition-colors cursor-pointer ${
+                mobileMoreOpen || activeSection === 'presentations' || activeSection === 'settings'
+                  ? 'text-[var(--accent-ink)] font-bold'
+                  : 'text-[var(--text-secondary)] font-medium'
+              }`}
+            >
+              <MoreHorizontal className="w-4 h-4 shrink-0" />
+              <span className="truncate max-w-full leading-tight">{t.nav5.more}</span>
+            </button>
+          </div>
+        </nav>
       </div>
     </div>
   );

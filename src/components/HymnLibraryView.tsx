@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Search,
   Plus,
@@ -21,10 +21,12 @@ import {
   Volume2,
   Eye,
   ListPlus,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useT } from '../i18n';
 import { useToast } from './ui/ToastProvider';
-import { AnimatedModal, AnimatedTabBar, SectionTransition, type TabOption } from './ui/MotionPrimitives';
+import { AnimatedModal, AnimatedTabBar, CollapsiblePanel, PrevNextPager, SectionTransition, type TabOption } from './ui/MotionPrimitives';
+import { useSequentialNavigation } from '../hooks/useSequentialNavigation';
 import type {
   Hymn,
   HymnAudioTrack,
@@ -64,6 +66,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
   const [historyItems, setHistoryItems] = useState<HymnHistoryItem[]>([]);
   const [importLogs, setImportLogs] = useState<Array<HymnImportReport & { id: number; created_at: string }>>([]);
   const [selectedHymn, setSelectedHymn] = useState<Hymn | null>(null);
+  const [selectedSlideIdx, setSelectedSlideIdx] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [langFilter, setLangFilter] = useState<string>('all');
@@ -232,9 +235,39 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
 
   const selectHymn = (h: Hymn) => {
     setSelectedHymn(h);
+    setSelectedSlideIdx(0);
     setEditingSlides(false);
     setAudioNotice(null);
   };
+
+  const selectedSlides = selectedHymn?.slides || [];
+  const activeStanzaIdx = Math.min(selectedSlideIdx, Math.max(0, selectedSlides.length - 1));
+  const canPrevStanza = Boolean(selectedHymn && selectedSlides.length > 0 && activeStanzaIdx > 0);
+  const canNextStanza = Boolean(selectedHymn && selectedSlides.length > 0 && activeStanzaIdx < selectedSlides.length - 1);
+
+  const handlePrevStanza = useCallback(() => {
+    setSelectedSlideIdx((prev) => Math.max(0, prev - 1));
+  }, []);
+
+  const handleNextStanza = useCallback(() => {
+    setSelectedSlideIdx((prev) => Math.min(Math.max(0, selectedSlides.length - 1), prev + 1));
+  }, [selectedSlides.length]);
+
+  const { swipeHandlers } = useSequentialNavigation({
+    enabled:
+      subTab !== 'history' &&
+      subTab !== 'imports' &&
+      Boolean(selectedHymn) &&
+      !editingSlides &&
+      !showEditor &&
+      !showImport &&
+      !pendingDeleteHymn,
+    canPrev: canPrevStanza,
+    canNext: canNextStanza,
+    onPrev: handlePrevStanza,
+    onNext: handleNextStanza,
+    dir: lang === 'ar' ? 'rtl' : 'ltr',
+  });
 
   const openNewHymnModal = () => {
     setEditingId(null);
@@ -536,7 +569,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
           <button
             type="button"
             onClick={openNewHymnModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>{t.hymns.addHymn}</span>
@@ -548,34 +581,45 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
               setImportError(null);
               setShowImport(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>{t.hymns.importHymns}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Collapsible Export & Backup Bar */}
+      <CollapsiblePanel
+        testId="hymn-export-panel"
+        icon={Download}
+        title={lang === 'ar' ? 'تصدير المكتبة والنسخ الاحتياطي' : 'Export Library & Database Backup'}
+        subtitle={lang === 'ar' ? 'JSON / CSV / قاعدة بيانات SQLite' : 'JSON, CSV & full SQLite database backup'}
+      >
+        <div className="flex flex-wrap items-center gap-2">
           <a
             href="/api/hymns/export?format=json"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>JSON</span>
           </a>
           <a
             href="/api/hymns/export?format=csv"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>CSV</span>
           </a>
           <a
             href="/api/database/backup"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>SQLite</span>
+            <span>SQLite Backup</span>
           </a>
         </div>
-      </div>
+      </CollapsiblePanel>
 
       {/* Library Navigation Tabs */}
       <AnimatedTabBar
@@ -731,7 +775,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
 
             {/* Main Split: Hymn List | Selected Hymn Stanzas */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-              <aside className="lg:col-span-5 studio-surface rounded-2xl p-4 space-y-2 max-h-[600px] overflow-y-auto">
+              <aside className="lg:col-span-5 studio-surface rounded-2xl p-4 space-y-2 max-h-[300px] lg:max-h-[600px] overflow-y-auto">
                 {loading ? (
                   <div className="text-sm text-[var(--text-secondary)] py-8 text-center">
                     {lang === 'ar' ? 'جاري تحميل الترانيم...' : 'Loading hymns...'}
@@ -792,14 +836,17 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                 )}
               </aside>
 
-              <section className="lg:col-span-7 studio-surface rounded-2xl p-5 flex flex-col">
+              <section
+                {...swipeHandlers}
+                className="lg:col-span-7 studio-surface rounded-2xl p-5 flex flex-col space-y-4"
+              >
                 {!selectedHymn ? (
                   <div className="flex-1 flex items-center justify-center text-sm text-[var(--text-secondary)] py-12">
                     {lang === 'ar' ? 'اختر ترنيمة لعرض كلماتها ومقاطعها.' : 'Select a hymn to view its slides.'}
                   </div>
                 ) : (
                   <>
-                    <div className="flex flex-wrap items-start justify-between gap-3 pb-4 mb-4 border-b border-[var(--border-hairline)]">
+                    <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
                       <div className="min-w-0">
                         <h3 className="text-lg font-bold text-[var(--text-primary)]">{selectedHymn.title}</h3>
                         {selectedHymn.title_en && selectedHymn.title_en !== selectedHymn.title && (
@@ -819,10 +866,23 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <PrevNextPager
+                          lang={lang}
+                          compact
+                          currentLabel={selectedSlides.length > 0 ? `${activeStanzaIdx + 1} / ${selectedSlides.length}` : '0 / 0'}
+                          canPrev={canPrevStanza}
+                          canNext={canNextStanza}
+                          onPrev={handlePrevStanza}
+                          onNext={handleNextStanza}
+                          prevLabel={lang === 'ar' ? 'مقطع سابق' : 'Prev'}
+                          nextLabel={lang === 'ar' ? 'مقطع تالي' : 'Next'}
+                          prevTestId="hymn-prev-stanza"
+                          nextTestId="hymn-next-stanza"
+                        />
                         <button
                           type="button"
-                          onClick={() => onPresentHymn(selectedHymn, 0)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                          onClick={() => onPresentHymn(selectedHymn, activeStanzaIdx)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <MonitorPlay className="w-3.5 h-3.5" />
                           <span>{t.actions.present}</span>
@@ -830,118 +890,139 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                         {onPreviewHymn && (
                           <button
                             type="button"
-                            onClick={() => onPreviewHymn(selectedHymn, 0)}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                            onClick={() => onPreviewHymn(selectedHymn, activeStanzaIdx)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
                           </button>
                         )}
-                        {onAddPlaylistCue && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onAddPlaylistCue({
-                                itemType: 'hymn',
-                                title: selectedHymn.title,
-                                subtitle: `${selectedHymn.category} · ${selectedHymn.slides?.length || 0} slides`,
-                                hymnId: selectedHymn.id,
-                              });
-                              pushToast(
-                                lang === 'ar'
-                                  ? `تمت إضافة "${selectedHymn.title}" إلى القائمة.`
-                                  : `Added "${selectedHymn.title}" to playlist.`,
-                                'success'
-                              );
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            <ListPlus className="w-3.5 h-3.5" />
-                            <span>{lang === 'ar' ? 'للقائمة' : 'Playlist'}</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => (editingSlides ? setEditingSlides(false) : startSlideDivisionEditor())}
-                          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-xl whitespace-nowrap shrink-0 cursor-pointer ${
-                            editingSlides
-                              ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/50 text-[var(--accent-ink)] font-semibold'
-                              : 'studio-btn-secondary'
-                          }`}
-                        >
-                          <Scissors className="w-3.5 h-3.5" />
-                          <span>{editingSlides ? t.actions.cancel : t.hymns.editSlides}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(selectedHymn)}
-                          aria-label={t.actions.edit}
-                          className="p-2 studio-btn-secondary rounded-xl cursor-pointer"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingDeleteHymn(selectedHymn)}
-                          aria-label={t.actions.delete}
-                          className="p-2 studio-btn-secondary hover:text-[var(--semantic-danger)] hover:border-[var(--semantic-danger)]/40 rounded-xl cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
                       </div>
                     </div>
 
-                    {/* Audio Playback & Custom Recording Indexer */}
-                    <div className="mb-4 p-3.5 studio-well rounded-xl space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]">
-                          <Volume2 className="w-3.5 h-3.5" />
-                          <span>
-                            {lang === 'ar' ? 'الصوت والبصمة اللحنية' : 'Hymn Audio & Melody Profile'} (
-                            {audioTracks.length})
-                          </span>
-                        </span>
-                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium studio-btn-secondary rounded-lg cursor-pointer whitespace-nowrap">
-                          <Upload className="w-3 h-3" />
-                          <span>
-                            {uploadingAudio
-                              ? '...'
-                              : lang === 'ar'
-                              ? 'إرفاق تسجيل صوتي'
-                              : 'Attach Audio'}
-                          </span>
-                          <input
-                            type="file"
-                            accept="audio/*,.wav,.mp3,.ogg,.webm,.m4a"
-                            onChange={handleUploadHymnAudio}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
-                      {audioNotice && <div className="text-[11px] font-medium text-[var(--semantic-success)]">{audioNotice}</div>}
-                      {audioTracks.length > 0 && (
-                        <div className="space-y-2">
-                          {audioTracks.map((tr) => (
-                            <div key={tr.id} className="flex items-center gap-2">
-                              <audio controls preload="metadata" src={tr.stream_url} className="flex-1 h-8" />
-                              <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[140px]">
-                                {tr.title}
-                              </span>
-                              {tr.source_type !== 'seeded_melody' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteAudioTrack(tr.id)}
-                                  aria-label="Delete audio track"
-                                  className="p-1 text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          ))}
+                    {/* Hymn Management & Audio Recording Controls (Collapsible) */}
+                    <CollapsiblePanel
+                      testId="hymn-audio-panel"
+                      icon={SlidersHorizontal}
+                      title={
+                        lang === 'ar'
+                          ? `أدوات الترنيمة والصوت (${audioTracks.length})`
+                          : `Hymn Tools, Playlist & Audio (${audioTracks.length})`
+                      }
+                      subtitle={
+                        lang === 'ar'
+                          ? 'إضافة للقائمة، تقسيم الشرائح، التعديل أو الحذف، وإرفاق الصوت'
+                          : 'Add to playlist, split slides, edit/delete, and attach audio'
+                      }
+                    >
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {onAddPlaylistCue && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAddPlaylistCue({
+                                  itemType: 'hymn',
+                                  title: selectedHymn.title,
+                                  subtitle: `${selectedHymn.category} · ${selectedHymn.slides?.length || 0} slides`,
+                                  hymnId: selectedHymn.id,
+                                });
+                                pushToast(
+                                  lang === 'ar'
+                                    ? `تمت إضافة "${selectedHymn.title}" إلى القائمة.`
+                                    : `Added "${selectedHymn.title}" to playlist.`,
+                                  'success'
+                                );
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <ListPlus className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'إضافة للقائمة' : 'Add to Playlist'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => (editingSlides ? setEditingSlides(false) : startSlideDivisionEditor())}
+                            className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium border rounded-xl whitespace-nowrap shrink-0 cursor-pointer ${
+                              editingSlides
+                                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/50 text-[var(--accent-ink)] font-semibold'
+                                : 'studio-btn-secondary'
+                            }`}
+                          >
+                            <Scissors className="w-3.5 h-3.5" />
+                            <span>{editingSlides ? t.actions.cancel : t.hymns.editSlides}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(selectedHymn)}
+                            aria-label={t.actions.edit}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium studio-btn-secondary rounded-xl cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>{t.actions.edit}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteHymn(selectedHymn)}
+                            aria-label={t.actions.delete}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium studio-btn-secondary hover:text-[var(--semantic-danger)] hover:border-[var(--semantic-danger)]/40 rounded-xl cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{t.actions.delete}</span>
+                          </button>
                         </div>
-                      )}
-                    </div>
+
+                        <div className="p-3.5 studio-well rounded-xl space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]">
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>
+                                {lang === 'ar' ? 'الصوت والبصمة اللحنية' : 'Hymn Audio & Melody Profile'} ({audioTracks.length})
+                              </span>
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium studio-btn-secondary rounded-lg cursor-pointer whitespace-nowrap">
+                              <Upload className="w-3 h-3" />
+                              <span>
+                                {uploadingAudio
+                                  ? '...'
+                                  : lang === 'ar'
+                                  ? 'إرفاق تسجيل صوتي'
+                                  : 'Attach Audio'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="audio/*,.wav,.mp3,.ogg,.webm,.m4a"
+                                onChange={handleUploadHymnAudio}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                          {audioNotice && <div className="text-[11px] font-medium text-[var(--semantic-success)]">{audioNotice}</div>}
+                          {audioTracks.length > 0 && (
+                            <div className="space-y-2">
+                              {audioTracks.map((tr) => (
+                                <div key={tr.id} className="flex items-center gap-2">
+                                  <audio controls preload="metadata" src={tr.stream_url} className="flex-1 h-8" />
+                                  <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[140px]">
+                                    {tr.title}
+                                  </span>
+                                  {tr.source_type !== 'seeded_melody' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteAudioTrack(tr.id)}
+                                      aria-label="Delete audio track"
+                                      className="p-1 text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </CollapsiblePanel>
 
                     {editingSlides ? (
                       <div className="flex-1 space-y-3 overflow-y-auto max-h-[440px] pe-1">
@@ -1080,15 +1161,21 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                             state.activeItemType === 'hymn' &&
                             state.activeTitle === selectedHymn.title &&
                             state.currentSlideIndex === idx;
+                          const isFocusedStanza = idx === activeStanzaIdx;
                           const slideIsArabic = /[\u0600-\u06FF]/.test(slide.text_primary);
                           return (
                             <button
                               key={slide.id || idx}
                               type="button"
-                              onClick={() => onPresentHymn(selectedHymn, idx)}
+                              onClick={() => {
+                                setSelectedSlideIdx(idx);
+                                onPresentHymn(selectedHymn, idx);
+                              }}
                               className={`w-full block text-start p-4 rounded-xl border transition-colors cursor-pointer ${
                                 isLiveStanza
                                   ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--text-primary)]'
+                                  : isFocusedStanza
+                                  ? 'bg-[var(--bg-surface)] border-[var(--accent-primary)]/50 text-[var(--text-primary)]'
                                   : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--text-primary)]'
                               }`}
                             >

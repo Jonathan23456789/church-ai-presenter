@@ -3,6 +3,7 @@ import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Edit3,
   Plus,
@@ -11,7 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { buildMonthGridDates, buildWeekDates } from '../shared/calendarUtils';
-import { AnimatedModal, AnimatedTabBar, SectionTransition } from './ui/MotionPrimitives';
+import { AnimatedModal, AnimatedTabBar, CollapsiblePanel, SectionTransition } from './ui/MotionPrimitives';
 import { useToast } from './ui/ToastProvider';
 import type {
   CalendarEvent,
@@ -41,6 +42,7 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'day'>('month');
   const [anchorDate, setAnchorDate] = useState<string>(todayStr);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [upcomingEvents, setUpcomingEvents] = useState<CalendarEvent[]>([]);
   const [plans, setPlans] = useState<ServicePlanV2[]>([]);
   const [searchQ, setSearchQ] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -54,11 +56,13 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
     if (searchQ.trim()) params.set('q', searchQ.trim());
     if (categoryFilter !== 'all') params.set('category', categoryFilter);
     try {
-      const [evRes, plRes] = await Promise.all([
+      const [evRes, upRes, plRes] = await Promise.all([
         fetch(`/api/calendar/events?${params.toString()}`),
+        fetch('/api/calendar/upcoming?limit=6'),
         fetch('/api/service-plans'),
       ]);
       if (evRes.ok) setEvents(await evRes.json());
+      if (upRes.ok) setUpcomingEvents(await upRes.json());
       if (plRes.ok) setPlans(await plRes.json());
     } catch {
       // ignore
@@ -259,6 +263,57 @@ export const ChurchCalendarView: React.FC<ChurchCalendarViewProps> = ({ lang }) 
           {statusMsg.text}
         </div>
       )}
+
+      {/* Upcoming Events Strip (consolidated from Direct Control) */}
+      <CollapsiblePanel
+        title={isAr ? 'الاجتماعات والمناسبات القادمة' : 'Upcoming Events'}
+        subtitle={
+          upcomingEvents.length > 0
+            ? isAr
+              ? `${upcomingEvents.length} مناسبات مجدولة قريباً`
+              : `${upcomingEvents.length} upcoming scheduled services`
+            : isAr
+            ? 'لا توجد مناسبات قادمة بعد'
+            : 'No upcoming events scheduled'
+        }
+        icon={Clock}
+        defaultOpen={upcomingEvents.length > 0}
+        trailing={
+          <span className="font-mono-tabular text-[11px] px-2 py-0.5 rounded bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-[var(--text-secondary)]">
+            {upcomingEvents.length}
+          </span>
+        }
+        testId="calendar-upcoming-events-panel"
+      >
+        {upcomingEvents.length === 0 ? (
+          <div className="py-3 text-xs text-[var(--text-muted)]">
+            {isAr ? 'اضغط "إضافة مناسبة" لجدولة الاجتماع القادم.' : 'Click "New Event" above to schedule your next service.'}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {upcomingEvents.map((ev) => (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => {
+                  setAnchorDate(ev.event_date);
+                  setEditing(ev);
+                }}
+                className="text-start p-3 rounded-xl studio-well border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular text-[var(--accent-ink)]">
+                  <span>{ev.event_date} · {ev.start_time}</span>
+                  <span className="text-[var(--text-muted)]">{getCategoryLabel(ev.category)}</span>
+                </div>
+                <div className="text-xs font-bold text-[var(--text-primary)] truncate">{ev.title}</div>
+                {ev.location && (
+                  <div className="text-[11px] text-[var(--text-muted)] truncate">{ev.location}</div>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </CollapsiblePanel>
 
       {/* Filter & View Toolbar */}
       <div className="studio-surface rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">

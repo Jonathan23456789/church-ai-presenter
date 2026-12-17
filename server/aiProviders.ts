@@ -11,6 +11,8 @@ import {
 } from './agentV2Service';
 import { getServerGeminiClient } from './geminiClient';
 import { redactSensitiveText } from './memoryService';
+import { getActiveVerifiedLocalLlm } from './localAi/localModelManager';
+import { assertOutboundAllowed } from './localAi/offlinePolicyManager';
 import type {
   AgentAction,
   AgentActionRegistryEntry,
@@ -227,11 +229,14 @@ export function getProviderDescriptor(providerId: AiProviderId): AiProviderDescr
   const base = defs.find((d) => d.id === providerId) || defs[0];
   const configured = isProviderConfigured(base.id);
   if (base.isOffline) {
+    const activeLocalLlm = getActiveVerifiedLocalLlm();
     return {
       ...base,
       configured: true,
       status: 'ready',
-      statusDetail: '100% Local Offline SQLite & NLU Engine active',
+      statusDetail: activeLocalLlm
+        ? `100% Offline: Local LLM "${activeLocalLlm.name}" verified + NLU/SQLite active`
+        : '100% Offline: Deterministic Arabic/English NLU + SQLite Ready (no generative GGUF LLM installed)',
     };
   }
   return {
@@ -488,6 +493,12 @@ const geminiAdapter: AiProviderAdapter = {
   id: 'gemini',
   isConfigured: () => isProviderConfigured('gemini'),
   async execute(params) {
+    assertOutboundAllowed({
+      url: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+      category: 'cloud_llm',
+      source: 'aiProviders.geminiAdapter',
+      aiModeOverride: 'gemini',
+    });
     const ai = getServerGeminiClient();
     if (!ai) {
       throw new AiProviderError({
@@ -673,6 +684,12 @@ async function runOpenAiCompatibleChat(params: {
   let finalText = '';
 
   for (let iter = 0; iter < 4; iter++) {
+    assertOutboundAllowed({
+      url: params.url,
+      category: 'cloud_llm',
+      source: `aiProviders.${params.providerId}`,
+      aiModeOverride: params.providerId,
+    });
     const resp = await fetch(params.url, {
       method: 'POST',
       headers: {
@@ -860,6 +877,12 @@ const anthropicAdapter: AiProviderAdapter = {
     let finalText = '';
 
     for (let iter = 0; iter < 4; iter++) {
+      assertOutboundAllowed({
+        url: 'https://api.anthropic.com/v1/messages',
+        category: 'cloud_llm',
+        source: 'aiProviders.anthropicAdapter',
+        aiModeOverride: 'anthropic',
+      });
       const resp = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {

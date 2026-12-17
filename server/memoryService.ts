@@ -233,6 +233,15 @@ export function listConversationHistory(sessionId = 'default', limit = 30) {
   }));
 }
 
+export function clearConversationHistory(sessionId = 'default'): void {
+  const cleanId = String(sessionId || 'default').slice(0, 80);
+  getDb().prepare('DELETE FROM ai_conversations WHERE session_id = ?').run(cleanId);
+}
+
+export function getRecentConversationTurns(sessionId = 'default', limit = 8) {
+  return listConversationHistory(sessionId, limit);
+}
+
 export function recordProviderUsage(input: {
   providerId: string;
   modelId?: string;

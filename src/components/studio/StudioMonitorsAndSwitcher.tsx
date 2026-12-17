@@ -42,7 +42,7 @@ import type {
 } from '../../shared/studioTypes';
 import { formatStudioClock } from '../../shared/studioUtils';
 import type { PresentationState, UILanguage } from '../../shared/types';
-import { AnimatedModal, LiveBeacon } from '../ui/MotionPrimitives';
+import { AnimatedModal, CollapsiblePanel, LiveBeacon } from '../ui/MotionPrimitives';
 
 interface StudioMonitorsAndSwitcherProps {
   lang: UILanguage;
@@ -105,10 +105,10 @@ const SOURCE_OPTIONS = [
   { id: 'camera-1', en: 'Camera 1 (Main)', ar: 'كاميرا ١ (الرئيسية)' },
   { id: 'camera-2', en: 'Camera 2 (Pulpit)', ar: 'كاميرا ٢ (المنبر)' },
   { id: 'camera-3', en: 'Camera 3 (Choir)', ar: 'كاميرا ٣ (التسبيح)' },
-  { id: 'screen-1', en: 'Screen / Window Share', ar: 'مشاركة الشاشة' },
-  { id: 'presentation-live', en: 'Live Churchly Slides', ar: 'شرائح Churchly المباشرة' },
-  { id: 'poster-1', en: 'Standby Poster / Image', ar: 'صورة / بوستر الانتظار' },
-  { id: 'video-1', en: 'Video Clip Player', ar: 'مشغل الفيديو' },
+  { id: 'screen-1', en: 'Screen Share', ar: 'مشاركة الشاشة' },
+  { id: 'presentation-live', en: 'Live Slides', ar: 'شرائح Churchly' },
+  { id: 'poster-1', en: 'Standby Poster', ar: 'بوستر الانتظار' },
+  { id: 'video-1', en: 'Video Clip', ar: 'مشغل الفيديو' },
   { id: 'black', en: 'Black Screen', ar: 'شاشة سوداء' },
 ];
 
@@ -161,6 +161,8 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
   onOpenProjector,
 }) => {
   const isAr = lang === 'ar';
+  // Single primary workspace switcher: 'program' (default clean monitor), 'preview', or desktop 'dual'
+  const [monitorMode, setMonitorMode] = useState<'program' | 'preview' | 'dual'>('program');
   const [sceneModalOpen, setSceneModalOpen] = useState(false);
   const [editingScene, setEditingScene] = useState<BroadcastScene | null>(null);
   const [sceneNameEn, setSceneNameEn] = useState('');
@@ -176,6 +178,24 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
 
   const previewScene = scenes.find((s) => s.id === previewSceneId) || scenes[0];
   const programScene = scenes.find((s) => s.id === programSceneId) || scenes[0];
+
+  const previewLabel = previewSceneOverride
+    ? SOURCE_OPTIONS.find((o) => o.id === previewSceneOverride.primarySourceId)?.[isAr ? 'ar' : 'en'] ||
+      previewSceneOverride.primarySourceId
+    : previewScene
+    ? isAr
+      ? previewScene.name_ar || previewScene.name
+      : previewScene.name
+    : '-';
+
+  const programLabel = programSceneOverride
+    ? SOURCE_OPTIONS.find((o) => o.id === programSceneOverride.primarySourceId)?.[isAr ? 'ar' : 'en'] ||
+      programSceneOverride.primarySourceId
+    : programScene
+    ? isAr
+      ? programScene.name_ar || programScene.name
+      : programScene.name
+    : '-';
 
   const openCreateModal = () => {
     setEditingScene(null);
@@ -267,280 +287,240 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
 
   return (
     <div className="space-y-4">
-      {/* Program Status Telemetry & Safety Strip */}
+      {/* Compact Broadcast Telemetry & Workspace Mode Switcher */}
       <div
         data-testid="studio-program-status-bar"
-        className="studio-surface rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+        className="studio-surface rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
       >
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          {/* [Preview | Program | Dual] Switcher */}
+          <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
+            <button
+              type="button"
+              data-testid="studio-monitor-view-preview"
+              onClick={() => setMonitorMode('preview')}
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                monitorMode === 'preview'
+                  ? 'bg-[var(--accent-secondary)] text-white shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isAr ? 'المعاينة PVW' : 'Preview'}
+            </button>
+            <button
+              type="button"
+              data-testid="studio-monitor-view-program"
+              onClick={() => setMonitorMode('program')}
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                monitorMode === 'program'
+                  ? 'bg-[var(--semantic-live)] text-white shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isAr ? 'البث PGM' : 'Program'}
+            </button>
+            <button
+              type="button"
+              data-testid="studio-monitor-view-dual"
+              onClick={() => setMonitorMode('dual')}
+              className={`hidden xl:inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                monitorMode === 'dual'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>{isAr ? 'معاً' : 'Dual'}</span>
+            </button>
+          </div>
+
           <div className="inline-flex items-center gap-1.5">
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--semantic-live)] text-white">
               PGM
             </span>
-            <span className="font-bold text-[var(--text-primary)]" data-testid="status-pgm-scene-name">
-              {programSceneOverride
-                ? SOURCE_OPTIONS.find((o) => o.id === programSceneOverride.primarySourceId)?.[isAr ? 'ar' : 'en'] ||
-                  programSceneOverride.primarySourceId
-                : programScene
-                ? isAr
-                  ? programScene.name_ar || programScene.name
-                  : programScene.name
-                : '-'}
+            <span className="font-bold text-[var(--text-primary)] truncate max-w-[140px]" data-testid="status-pgm-scene-name">
+              {programLabel}
             </span>
           </div>
 
-          <span className="text-[var(--border-strong)]">|</span>
+          <span className="text-[var(--border-strong)] hidden sm:inline">|</span>
 
           <div className="inline-flex items-center gap-1.5">
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-secondary)] text-white">
               PVW
             </span>
-            <span className="font-semibold text-[var(--text-secondary)]" data-testid="status-pvw-scene-name">
-              {previewSceneOverride
-                ? SOURCE_OPTIONS.find((o) => o.id === previewSceneOverride.primarySourceId)?.[isAr ? 'ar' : 'en'] ||
-                  previewSceneOverride.primarySourceId
-                : previewScene
-                ? isAr
-                  ? previewScene.name_ar || previewScene.name
-                  : previewScene.name
-                : '-'}
+            <span className="font-semibold text-[var(--text-secondary)] truncate max-w-[140px]" data-testid="status-pvw-scene-name">
+              {previewLabel}
             </span>
           </div>
 
-          <span className="text-[var(--border-strong)]">|</span>
-
-          <div className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px] text-[var(--text-muted)]">
-            <span>{previewProgramSettings.transitionType.toUpperCase()}</span>
-            <span>·</span>
-            <span>{previewProgramSettings.transitionDurationMs}ms</span>
-            <span>·</span>
-            <span>{previewProgramSettings.transitionEasing}</span>
-            {transitionInProgress && (
-              <span className="px-1.5 py-0.5 rounded bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] text-[10px] font-bold">
-                {isAr ? 'جاري الانتقال' : 'TRANSITIONING'}
-              </span>
-            )}
-            {fadeToBlackActive && (
-              <span className="px-1.5 py-0.5 rounded bg-black text-[var(--semantic-danger)] border border-[var(--semantic-danger)] text-[10px] font-bold">
-                FTB ACTIVE
-              </span>
-            )}
-          </div>
+          {transitionInProgress && (
+            <span className="px-1.5 py-0.5 rounded bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] text-[10px] font-bold">
+              {isAr ? 'جاري الانتقال' : 'TRANSITIONING'}
+            </span>
+          )}
+          {fadeToBlackActive && (
+            <span className="px-1.5 py-0.5 rounded bg-black text-[var(--semantic-danger)] border border-[var(--semantic-danger)] text-[10px] font-bold">
+              FTB
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 font-mono-tabular text-[11px] text-[var(--text-secondary)]">
-          <span>
-            {encoderResolution} @ {encoderFps}fps
-          </span>
-          <span>{health.bitrateKbps} kbps</span>
-          <span>
-            {isAr ? 'ساقطة' : 'Drops'}: {health.droppedFrames}
-          </span>
-          <span className="hidden sm:inline text-[var(--text-muted)]">
-            {isAr ? 'اختصارات: Space=CUT · Enter=AUTO · B=BLACK' : 'Keys: Space=CUT · Enter=AUTO · B=BLACK · 1-9=PVW'}
-          </span>
-        </div>
-      </div>
-
-      {/* Dual Studio Monitors: Preview (PVW) & Program (PGM) */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        {/* PREVIEW (NEXT) */}
-        <section className="studio-surface rounded-2xl p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-secondary)] shrink-0" />
-              <h3 className="text-xs font-bold tracking-wide uppercase text-[var(--text-primary)] whitespace-nowrap">
-                {isAr ? 'المعاينة (التالي · PVW)' : 'Preview (Next · PVW)'}
-              </h3>
-              <span className="text-xs text-[var(--text-secondary)] truncate">
-                {previewSceneOverride
-                  ? SOURCE_OPTIONS.find((o) => o.id === previewSceneOverride.primarySourceId)?.[isAr ? 'ar' : 'en'] ||
-                    previewSceneOverride.primarySourceId
-                  : previewScene
-                  ? isAr
-                    ? previewScene.name_ar || previewScene.name
-                    : previewScene.name
-                  : ''}
-              </span>
+        <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] text-[var(--text-secondary)]">
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg studio-well">
+            <Volume2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+            <div className="w-14 h-1.5 rounded-full bg-black/35 overflow-hidden">
+              <div
+                className="h-full transition-[width] duration-75"
+                style={{
+                  width: `${masterVuPct}%`,
+                  background: masterVuPct > 85 ? 'var(--semantic-danger)' : 'var(--semantic-success)',
+                }}
+              />
             </div>
             <button
               type="button"
-              onClick={onToggleSafeArea}
-              data-testid="studio-toggle-safe-area"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                safeAreaOverlay
-                  ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] border border-[var(--accent-primary)]'
-                  : 'studio-btn-secondary'
+              disabled={!canManageInputs}
+              onClick={onToggleMasterMute}
+              className={`p-1 rounded cursor-pointer ${
+                masterAudio?.muted ? 'text-[var(--semantic-danger)]' : 'text-[var(--text-secondary)]'
               }`}
+              aria-label={isAr ? 'كتم المخرج الرئيسي' : 'Mute Master'}
             >
-              <Grid className="w-3.5 h-3.5" />
-              <span>{isAr ? 'شبكة الأمان' : 'Safe Area'}</span>
+              {masterAudio?.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
           </div>
-          <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black border-2 border-[var(--accent-secondary)]/75 shadow-[var(--shadow-sm)]">
-            <canvas
-              ref={previewCanvasRef}
-              width={960}
-              height={540}
-              data-testid="studio-preview-canvas"
-              className="w-full h-full object-contain block"
-            />
-          </div>
+          <span className="hidden sm:inline">
+            {encoderResolution} · {encoderFps}fps · {health.bitrateKbps}kbps
+          </span>
+        </div>
+      </div>
 
-          {/* Quick Preview Source Selector Strip (prepares PVW without interrupting PGM) */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <span className="text-[10px] font-bold uppercase text-[var(--text-muted)] px-1">
-              {isAr ? 'تجهيز مصدر للمعاينة:' : 'Quick PVW Source:'}
-            </span>
-            {SOURCE_OPTIONS.map((opt) => {
-              const activePvwSrc = previewSceneOverride?.primarySourceId || previewScene?.config.primarySourceId;
-              const isActive = activePvwSrc === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-testid={`pvw-source-${opt.id}`}
-                  onClick={() => onSelectPreviewSource(opt.id)}
-                  className={`px-2 py-1 rounded-md text-[10px] font-semibold cursor-pointer ${
-                    isActive
-                      ? 'bg-[var(--accent-secondary)] text-white'
-                      : 'studio-btn-secondary'
-                  }`}
-                >
-                  {isAr ? opt.ar : opt.en}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* PROGRAM (LIVE OUTPUT) */}
-        <section className="studio-surface rounded-2xl p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <LiveBeacon active={isLiveStreaming || recordingState === 'recording'} />
-              <h3 className="text-xs font-bold tracking-wide uppercase text-[var(--semantic-live)] whitespace-nowrap">
-                {isAr ? 'البث المباشر (المخرج · PGM)' : 'Program (Live Output · PGM)'}
-              </h3>
-              <span className="text-xs text-[var(--text-secondary)] truncate">
-                {programSceneOverride
-                  ? SOURCE_OPTIONS.find((o) => o.id === programSceneOverride.primarySourceId)?.[isAr ? 'ar' : 'en'] ||
-                    programSceneOverride.primarySourceId
-                  : programScene
-                  ? isAr
-                    ? programScene.name_ar || programScene.name
-                    : programScene.name
-                  : ''}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
+      {/* Main Video Monitor Workspace (both canvases stay DOM-mounted for zero frame loss!) */}
+      <section className="studio-surface rounded-2xl p-3.5 space-y-3">
+        <div className={`grid gap-4 ${monitorMode === 'dual' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}>
+          {/* PREVIEW (NEXT) MONITOR */}
+          <div className={monitorMode === 'program' ? 'hidden' : 'space-y-2.5'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-secondary)] shrink-0" />
+                <h3 className="text-xs font-bold tracking-wide uppercase text-[var(--text-primary)] whitespace-nowrap">
+                  {isAr ? 'المعاينة (PVW)' : 'Preview (PVW)'}
+                </h3>
+                <span className="text-xs text-[var(--text-secondary)] truncate">{previewLabel}</span>
+              </div>
               <button
                 type="button"
-                onClick={() =>
-                  onUpdatePreviewProgramSettings({
-                    confirmProgramSwitch: !previewProgramSettings.confirmProgramSwitch,
-                  })
-                }
-                data-testid="studio-program-protect-toggle"
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                  previewProgramSettings.confirmProgramSwitch
-                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                onClick={onToggleSafeArea}
+                data-testid="studio-toggle-safe-area"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  safeAreaOverlay
+                    ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] border border-[var(--accent-primary)]'
                     : 'studio-btn-secondary'
                 }`}
               >
-                <Lock className="w-3 h-3" />
-                <span>{isAr ? 'حماية البث' : 'PGM Guard'}</span>
+                <Grid className="w-3.5 h-3.5" />
+                <span>{isAr ? 'شبكة الأمان' : 'Safe Area'}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={onEmergencyBlack}
-                disabled={!canSwitchScenes}
-                data-testid="studio-emergency-black"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--semantic-danger)]/12 text-[var(--semantic-danger)] border border-[var(--semantic-danger)]/35 hover:bg-[var(--semantic-danger)] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                <span>BLACK</span>
-              </button>
+            </div>
+            <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black border-2 border-[var(--accent-secondary)]/75 shadow-[var(--shadow-sm)]">
+              <canvas
+                ref={previewCanvasRef}
+                width={960}
+                height={540}
+                data-testid="studio-preview-canvas"
+                className="w-full h-full object-contain block"
+              />
             </div>
           </div>
 
-          <div
-            className={`relative aspect-video w-full rounded-xl overflow-hidden bg-black border-2 shadow-[var(--shadow-sm)] ${
-              isLiveStreaming ? 'border-[var(--semantic-live)]' : 'border-[var(--border-strong)]'
-            }`}
-          >
-            <canvas
-              ref={programCanvasRef}
-              width={1280}
-              height={720}
-              data-testid="studio-program-canvas"
-              className="w-full h-full object-contain block"
-            />
-          </div>
+          {/* PROGRAM (LIVE OUTPUT) MONITOR */}
+          <div className={monitorMode === 'preview' ? 'hidden' : 'space-y-2.5'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <LiveBeacon active={isLiveStreaming || recordingState === 'recording'} />
+                <h3 className="text-xs font-bold tracking-wide uppercase text-[var(--semantic-live)] whitespace-nowrap">
+                  {isAr ? 'البث المباشر (PGM)' : 'Program (Live PGM)'}
+                </h3>
+                <span className="text-xs text-[var(--text-secondary)] truncate">{programLabel}</span>
+              </div>
 
-          {/* Overlay Scope & Compact Master Audio / Rec Monitor Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1 text-[var(--text-muted)]">
-                <span>{isAr ? 'نطاق الشعار:' : 'Logo:'}</span>
-                <select
-                  value={previewProgramSettings.logoScope}
-                  onChange={(e) =>
-                    onUpdatePreviewProgramSettings({ logoScope: e.target.value as 'global' | 'scene' })
-                  }
-                  className="px-1.5 py-0.5 rounded studio-well text-[11px] text-[var(--text-primary)]"
-                >
-                  <option value="global">{isAr ? 'عام لكل المشاهد' : 'Global Overlay'}</option>
-                  <option value="scene">{isAr ? 'المشاهد المحددة' : 'Per-Scene'}</option>
-                </select>
-              </label>
-              <label className="inline-flex items-center gap-1 text-[var(--text-muted)]">
-                <span>{isAr ? 'الشريط السفلي:' : 'Lower 3rd:'}</span>
-                <select
-                  value={previewProgramSettings.lowerThirdScope}
-                  onChange={(e) =>
-                    onUpdatePreviewProgramSettings({ lowerThirdScope: e.target.value as 'global' | 'scene' })
-                  }
-                  className="px-1.5 py-0.5 rounded studio-well text-[11px] text-[var(--text-primary)]"
-                >
-                  <option value="global">{isAr ? 'عام لكل المشاهد' : 'Global Overlay'}</option>
-                  <option value="scene">{isAr ? 'المشاهد المحددة' : 'Per-Scene'}</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg studio-well">
-                <Volume2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                <div className="w-16 h-1.5 rounded-full bg-black/35 overflow-hidden">
-                  <div
-                    className="h-full transition-[width] duration-75"
-                    style={{
-                      width: `${masterVuPct}%`,
-                      background: masterVuPct > 85 ? 'var(--semantic-danger)' : 'var(--semantic-success)',
-                    }}
-                  />
-                </div>
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={!canManageInputs}
-                  onClick={onToggleMasterMute}
-                  className={`p-0.5 rounded cursor-pointer ${
-                    masterAudio?.muted ? 'text-[var(--semantic-danger)]' : 'text-[var(--text-secondary)]'
+                  onClick={() =>
+                    onUpdatePreviewProgramSettings({
+                      confirmProgramSwitch: !previewProgramSettings.confirmProgramSwitch,
+                    })
+                  }
+                  data-testid="studio-program-protect-toggle"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer ${
+                    previewProgramSettings.confirmProgramSwitch
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                      : 'studio-btn-secondary'
                   }`}
-                  title={isAr ? 'كتم المخرج الرئيسي' : 'Mute Master'}
                 >
-                  {masterAudio?.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  <Lock className="w-3 h-3" />
+                  <span>{isAr ? 'حماية البث' : 'PGM Guard'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onEmergencyBlack}
+                  disabled={!canSwitchScenes}
+                  data-testid="studio-emergency-black"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-bold bg-[var(--semantic-danger)]/12 text-[var(--semantic-danger)] border border-[var(--semantic-danger)]/35 hover:bg-[var(--semantic-danger)] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>BLACK</span>
                 </button>
               </div>
             </div>
-          </div>
-        </section>
-      </div>
 
-      {/* Professional Production Transition Desk (CUT / AUTO / FADE / TAKE / BLACK / FADE TO BLACK) */}
+            <div
+              className={`relative aspect-video w-full rounded-xl overflow-hidden bg-black border-2 shadow-[var(--shadow-sm)] ${
+                isLiveStreaming ? 'border-[var(--semantic-live)]' : 'border-[var(--border-strong)]'
+              }`}
+            >
+              <canvas
+                ref={programCanvasRef}
+                width={1280}
+                height={720}
+                data-testid="studio-program-canvas"
+                className="w-full h-full object-contain block"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Always-accessible Quick Preview Source Cue Strip */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border-hairline)]">
+          <span className="text-[11px] font-bold text-[var(--text-muted)] px-1">
+            {isAr ? 'تجهيز المعاينة (PVW):' : 'Cue to Preview:'}
+          </span>
+          {SOURCE_OPTIONS.map((opt) => {
+            const activePvwSrc = previewSceneOverride?.primarySourceId || previewScene?.config.primarySourceId;
+            const isActive = activePvwSrc === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`pvw-source-${opt.id}`}
+                onClick={() => onSelectPreviewSource(opt.id)}
+                className={`px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer ${
+                  isActive
+                    ? 'bg-[var(--accent-secondary)] text-white'
+                    : 'studio-btn-secondary'
+                }`}
+              >
+                {isAr ? opt.ar : opt.en}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Central Touch-Friendly Transition & Slide Desk */}
       <div className="studio-surface rounded-2xl p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -549,7 +529,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={onCut}
               disabled={!canSwitchScenes}
               data-testid="studio-cut-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl studio-btn-secondary font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl studio-btn-secondary font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <Scissors className="w-3.5 h-3.5" />
               <span>CUT</span>
@@ -560,7 +540,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={onAutoTransition}
               disabled={!canSwitchScenes}
               data-testid="studio-auto-transition-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl studio-btn-primary font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl studio-btn-primary font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
               <span>AUTO</span>
@@ -571,7 +551,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={onFadeTransition}
               disabled={!canSwitchScenes}
               data-testid="studio-fade-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl studio-btn-secondary font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl studio-btn-secondary font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <span>FADE</span>
             </button>
@@ -581,7 +561,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={onTakeTransition}
               disabled={!canSwitchScenes}
               data-testid="studio-take-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--semantic-live)] text-white font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[var(--semantic-live)] text-white font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>TAKE</span>
@@ -592,80 +572,22 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={onToggleFadeToBlack}
               disabled={!canSwitchScenes}
               data-testid="studio-ftb-btn"
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
                 fadeToBlackActive
                   ? 'bg-black text-[var(--semantic-danger)] border-2 border-[var(--semantic-danger)]'
                   : 'bg-[var(--semantic-danger)]/12 text-[var(--semantic-danger)] border border-[var(--semantic-danger)]/40'
               }`}
             >
-              <span>{fadeToBlackActive ? (isAr ? 'إلغاء FTB' : 'RESTORE FTB') : 'FADE TO BLACK'}</span>
+              <span>{fadeToBlackActive ? (isAr ? 'إلغاء FTB' : 'RESTORE FTB') : 'FTB'}</span>
             </button>
           </div>
 
-          {/* Transition Type, Duration & Easing */}
-          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl studio-well">
-            <Sliders className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-            <select
-              id="studio-transition-select"
-              data-testid="studio-transition-select"
-              value={previewProgramSettings.transitionType}
-              onChange={(e) =>
-                onUpdatePreviewProgramSettings({ transitionType: e.target.value as StudioTransitionType })
-              }
-              className="bg-transparent text-xs font-semibold text-[var(--text-primary)] focus:outline-none cursor-pointer"
-            >
-              <option value="crossfade">{isAr ? 'تلاشي متداخل (Crossfade)' : 'Crossfade'}</option>
-              <option value="fade">{isAr ? 'تلاشي عبر الأسود (Fade)' : 'Fade via Black'}</option>
-              <option value="dissolve">{isAr ? 'ذوبان ناعم (Dissolve)' : 'Dissolve'}</option>
-              <option value="slide-left">{isAr ? 'انزلاق لليسار (Slide Left)' : 'Slide Left'}</option>
-              <option value="slide-right">{isAr ? 'انزلاق لليمين (Slide Right)' : 'Slide Right'}</option>
-              <option value="wipe-left">{isAr ? 'مسح لليسار (Wipe Left)' : 'Wipe Left'}</option>
-              <option value="wipe-right">{isAr ? 'مسح لليمين (Wipe Right)' : 'Wipe Right'}</option>
-              <option value="wipe-up">{isAr ? 'مسح للأعلى (Wipe Up)' : 'Wipe Up'}</option>
-              <option value="wipe-down">{isAr ? 'مسح للأسفل (Wipe Down)' : 'Wipe Down'}</option>
-              <option value="cut">{isAr ? 'قطع فوري (Cut)' : 'Cut'}</option>
-            </select>
-
-            <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-              {previewProgramSettings.transitionDurationMs}ms
-            </span>
-            <input
-              type="range"
-              aria-label={isAr ? 'مدة الانتقال بالمللي ثانية' : 'Transition duration ms'}
-              min={100}
-              max={2000}
-              step={50}
-              value={previewProgramSettings.transitionDurationMs}
-              onChange={(e) =>
-                onUpdatePreviewProgramSettings({ transitionDurationMs: Number(e.target.value) })
-              }
-              className="w-20 accent-[var(--accent-primary)] cursor-pointer"
-            />
-
-            <select
-              aria-label={isAr ? 'منحنى السرعة' : 'Transition Easing'}
-              data-testid="studio-transition-easing-select"
-              value={previewProgramSettings.transitionEasing}
-              onChange={(e) =>
-                onUpdatePreviewProgramSettings({ transitionEasing: e.target.value as TransitionEasing })
-              }
-              className="bg-transparent text-xs font-medium text-[var(--text-secondary)] focus:outline-none cursor-pointer"
-            >
-              <option value="ease-in-out">Ease In-Out</option>
-              <option value="ease-out">Ease Out</option>
-              <option value="cubic">Cubic</option>
-              <option value="linear">Linear</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Synchronized Live Churchly Slides & Quick Recorder Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          {/* Live Slide Deck Stepping & Quick Local Rec */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl studio-well text-xs">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] rounded-xl studio-well text-xs">
               <Radio className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
-              <span className="font-medium text-[var(--text-secondary)] truncate max-w-[190px]">
-                {state.activeTitle || (isAr ? 'شرائح Churchly' : 'Churchly Slides')}
+              <span className="font-medium text-[var(--text-secondary)] truncate max-w-[130px]">
+                {state.activeTitle || (isAr ? 'شرائح Churchly' : 'Slides')}
               </span>
               <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] whitespace-nowrap">
                 {state.slides.length > 0 ? `${state.currentSlideIndex + 1}/${state.slides.length}` : '0/0'}
@@ -676,28 +598,28 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               type="button"
               onClick={onPrevSlide}
               aria-label={isAr ? 'الشريحة السابقة' : 'Previous Slide'}
-              className="p-2 rounded-xl studio-btn-secondary cursor-pointer"
+              className="p-2.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl studio-btn-secondary cursor-pointer"
             >
-              <ChevronRight className="w-3.5 h-3.5 ltr:rotate-180" />
+              <ChevronRight className="w-4 h-4 ltr:rotate-180" />
             </button>
             <button
               type="button"
               onClick={onNextSlide}
               aria-label={isAr ? 'الشريحة التالية' : 'Next Slide'}
-              className="p-2 rounded-xl studio-btn-secondary cursor-pointer"
+              className="p-2.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl studio-btn-secondary cursor-pointer"
             >
-              <ChevronLeft className="w-3.5 h-3.5 ltr:rotate-180" />
+              <ChevronLeft className="w-4 h-4 ltr:rotate-180" />
             </button>
             <button
               type="button"
               onClick={onToggleSlideBlack}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-2 min-h-[44px] rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                 state.isBlackScreen ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
               }`}
             >
               {state.isBlackScreen
                 ? isAr
-                  ? 'إلغاء تعتيم الشريحة'
+                  ? 'استعادة الشريحة'
                   : 'Restore Slides'
                 : isAr
                 ? 'تعتيم الشريحة'
@@ -706,78 +628,171 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
             <button
               type="button"
               onClick={onOpenProjector}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl studio-btn-secondary text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl studio-btn-secondary text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Monitor className="w-3.5 h-3.5" />
               <span>{isAr ? 'البروجكتور' : 'Projector'}</span>
             </button>
           </div>
+        </div>
 
-          {/* Quick Local Recording Bar */}
-          <div className="flex items-center gap-1.5">
-            {recordingState === 'idle' ? (
-              <button
-                type="button"
-                disabled={!canManageRecordings}
-                data-testid="switcher-rec-start-btn"
-                onClick={onStartRecording}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl studio-btn-secondary text-xs font-bold cursor-pointer disabled:opacity-50"
+        {/* Collapsible Transition Timing, Overlay Scope & Quick Rec Controls */}
+        <CollapsiblePanel
+          title={isAr ? 'إعدادات الانتقال والطبقات والتسجيل السريع' : 'Transition Settings, Overlay Scopes & Quick Rec'}
+          subtitle={`${previewProgramSettings.transitionType.toUpperCase()} · ${previewProgramSettings.transitionDurationMs}ms · ${previewProgramSettings.transitionEasing}`}
+          icon={Sliders}
+          testId="studio-transition-settings-panel"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl studio-well">
+              <select
+                id="studio-transition-select"
+                data-testid="studio-transition-select"
+                value={previewProgramSettings.transitionType}
+                onChange={(e) =>
+                  onUpdatePreviewProgramSettings({ transitionType: e.target.value as StudioTransitionType })
+                }
+                className="bg-transparent text-xs font-semibold text-[var(--text-primary)] focus:outline-none cursor-pointer"
               >
-                <CircleDot className="w-3.5 h-3.5 text-[var(--semantic-live)]" />
-                <span>{isAr ? 'بدء التسجيل' : 'Start Rec'}</span>
-              </button>
-            ) : (
-              <>
-                <span className="font-mono-tabular text-xs font-bold px-2 py-1 rounded-lg bg-[var(--semantic-live)]/12 text-[var(--semantic-live)]">
-                  {recordingState === 'paused' ? 'PAUSED ' : 'REC '}
-                  {formatStudioClock(localRecordingSec)}
-                </span>
-                {recordingState === 'recording' ? (
+                <option value="crossfade">{isAr ? 'تلاشي متداخل (Crossfade)' : 'Crossfade'}</option>
+                <option value="fade">{isAr ? 'تلاشي عبر الأسود (Fade)' : 'Fade via Black'}</option>
+                <option value="dissolve">{isAr ? 'ذوبان ناعم (Dissolve)' : 'Dissolve'}</option>
+                <option value="slide-left">{isAr ? 'انزلاق لليسار (Slide Left)' : 'Slide Left'}</option>
+                <option value="slide-right">{isAr ? 'انزلاق لليمين (Slide Right)' : 'Slide Right'}</option>
+                <option value="wipe-left">{isAr ? 'مسح لليسار (Wipe Left)' : 'Wipe Left'}</option>
+                <option value="wipe-right">{isAr ? 'مسح لليمين (Wipe Right)' : 'Wipe Right'}</option>
+                <option value="wipe-up">{isAr ? 'مسح للأعلى (Wipe Up)' : 'Wipe Up'}</option>
+                <option value="wipe-down">{isAr ? 'مسح للأسفل (Wipe Down)' : 'Wipe Down'}</option>
+                <option value="cut">{isAr ? 'قطع فوري (Cut)' : 'Cut'}</option>
+              </select>
+
+              <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                {previewProgramSettings.transitionDurationMs}ms
+              </span>
+              <input
+                type="range"
+                aria-label={isAr ? 'مدة الانتقال بالمللي ثانية' : 'Transition duration ms'}
+                min={100}
+                max={2000}
+                step={50}
+                value={previewProgramSettings.transitionDurationMs}
+                onChange={(e) =>
+                  onUpdatePreviewProgramSettings({ transitionDurationMs: Number(e.target.value) })
+                }
+                className="w-24 accent-[var(--accent-primary)] cursor-pointer"
+              />
+
+              <select
+                aria-label={isAr ? 'منحنى السرعة' : 'Transition Easing'}
+                data-testid="studio-transition-easing-select"
+                value={previewProgramSettings.transitionEasing}
+                onChange={(e) =>
+                  onUpdatePreviewProgramSettings({ transitionEasing: e.target.value as TransitionEasing })
+                }
+                className="bg-transparent text-xs font-medium text-[var(--text-secondary)] focus:outline-none cursor-pointer"
+              >
+                <option value="ease-in-out">Ease In-Out</option>
+                <option value="ease-out">Ease Out</option>
+                <option value="cubic">Cubic</option>
+                <option value="linear">Linear</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+                <span>{isAr ? 'الشعار:' : 'Logo:'}</span>
+                <select
+                  value={previewProgramSettings.logoScope}
+                  onChange={(e) =>
+                    onUpdatePreviewProgramSettings({ logoScope: e.target.value as 'global' | 'scene' })
+                  }
+                  className="px-2 py-1.5 rounded-lg studio-well text-xs text-[var(--text-primary)]"
+                >
+                  <option value="global">{isAr ? 'عام لكل المشاهد' : 'Global'}</option>
+                  <option value="scene">{isAr ? 'حسب المشهد' : 'Per-Scene'}</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+                <span>{isAr ? 'الشريط السفلي:' : 'Lower 3rd:'}</span>
+                <select
+                  value={previewProgramSettings.lowerThirdScope}
+                  onChange={(e) =>
+                    onUpdatePreviewProgramSettings({ lowerThirdScope: e.target.value as 'global' | 'scene' })
+                  }
+                  className="px-2 py-1.5 rounded-lg studio-well text-xs text-[var(--text-primary)]"
+                >
+                  <option value="global">{isAr ? 'عام لكل المشاهد' : 'Global'}</option>
+                  <option value="scene">{isAr ? 'حسب المشهد' : 'Per-Scene'}</option>
+                </select>
+              </label>
+
+              {/* Quick Local Recording Strip */}
+              <div className="flex items-center gap-1.5">
+                {recordingState === 'idle' ? (
                   <button
                     type="button"
                     disabled={!canManageRecordings}
-                    data-testid="switcher-rec-pause-btn"
-                    onClick={onPauseRecording}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl studio-btn-secondary text-xs font-bold cursor-pointer"
+                    data-testid="switcher-rec-start-btn"
+                    onClick={onStartRecording}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl studio-btn-secondary text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
-                    <Pause className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'إيقاف مؤقت' : 'Pause'}</span>
+                    <CircleDot className="w-3.5 h-3.5 text-[var(--semantic-live)]" />
+                    <span>{isAr ? 'بدء التسجيل' : 'Start Rec'}</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={!canManageRecordings}
-                    data-testid="switcher-rec-resume-btn"
-                    onClick={onResumeRecording}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl studio-btn-primary text-xs font-bold cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'استئناف' : 'Resume'}</span>
-                  </button>
+                  <>
+                    <span className="font-mono-tabular text-xs font-bold px-2 py-1 rounded-lg bg-[var(--semantic-live)]/12 text-[var(--semantic-live)]">
+                      {recordingState === 'paused' ? 'PAUSED ' : 'REC '}
+                      {formatStudioClock(localRecordingSec)}
+                    </span>
+                    {recordingState === 'recording' ? (
+                      <button
+                        type="button"
+                        disabled={!canManageRecordings}
+                        data-testid="switcher-rec-pause-btn"
+                        onClick={onPauseRecording}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl studio-btn-secondary text-xs font-bold cursor-pointer"
+                      >
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'إيقاف مؤقت' : 'Pause'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canManageRecordings}
+                        data-testid="switcher-rec-resume-btn"
+                        onClick={onResumeRecording}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl studio-btn-primary text-xs font-bold cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'استئناف' : 'Resume'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!canManageRecordings}
+                      data-testid="switcher-rec-stop-btn"
+                      onClick={onStopRecording}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl bg-[var(--semantic-danger)] text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Square className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'إنهاء' : 'Stop'}</span>
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  disabled={!canManageRecordings}
-                  data-testid="switcher-rec-stop-btn"
-                  onClick={onStopRecording}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--semantic-danger)] text-white text-xs font-bold cursor-pointer"
-                >
-                  <Square className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إنهاء' : 'Stop'}</span>
-                </button>
-              </>
-            )}
+              </div>
+            </div>
           </div>
-        </div>
+        </CollapsiblePanel>
       </div>
 
       {/* Scene Switcher Grid */}
       <section className="studio-surface rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-[var(--accent-ink)]" />
             <h3 className="text-sm font-bold text-[var(--text-primary)]">
-              {isAr ? 'مشاهد البث المباشر (Scene Switcher)' : 'Broadcast Scene Switcher'}
+              {isAr ? 'مشاهد البث المباشر' : 'Broadcast Scenes'}
             </h3>
           </div>
           <button
@@ -785,10 +800,10 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
             onClick={openCreateModal}
             disabled={!canSwitchScenes}
             data-testid="studio-add-scene-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl studio-btn-primary text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl studio-btn-primary text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{isAr ? 'مشهد مخصص جديد' : 'New Custom Scene'}</span>
+            <span>{isAr ? 'مشهد جديد' : 'New Scene'}</span>
           </button>
         </div>
 
@@ -881,12 +896,12 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                 )}
 
                 <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-[var(--border-hairline)]">
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       data-testid={`studio-scene-pvw-${scene.id}`}
                       onClick={() => onSelectPreviewScene(scene.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-btn-secondary text-[11px] font-semibold whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg studio-btn-secondary text-[11px] font-semibold whitespace-nowrap cursor-pointer"
                     >
                       <Eye className="w-3 h-3" />
                       <span>{isAr ? 'معاينة' : 'Preview'}</span>
@@ -896,7 +911,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                       disabled={!canSwitchScenes}
                       data-testid={`studio-scene-live-${scene.id}`}
                       onClick={() => onTakeSceneLiveDirect(scene.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-btn-primary text-[11px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg studio-btn-primary text-[11px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
                     >
                       <Sparkles className="w-3 h-3" />
                       <span>{isAr ? 'للبث' : 'Take Live'}</span>
@@ -908,17 +923,17 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                         type="button"
                         onClick={() => openEditModal(scene)}
                         aria-label={`Edit scene ${scene.name}`}
-                        className="p-1.5 rounded-lg studio-btn-secondary cursor-pointer"
+                        className="p-2 rounded-lg studio-btn-secondary cursor-pointer"
                       >
-                        <Edit3 className="w-3 h-3" />
+                        <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteScene(scene.id)}
                         aria-label={`Delete scene ${scene.name}`}
-                        className="p-1.5 rounded-lg text-[var(--semantic-danger)] hover:bg-[var(--semantic-danger)]/10 cursor-pointer"
+                        className="p-2 rounded-lg text-[var(--semantic-danger)] hover:bg-[var(--semantic-danger)]/10 cursor-pointer"
                       >
-                        <Trash2 className="w-3 h-3" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   )}

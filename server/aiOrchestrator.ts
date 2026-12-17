@@ -46,6 +46,7 @@ export interface OrchestrateAiInput {
   sessionId?: string;
   allowOnlineHymnSearch?: boolean;
   autoExecuteSafeActions?: boolean;
+  signal?: AbortSignal;
   onEvent?: (event: OrchestratorStreamEvent) => void;
 }
 
@@ -124,12 +125,14 @@ export async function orchestrateAiRequest(input: OrchestrateAiInput): Promise<O
       query,
       translation,
       sessionContext: input.sessionContext,
+      sessionId,
       roleKey,
       allowOnlineHymnSearch,
+      signal: input.signal,
     });
 
     let executionResults: AgentExecutionResult[] = [];
-    if (input.autoExecuteSafeActions !== false) {
+    if (!input.signal?.aborted && input.autoExecuteSafeActions !== false) {
       const pending = plan.actions.filter((a) => a.status === 'pending' && a.selected);
       if (pending.length > 0) {
         const batch = await executeAgentBatchV2({

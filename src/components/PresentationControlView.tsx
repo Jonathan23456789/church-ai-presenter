@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Eye, FilePlus2, ListPlus, Palette } from 'lucide-react';
+import { Eye, FilePlus2, ListPlus, Palette, SlidersHorizontal } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
 import { OperatorProjectorToolbar } from './OperatorProjectorToolbar';
 import { LiveVideoRemoteStrip } from './LiveVideoRemoteStrip';
 import { useToast } from './ui/ToastProvider';
+import { PrevNextPager } from './ui/MotionPrimitives';
+import { useSequentialNavigation } from '../hooks/useSequentialNavigation';
 import { THEME_PRESETS, TRANSITION_OPTIONS } from '../shared/presentationThemes';
 import { useT } from '../i18n';
 import type {
@@ -89,8 +91,20 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
   const [customSubtitle, setCustomSubtitle] = useState('');
   const [customBody, setCustomBody] = useState('');
   const [customSecondary, setCustomSecondary] = useState('');
+  const [showEditingTools, setShowEditingTools] = useState(false);
 
   const currentSlide = state.slides[state.currentSlideIndex];
+  const canPrevSlide = state.slides.length > 0 && state.currentSlideIndex > 0;
+  const canNextSlide = state.slides.length > 0 && state.currentSlideIndex < state.slides.length - 1;
+
+  const { swipeHandlers } = useSequentialNavigation({
+    enabled: true,
+    canPrev: canPrevSlide,
+    canNext: canNextSlide,
+    onPrev,
+    onNext,
+    dir: lang === 'ar' ? 'rtl' : 'ltr',
+  });
 
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,9 +136,9 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Live Monitor + 5 Professional Sanctuary Theme Presets (6 cols) */}
-        <section className="lg:col-span-6 space-y-5">
-          <div className="studio-surface rounded-2xl p-5 space-y-4">
+        {/* Left / Primary: Live Monitor (+ 5 Sanctuary Themes when editing tools expanded) */}
+        <section className={`${showEditingTools ? 'lg:col-span-6' : 'lg:col-span-12 max-w-4xl w-full mx-auto'} space-y-5`}>
+          <div {...swipeHandlers} className="studio-surface rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-[var(--text-primary)]">{t.nav.presentation}</h2>
@@ -141,9 +155,29 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
                     : t.status.paused}
                 </p>
               </div>
-              <span className="text-xs font-mono-tabular px-2 py-0.5 rounded-md bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-[var(--text-secondary)]">
-                {state.theme.aspectRatioMode === 'auto' ? 'Auto Fill' : state.theme.aspectRatioMode}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono-tabular px-2 py-1 rounded-md bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-[var(--text-secondary)]">
+                  {state.theme.aspectRatioMode === 'auto' ? 'Auto Fill' : state.theme.aspectRatioMode}
+                </span>
+                <button
+                  type="button"
+                  data-testid="presentation-toggle-editing-btn"
+                  aria-expanded={showEditingTools}
+                  onClick={() => setShowEditingTools((v) => !v)}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>
+                    {showEditingTools
+                      ? lang === 'ar'
+                        ? 'إخفاء أدوات التصميم والشرائح'
+                        : 'Hide Styling & Builder'
+                      : lang === 'ar'
+                      ? 'أدوات التصميم والشرائح المخصصة'
+                      : 'Styling, Themes & Custom Slide'}
+                  </span>
+                </button>
+              </div>
             </div>
 
             <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10] shadow-[var(--shadow-sm)]">
@@ -160,6 +194,28 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
               />
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <PrevNextPager
+                lang={lang}
+                currentLabel={state.slides.length > 0 ? `${state.currentSlideIndex + 1} / ${state.slides.length}` : '0 / 0'}
+                canPrev={canPrevSlide}
+                canNext={canNextSlide}
+                onPrev={onPrev}
+                onNext={onNext}
+                prevTestId="presentation-prev-slide"
+                nextTestId="presentation-next-slide"
+              />
+              {onOpenTransitionGallery && (
+                <button
+                  type="button"
+                  onClick={onOpenTransitionGallery}
+                  className="studio-btn-secondary px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium cursor-pointer"
+                >
+                  {lang === 'ar' ? 'معرض الانتقالات (20)' : 'Transitions Gallery (20)'}
+                </button>
+              )}
+            </div>
+
             {(state.activeItemType === 'video' || state.activeItemType === 'audio') && (
               <LiveVideoRemoteStrip
                 lang={lang}
@@ -170,7 +226,7 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
             )}
           </div>
 
-          {/* 5 Built-In Professional Worship Themes */}
+          {showEditingTools && (
           <div className="studio-surface rounded-2xl p-5 space-y-3">
             <div className="flex items-center gap-2">
               <Palette className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -216,9 +272,10 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
               })}
             </div>
           </div>
+          )}
         </section>
 
-        {/* Right: Background, Transitions, Typography, Image Fit, Aspect Ratio (6 cols) */}
+        {showEditingTools && (
         <section className="lg:col-span-6 studio-surface rounded-2xl p-5 space-y-4">
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
             {lang === 'ar' ? 'تخصيص الخلفية والانتقالات والخطوط' : 'Background, Transitions & Typography'}
@@ -486,9 +543,11 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
             </label>
           </div>
         </section>
+        )}
       </div>
 
-      {/* Custom Slide Creator */}
+      {/* Custom Slide Creator (Collapsible inside Editing Tools) */}
+      {showEditingTools && (
       <section className="studio-surface rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-4">
           <FilePlus2 className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -578,6 +637,7 @@ export const PresentationControlView: React.FC<PresentationControlViewProps> = (
           </div>
         </form>
       </section>
+      )}
     </div>
   );
 };

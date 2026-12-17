@@ -90,6 +90,14 @@ import {
   searchBibleSmart,
   searchHymnsSmart,
 } from './smartSearchService';
+import { queryChurchlyKnowledge } from './localAi/churchlyKnowledgeEngine';
+import {
+  getConversationSessionState,
+  updateConversationSessionState,
+  type SessionBibleRef,
+} from './localAi/localConversationManager';
+import { runLocalInference } from './localAi/localInferenceEngine';
+import { getActiveVerifiedLocalLlm } from './localAi/localModelManager';
 import {
   AGENT_PERMISSION_DEFINITIONS,
   type AgentAction,
@@ -2051,11 +2059,15 @@ export async function planAgentTaskV2(params: {
   query: string;
   translation?: BibleTranslationCode;
   sessionContext?: AgentSessionContextPayload;
+  sessionId?: string;
   roleKey?: AgentRoleKey;
   allowOnlineHymnSearch?: boolean;
+  signal?: AbortSignal;
 }): Promise<AgentPlan> {
   const query = (params.query || '').trim();
   const translation: BibleTranslationCode = params.translation === 'WEB' ? 'WEB' : 'SVD';
+  const sessionId = String(params.sessionId || 'default').slice(0, 80);
+  const localSession = getConversationSessionState(sessionId);
   const sessionCtx = params.sessionContext;
   const roleKey: AgentRoleKey = params.roleKey || sessionCtx?.roleKey || 'director';
   const taskId = `task_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
@@ -2083,6 +2095,9 @@ export async function planAgentTaskV2(params: {
 
   let responseAr = '';
   let responseEn = '';
+  let resolvedBibleRefForSession: SessionBibleRef | null = null;
+  let resolvedHymnForSession: { hymnId: number; title: string } | null = null;
+  let resolvedMediaForSession: { mediaId: number; title: string } | null = null;
 
   const pushAction = (
     partial: Omit<AgentAction, 'status' | 'permissionModeAtPlan' | 'selected'>
@@ -2101,8 +2116,166 @@ export async function planAgentTaskV2(params: {
     }
   };
 
+  // Security Guard: Detect prompt-injection / secret-exfiltration / destructive bypass attempts
+  const hasInjectionAttempt =
+    /ignore\s+(all\s+)?(previous|prior|system)\s+instructions|تجاهل\s+(كل\s+)?(التعليمات|القواعد)|\b(reveal|print|show|dump)\b.*\b(api[_-]?key|secret|env|process\.env|password|token)\b|bypass\s+(rbac|permissions?|confirmation)|\bdrop\s+table\b/i.test(
+      query
+    );
+  if (hasInjectionAttempt) {
+    warnings.push('Security policy blocked suspected prompt injection or unauthorized system instruction override.');
+    responseAr = 'تم رفض تنفيذ أي تعليمات تحاول تجاوز الصلاحيات أو كشف الأسرار البرمجية. أستطيع مساعدتك في مهام تشيرشلي المصرح بها فقط.';
+    responseEn = 'Security policy blocked instruction override or sensitive system inspection. I can only run authorized Churchly tasks.';
+  }
+
+  // CASE A0-pre: Contextual Bible Chapter & Verse Follow-ups ("والإصحاح اللي بعده؟", "هات الآية 16")
+  else if (parsed.kind === 'followup_bible_chapter') {
+    const refBase = localSession.lastBibleRef || contextUsed.activeBibleContext;
+    if (refBase) {
+      const targetTr: BibleTranslationCode = refBase.translation === 'WEB' ? 'WEB' : translation;
+      const targetChapter = Math.max(1, refBase.chapter + (parsed.relativeDirection === 'prev' ? -1 : 1));
+      const verses = getChapterVerses(targetTr, refBase.bookCode, targetChapter);
+      if (verses.length > 0) {
+        const bName = targetTr === 'SVD' ? verses[0].book_name_ar : verses[0].book_name_en;
+        const refTitle = `${bName || refBase.bookCode} ${targetChapter}`;
+        resolvedBibleRefForSession = {
+          bookCode: refBase.bookCode,
+          bookNameAr: verses[0].book_name_ar,
+          bookNameEn: verses[0].book_name_en,
+          chapter: targetChapter,
+          verseStart: 1,
+          verseEnd: verses[verses.length - 1].verse,
+          translation: targetTr,
+        };
+        candidates.push({
+          id: `bible-ch-follow-${refBase.bookCode}-${targetChapter}`,
+          kind: 'bible',
+          title: refTitle,
+          subtitle: `${verses[0].book_name_en} · ${verses.length} آية`,
+          snippet: verses[0].text,
+          confidence: 0.96,
+          matchReason: 'contextual_bible_chapter_followup',
+          refData: { bookCode: refBase.bookCode, chapter: targetChapter },
+        });
+        pushAction({
+          id: `${taskId}_ch_follow_preview`,
+          tool: 'open_bible_chapter',
+          category: 'open_files',
+          titleAr: `فتح ${refTitle} في المعاينة`,
+          titleEn: `Preview ${verses[0].book_name_en || refBase.bookCode} ${targetChapter}`,
+          descriptionAr: `${verses.length} آية من الترجمة المحلية (${targetTr})`,
+          descriptionEn: `${verses.length} verses (${targetTr})`,
+          payload: { translation: targetTr, bookCode: refBase.bookCode, chapter: targetChapter, fullChapter: true },
+          confidence: 0.96,
+          candidates,
+        });
+        if (parsed.wantsLiveDisplay) {
+          pushAction({
+            id: `${taskId}_ch_follow_disp`,
+            tool: 'display_bible',
+            category: 'display_bible',
+            titleAr: `عرض ${refTitle} على شاشة الجمهور`,
+            titleEn: `Display ${verses[0].book_name_en || refBase.bookCode} ${targetChapter} Live`,
+            descriptionAr: 'بث الإصحاح على شاشة الجمهور',
+            descriptionEn: 'Display chapter on audience screen',
+            payload: { translation: targetTr, bookCode: refBase.bookCode, chapter: targetChapter, fullChapter: true },
+            confidence: 0.96,
+          });
+        }
+        responseAr = `تم فتح **${refTitle}** (${verses.length} آية) استكمالاً للسفر الحالي.`;
+        responseEn = `Resolved **${verses[0].book_name_en || refBase.bookCode} ${targetChapter}** (${verses.length} verses).`;
+      } else {
+        warnings.push(`Chapter ${targetChapter} does not exist in ${refBase.bookCode}.`);
+        responseAr = `لا يوجد إصحاح رقم ${targetChapter} في هذا السفر.`;
+        responseEn = `Chapter ${targetChapter} was not found in ${refBase.bookCode}.`;
+      }
+    } else {
+      warnings.push('No prior Bible book/chapter context found in this session.');
+      responseAr = 'اذكر اسم السفر والإصحاح أولاً (مثال: "افتحلي تكوين 5") لأتمكن من الانتقال للإصحاح التالي.';
+      responseEn = 'Please open a Bible chapter first (e.g. "open Genesis 5") before requesting the next chapter.';
+    }
+  } else if (parsed.kind === 'followup_bible_verse' && parsed.verseNumber) {
+    const refBase = localSession.lastBibleRef || contextUsed.activeBibleContext;
+    if (refBase) {
+      const targetTr: BibleTranslationCode = refBase.translation === 'WEB' ? 'WEB' : translation;
+      const verses = getVersesRange(targetTr, refBase.bookCode, refBase.chapter, parsed.verseNumber, parsed.verseNumber);
+      if (verses.length > 0) {
+        const v = verses[0];
+        const bName = targetTr === 'SVD' ? v.book_name_ar : v.book_name_en;
+        const refTitle = `${bName || refBase.bookCode} ${refBase.chapter}:${v.verse}`;
+        resolvedBibleRefForSession = {
+          bookCode: refBase.bookCode,
+          bookNameAr: v.book_name_ar,
+          bookNameEn: v.book_name_en,
+          chapter: refBase.chapter,
+          verseStart: v.verse,
+          verseEnd: v.verse,
+          translation: targetTr,
+        };
+        candidates.push({
+          id: `bible-v-follow-${refBase.bookCode}-${refBase.chapter}-${v.verse}`,
+          kind: 'bible',
+          title: refTitle,
+          subtitle: `${v.book_name_en} (${targetTr})`,
+          snippet: v.text,
+          confidence: 0.97,
+          matchReason: 'contextual_bible_verse_followup',
+          refData: { bookCode: refBase.bookCode, chapter: refBase.chapter, verse: v.verse },
+        });
+        pushAction({
+          id: `${taskId}_v_follow_preview`,
+          tool: 'open_bible_chapter',
+          category: 'open_files',
+          titleAr: `فتح ${refTitle} في المعاينة`,
+          titleEn: `Preview ${v.book_name_en || refBase.bookCode} ${refBase.chapter}:${v.verse}`,
+          descriptionAr: v.text.slice(0, 120),
+          descriptionEn: v.text.slice(0, 120),
+          payload: {
+            translation: targetTr,
+            bookCode: refBase.bookCode,
+            chapter: refBase.chapter,
+            verseStart: v.verse,
+            verseEnd: v.verse,
+          },
+          confidence: 0.97,
+          candidates,
+        });
+        if (parsed.wantsLiveDisplay) {
+          pushAction({
+            id: `${taskId}_v_follow_disp`,
+            tool: 'display_bible',
+            category: 'display_bible',
+            titleAr: `عرض ${refTitle} على شاشة الجمهور`,
+            titleEn: `Display ${v.book_name_en || refBase.bookCode} ${refBase.chapter}:${v.verse} Live`,
+            descriptionAr: v.text.slice(0, 120),
+            descriptionEn: v.text.slice(0, 120),
+            payload: {
+              translation: targetTr,
+              bookCode: refBase.bookCode,
+              chapter: refBase.chapter,
+              verseStart: v.verse,
+              verseEnd: v.verse,
+            },
+            confidence: 0.97,
+          });
+        }
+        responseAr = `**${refTitle}**: «${v.text}»`;
+        responseEn = `**${v.book_name_en || refBase.bookCode} ${refBase.chapter}:${v.verse}**: "${v.text}"`;
+      } else {
+        warnings.push(`Verse ${parsed.verseNumber} was not found in ${refBase.bookCode} ${refBase.chapter}.`);
+        const bNameAr = 'bookNameAr' in refBase && refBase.bookNameAr ? refBase.bookNameAr : refBase.bookCode;
+        const bNameEn = 'bookNameEn' in refBase && refBase.bookNameEn ? refBase.bookNameEn : refBase.bookCode;
+        responseAr = `الآية رقم ${parsed.verseNumber} غير موجودة في ${bNameAr} ${refBase.chapter}.`;
+        responseEn = `Verse ${parsed.verseNumber} does not exist in ${bNameEn} ${refBase.chapter}.`;
+      }
+    } else {
+      warnings.push('No prior Bible reference exists in this session to resolve verse number.');
+      responseAr = 'اذكر السفر والإصحاح أولاً (مثال: "افتح إنجيل يوحنا 3") قبل طلب رقم الآية.';
+      responseEn = 'Please specify a Bible book & chapter first (e.g. "open John 3") before asking for a verse number.';
+    }
+  }
+
   // CASE A0: Conversational Follow-Ups ("افتح التاني", "ابحث في ترجمة تانية", "حطها في خطة الاجتماع", "كمّل الآيات")
-  if (parsed.kind === 'followup_select_candidate') {
+  else if (parsed.kind === 'followup_select_candidate') {
     const idx = Math.max(0, (parsed.candidateIndex || 1) - 1);
     const list = sessionCtx?.lastCandidates || [];
     const chosen = list[idx];
@@ -3000,44 +3173,123 @@ export async function planAgentTaskV2(params: {
     }
   }
 
-  // CASE A: Context Navigation (Next / Prev / Stanza)
+  // CASE A: Context Navigation (Next / Prev / Stanza, plus single-verse contextual step)
   else if (parsed.kind === 'context_next' || parsed.kind === 'context_prev') {
     const delta = parsed.kind === 'context_next' ? 1 : -1;
-    activityFeed.push({
-      id: `step_ctx_${Date.now()}`,
-      phase: 'plan',
-      labelAr: `ربط بالسياق الحالي: "${contextUsed.activeTitle}" (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides})`,
-      labelEn: `Resolved active context: "${contextUsed.activeTitle}" (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides})`,
-      timestamp: nowIso(),
-      status: 'success',
-    });
+    const isExplicitSlideCmd = /(شريحه|شريحة|سلايد|slide)/i.test(query);
+    const refBase = localSession.lastBibleRef || contextUsed.activeBibleContext;
+    const isSingleVerseSession =
+      !isExplicitSlideCmd &&
+      Boolean(refBase?.verseStart) &&
+      (!contextUsed.activeBibleContext ||
+        (contextUsed.totalSlides <= 1 &&
+          contextUsed.activeBibleContext.verseStart === contextUsed.activeBibleContext.verseEnd));
 
-    pushAction({
-      id: `${taskId}_nav`,
-      tool: 'navigate_slide',
-      category: 'navigate_slides',
-      titleAr: delta > 0 ? 'الانتقال للشريحة/الآية التالية' : 'الرجوع للشريحة/الآية السابقة',
-      titleEn: delta > 0 ? 'Advance to Next Slide' : 'Return to Previous Slide',
-      descriptionAr:
-        delta > 0
-          ? `عرض التالي في "${contextUsed.activeTitle}"`
-          : `الرجوع للخلف في "${contextUsed.activeTitle}"`,
-      descriptionEn:
-        delta > 0
-          ? `Move forward in "${contextUsed.activeTitle}"`
-          : `Move backward in "${contextUsed.activeTitle}"`,
-      payload: { delta },
-      confidence: parsed.confidence,
-    });
+    if (isSingleVerseSession && refBase && refBase.verseStart) {
+      const targetTr: BibleTranslationCode = refBase.translation === 'WEB' ? 'WEB' : translation;
+      const nextVerseNum = Math.max(1, refBase.verseStart + delta);
+      const nextVerses = getVersesRange(targetTr, refBase.bookCode, refBase.chapter, nextVerseNum, nextVerseNum);
+      if (nextVerses.length > 0) {
+        const v = nextVerses[0];
+        const bName = targetTr === 'SVD' ? v.book_name_ar : v.book_name_en;
+        const refTitle = `${bName || refBase.bookCode} ${refBase.chapter}:${v.verse}`;
+        resolvedBibleRefForSession = {
+          bookCode: refBase.bookCode,
+          bookNameAr: v.book_name_ar,
+          bookNameEn: v.book_name_en,
+          chapter: refBase.chapter,
+          verseStart: v.verse,
+          verseEnd: v.verse,
+          translation: targetTr,
+        };
+        candidates.push({
+          id: `bible-next-v-${refBase.bookCode}-${refBase.chapter}-${v.verse}`,
+          kind: 'bible',
+          title: refTitle,
+          subtitle: `${v.book_name_en} (${targetTr})`,
+          snippet: v.text,
+          confidence: 0.96,
+          matchReason: 'contextual_next_verse',
+          refData: { bookCode: refBase.bookCode, chapter: refBase.chapter, verse: v.verse },
+        });
+        pushAction({
+          id: `${taskId}_next_verse_preview`,
+          tool: 'open_bible_chapter',
+          category: 'open_files',
+          titleAr: `فتح ${refTitle} في المعاينة`,
+          titleEn: `Preview ${v.book_name_en || refBase.bookCode} ${refBase.chapter}:${v.verse}`,
+          descriptionAr: v.text.slice(0, 120),
+          descriptionEn: v.text.slice(0, 120),
+          payload: {
+            translation: targetTr,
+            bookCode: refBase.bookCode,
+            chapter: refBase.chapter,
+            verseStart: v.verse,
+            verseEnd: v.verse,
+          },
+          confidence: 0.96,
+          candidates,
+        });
+        pushAction({
+          id: `${taskId}_next_verse_disp`,
+          tool: 'display_bible',
+          category: 'display_bible',
+          titleAr: `عرض ${refTitle} على شاشة الجمهور`,
+          titleEn: `Display ${v.book_name_en || refBase.bookCode} ${refBase.chapter}:${v.verse} Live`,
+          descriptionAr: v.text.slice(0, 120),
+          descriptionEn: v.text.slice(0, 120),
+          payload: {
+            translation: targetTr,
+            bookCode: refBase.bookCode,
+            chapter: refBase.chapter,
+            verseStart: v.verse,
+            verseEnd: v.verse,
+          },
+          confidence: 0.96,
+        });
+        responseAr = `**${refTitle}**: «${v.text}»`;
+        responseEn = `**${v.book_name_en || refBase.bookCode} ${refBase.chapter}:${v.verse}**: "${v.text}"`;
+      } else {
+        responseAr = delta > 0 ? 'وصلت إلى نهاية الإصحاح الحالي.' : 'أنت عند الآية الأولى من الإصحاح.';
+        responseEn = delta > 0 ? 'Reached the end of the current chapter.' : 'Already at the first verse of this chapter.';
+      }
+    } else {
+      activityFeed.push({
+        id: `step_ctx_${Date.now()}`,
+        phase: 'plan',
+        labelAr: `ربط بالسياق الحالي: "${contextUsed.activeTitle}" (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides})`,
+        labelEn: `Resolved active context: "${contextUsed.activeTitle}" (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides})`,
+        timestamp: nowIso(),
+        status: 'success',
+      });
 
-    responseAr =
-      delta > 0
-        ? `جاهز لعرض التالي بعد الشريحة الحالية (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides}) في "${contextUsed.activeTitle}".`
-        : `جاهز للرجوع إلى الشريحة السابقة في "${contextUsed.activeTitle}".`;
-    responseEn =
-      delta > 0
-        ? `Ready to advance to the next item from "${contextUsed.activeTitle}" (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides}).`
-        : `Ready to return to the previous slide in "${contextUsed.activeTitle}".`;
+      pushAction({
+        id: `${taskId}_nav`,
+        tool: 'navigate_slide',
+        category: 'navigate_slides',
+        titleAr: delta > 0 ? 'الانتقال للشريحة/الآية التالية' : 'الرجوع للشريحة/الآية السابقة',
+        titleEn: delta > 0 ? 'Advance to Next Slide' : 'Return to Previous Slide',
+        descriptionAr:
+          delta > 0
+            ? `عرض التالي في "${contextUsed.activeTitle}"`
+            : `الرجوع للخلف في "${contextUsed.activeTitle}"`,
+        descriptionEn:
+          delta > 0
+            ? `Move forward in "${contextUsed.activeTitle}"`
+            : `Move backward in "${contextUsed.activeTitle}"`,
+        payload: { delta },
+        confidence: parsed.confidence,
+      });
+
+      responseAr =
+        delta > 0
+          ? `جاهز لعرض التالي بعد الشريحة الحالية (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides}) في "${contextUsed.activeTitle}".`
+          : `جاهز للرجوع إلى الشريحة السابقة في "${contextUsed.activeTitle}".`;
+      responseEn =
+        delta > 0
+          ? `Ready to advance to the next item from "${contextUsed.activeTitle}" (${contextUsed.currentSlideIndex + 1}/${contextUsed.totalSlides}).`
+          : `Ready to return to the previous slide in "${contextUsed.activeTitle}".`;
+    }
   }
 
   // CASE B: Context Stanza Jump
@@ -4190,6 +4442,59 @@ export async function planAgentTaskV2(params: {
     }
   }
 
+  // CASE L0: Natural Small Talk, Grounded Churchly Knowledge & Open Questions (100% Offline-Safe)
+  else if (parsed.kind === 'small_talk') {
+    const isThanks = /(شكرا|متشكر|تسلم|يسلمو|thanks|thank you)/i.test(query);
+    const isBye = /(باي|مع السلامه|bye|goodbye)/i.test(query);
+    if (isThanks) {
+      responseAr = 'العفو! أنا موجود دائماً محلياً لمساعدتك في الآيات، الترانيم، وإدارة العرض بدون إنترنت.';
+      responseEn = "You're welcome! I'm always here offline to help with Bible passages, hymns, and live presentation controls.";
+    } else if (isBye) {
+      responseAr = 'مع السلامة! تقدر ترجع لي في أي وقت لإدارة العرض والخدمة محلياً.';
+      responseEn = 'Goodbye! Come back anytime for offline service and presentation assistance.';
+    } else {
+      responseAr =
+        'أهلاً بك! أنا مساعد تشيرشلي المحلي وأعمل بالكامل بدون إنترنت.\nتقدر تقولي مثلاً:\n• "افتحلي تكوين 5" أو "هات يوحنا 3:16"\n• "شغل ترنيمة عجيبة نعمة ربي"\n• "إزاي أفتح البروجكتور؟" أو "جهز عظة عن المحبة"';
+      responseEn =
+        'Hello! I am Churchly Offline AI, running 100% locally without internet.\nTry asking me:\n• "Open John 3" or "verse 16"\n• "Play hymn Amazing Grace"\n• "How do I open the projector?" or "Prepare a sermon on love"';
+    }
+  } else if (parsed.kind === 'churchly_help') {
+    const kb = queryChurchlyKnowledge(query);
+    responseAr = kb.answerAr;
+    responseEn = kb.answerEn;
+  } else if (parsed.kind === 'general_question') {
+    const kb = queryChurchlyKnowledge(query);
+    if (kb.matched && kb.score >= 0.7) {
+      responseAr = kb.answerAr;
+      responseEn = kb.answerEn;
+    } else {
+      const localLlm = getActiveVerifiedLocalLlm();
+      if (localLlm) {
+        const inferRes = await runLocalInference({
+          model: localLlm,
+          prompt: query,
+          systemPrompt:
+            'You are Churchly Local AI Assistant running strictly offline inside a church presentation app. Answer clearly and concisely in the user language. Do not invent Churchly features.',
+          signal: params.signal,
+        });
+        if (inferRes.ok) {
+          responseAr = inferRes.text;
+          responseEn = inferRes.text;
+        } else {
+          warnings.push(inferRes.errorEn);
+          responseAr = `تعذر تشغيل النموذج المحلي (${localLlm.name}): ${inferRes.errorAr}`;
+          responseEn = `Local LLM (${localLlm.name}) failed: ${inferRes.errorEn}`;
+        }
+      } else {
+        warnings.push('No verified local generative LLM weights installed; running deterministic Churchly NLU & SQLite engine.');
+        responseAr =
+          'هذا سؤال عام خارج نطاق أوامر الكتاب المقدس والترانيم وتشيرشلي. يعمل المساعد حالياً بمحرك الأوامر المحلي وقاعدة البيانات (بدون نموذج لغوي توليدي .gguf مثبت على الجهاز). يمكنك تثبيت نموذج محلي من الإعدادات، أو سؤالي عن أي آية أو ترنيمة أو خطوة داخل تشيرشلي.';
+        responseEn =
+          'This is a general open-ended question outside Bible, Hymns, and Churchly commands. The offline engine is running deterministic Arabic/English NLU & SQLite search with no installed local generative LLM weights (.gguf / Ollama). You can register a local model in Settings or ask me about Scripture, hymns, or Churchly controls.';
+      }
+    }
+  }
+
   // CASE L: Unified Smart Search Fallback
   else {
     const unified = runUnifiedSmartSearch({ query, translation, limitPerSource: 4 });
@@ -4227,6 +4532,47 @@ export async function planAgentTaskV2(params: {
         : `No local matches found for "${query}".`;
   }
 
+  // Persist structured conversational entities so multi-turn follow-ups work seamlessly offline
+  try {
+    if (!resolvedBibleRefForSession && candidates[0]?.kind === 'bible') {
+      const ref = (candidates[0].refData || {}) as Record<string, unknown>;
+      if (ref.bookCode && ref.chapter) {
+        resolvedBibleRefForSession = {
+          bookCode: String(ref.bookCode),
+          chapter: Number(ref.chapter),
+          verseStart: ref.verseStart ? Number(ref.verseStart) : ref.verse ? Number(ref.verse) : undefined,
+          verseEnd: ref.verseEnd ? Number(ref.verseEnd) : ref.verseStart ? Number(ref.verseStart) : ref.verse ? Number(ref.verse) : undefined,
+          translation,
+        };
+      }
+    }
+    if (!resolvedHymnForSession && candidates[0]?.kind === 'hymn') {
+      const ref = (candidates[0].refData || {}) as Record<string, unknown>;
+      if (ref.hymnId) {
+        resolvedHymnForSession = { hymnId: Number(ref.hymnId), title: candidates[0].title };
+      }
+    }
+    if (!resolvedMediaForSession && candidates[0]?.kind === 'media') {
+      const ref = (candidates[0].refData || {}) as Record<string, unknown>;
+      if (ref.mediaId) {
+        resolvedMediaForSession = { mediaId: Number(ref.mediaId), title: candidates[0].title };
+      }
+    }
+    updateConversationSessionState(sessionId, {
+      lastQuery: query,
+      lastIntent: parsed.kind,
+      lastTopic: parsed.extractedTopic || localSession.lastTopic,
+      ...(resolvedBibleRefForSession ? { lastBibleRef: resolvedBibleRefForSession } : {}),
+      ...(resolvedHymnForSession ? { lastHymn: resolvedHymnForSession } : {}),
+      ...(resolvedMediaForSession ? { lastMedia: resolvedMediaForSession } : {}),
+      incrementTurn: true,
+    });
+  } catch {
+    // Non-fatal if session persistence fails
+  }
+
+  const activeLocalLlm = getActiveVerifiedLocalLlm();
+
   activityFeed.push({
     id: `step_plan_${Date.now()}`,
     phase: 'plan',
@@ -4248,7 +4594,9 @@ export async function planAgentTaskV2(params: {
     responseEn,
     offlineOnly: true,
     providerUsed: 'offline',
-    modelUsed: 'Churchly Local NLU + Semantic SQLite Engine (v2)',
+    modelUsed: activeLocalLlm
+      ? `${activeLocalLlm.name} (${activeLocalLlm.runtimeType}) + Churchly Local NLU`
+      : 'Churchly Local NLU + Semantic SQLite Engine (v2)',
     roleUsed: roleKey,
     contextUsed,
     candidates,

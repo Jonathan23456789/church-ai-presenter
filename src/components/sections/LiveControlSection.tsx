@@ -1,30 +1,13 @@
 import React, { useState } from 'react';
-import {
-  Edit3,
-  LayoutDashboard,
-  ListChecks,
-  Monitor,
-  Palette,
-  Save,
-  Sparkles,
-  X,
-  Zap,
-} from 'lucide-react';
+import { ArrowLeft, Save, X } from 'lucide-react';
 import { DashboardView } from '../DashboardView';
 import { QuickServiceWorkspace } from '../QuickServiceWorkspace';
-import { ServicePlannerView } from '../ServicePlannerView';
-import { MultiDisplayPanel } from '../MultiDisplayPanel';
-import { VoiceAssistantView } from '../VoiceAssistantView';
-import { openStageWindow, type DetectedDisplayInfo } from '../../hooks/usePresentationSync';
-import { AnimatedModal, AnimatedTabBar, SectionTransition } from '../ui/MotionPrimitives';
+import { type DetectedDisplayInfo } from '../../hooks/usePresentationSync';
+import { AnimatedModal, SectionTransition } from '../ui/MotionPrimitives';
 import { useToast } from '../ui/ToastProvider';
 import type {
-  AIMode,
-  AgentRoleKey,
-  AiRequestStatus,
   BibleTranslationCode,
   BibleVerse,
-  DisplayConfig,
   Hymn,
   MediaItem,
   PresentationState,
@@ -32,7 +15,7 @@ import type {
   UILanguage,
 } from '../../shared/types';
 
-export type LiveSubTab = 'console' | 'servicePlanner' | 'quickService' | 'displays' | 'voice';
+export type LiveSubTab = 'console' | 'quickService';
 
 interface LiveControlSectionProps {
   lang: UILanguage;
@@ -40,16 +23,6 @@ interface LiveControlSectionProps {
   subTab: LiveSubTab;
   onChangeSubTab: (tab: LiveSubTab) => void;
   defaultTranslation: BibleTranslationCode;
-  aiMode: AIMode;
-  aiModel?: string;
-  userRole?: AgentRoleKey;
-  allowOnlineHymnDiscovery?: boolean;
-  autoOnlineHymnFallback?: boolean;
-  aiStatus?: AiRequestStatus | null;
-  onChangeAIMode: (mode: AIMode) => void;
-  onChangeAIModel?: (model: string) => void;
-  onChangeUserRole?: (role: AgentRoleKey) => void;
-  onToggleOnlineHymnDiscovery?: (val: boolean) => void;
   onNext: () => void;
   onPrev: () => void;
   onGoto: (index: number) => void;
@@ -83,18 +56,10 @@ interface LiveControlSectionProps {
   onClearPlaylist: () => void;
   onEditLiveSlide: (slideIndex: number, patch: { title?: string; subtitle?: string; body?: string; secondaryBody?: string }) => void;
   onEditPreviewSlide: (slideIndex: number, patch: { title?: string; subtitle?: string; body?: string; secondaryBody?: string }) => void;
-  onUpdateDisplayConfig: (patch: Partial<DisplayConfig>) => void;
-  onSendPreviewToSecondary: () => void;
-  onControlSecondary: (updates: { isPresenting?: boolean; isBlackScreen?: boolean; delta?: number }) => void;
-  onClearSecondary: () => void;
-  onJumpToBible: () => void;
-  onJumpToHymns: () => void;
-  onJumpToThemes: () => void;
-  onNavigateAppView?: (
-    section: 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings',
-    subTab?: string
-  ) => void;
-  onRefreshPresentation?: () => void;
+  onJumpToBible?: () => void;
+  onJumpToHymns?: () => void;
+  onJumpToThemes?: () => void;
+  onOpenAiAssistant: () => void;
 }
 
 export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
@@ -103,16 +68,6 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
   subTab,
   onChangeSubTab,
   defaultTranslation,
-  aiMode,
-  aiModel,
-  userRole,
-  allowOnlineHymnDiscovery,
-  autoOnlineHymnFallback,
-  aiStatus,
-  onChangeAIMode,
-  onChangeAIModel,
-  onChangeUserRole,
-  onToggleOnlineHymnDiscovery,
   onNext,
   onPrev,
   onGoto,
@@ -140,15 +95,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
   onClearPlaylist,
   onEditLiveSlide,
   onEditPreviewSlide,
-  onUpdateDisplayConfig,
-  onSendPreviewToSecondary,
-  onControlSecondary,
-  onClearSecondary,
-  onJumpToBible,
-  onJumpToHymns,
-  onJumpToThemes,
-  onNavigateAppView,
-  onRefreshPresentation,
+  onOpenAiAssistant,
 }) => {
   const { pushToast } = useToast();
   const [editTarget, setEditTarget] = useState<'live' | 'preview' | null>(null);
@@ -192,141 +139,26 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
     setEditTarget(null);
   };
 
-  const tabs: Array<{ id: LiveSubTab; label: string; icon: typeof LayoutDashboard; testId: string }> = [
-    {
-      id: 'console',
-      label: lang === 'ar' ? 'لوحة البث المباشر' : 'Live Control',
-      icon: LayoutDashboard,
-      testId: 'live-subtab-console',
-    },
-    {
-      id: 'servicePlanner',
-      label: lang === 'ar' ? 'مخطط الخدمة (Planner)' : 'Service Planner',
-      icon: ListChecks,
-      testId: 'live-subtab-servicePlanner',
-    },
-    {
-      id: 'quickService',
-      label: lang === 'ar' ? 'وضع الخدمة السريع' : 'Quick Service Mode',
-      icon: Zap,
-      testId: 'live-subtab-quickService',
-    },
-    {
-      id: 'displays',
-      label: lang === 'ar' ? 'تعدد الشاشات والبروجكتور' : 'Displays & Outputs',
-      icon: Monitor,
-      testId: 'live-subtab-displays',
-    },
-    {
-      id: 'voice',
-      label: lang === 'ar' ? 'المساعد الذكي للخدمة' : 'AI Service Assistant',
-      icon: Sparkles,
-      testId: 'live-subtab-voice',
-    },
-  ];
-
   return (
-    <div className="space-y-5">
-      {/* Sub-view Bar + Quick Live/Preview Inline Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <AnimatedTabBar
-          layoutId="churchly-live-subtabs"
-          tabs={tabs}
-          activeId={subTab}
-          onChange={onChangeSubTab}
-        />
-
-        {subTab === 'console' && (
-          <div className="flex flex-wrap items-center gap-2">
-            {liveSlide &&
-              (liveSlide.itemType === 'bible' ||
-                liveSlide.itemType === 'hymn' ||
-                liveSlide.itemType === 'custom' ||
-                liveSlide.itemType === 'audio') && (
-                <button
-                  type="button"
-                  onClick={() => openEditor('live')}
-                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                  <span>{lang === 'ar' ? 'تعديل نص المباشر' : 'Edit Live Text'}</span>
-                </button>
-              )}
-
-            {previewSlide &&
-              (previewSlide.itemType === 'bible' ||
-                previewSlide.itemType === 'hymn' ||
-                previewSlide.itemType === 'custom' ||
-                previewSlide.itemType === 'audio') && (
-                <button
-                  type="button"
-                  onClick={() => openEditor('preview')}
-                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
-                  <span>{lang === 'ar' ? 'تعديل نص المعاينة' : 'Edit Preview Text'}</span>
-                </button>
-              )}
-
-            <button
-              type="button"
-              onClick={onJumpToThemes}
-              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Palette className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-              <span>{lang === 'ar' ? 'الخلفيات والخطوط' : 'Background & Theme'}</span>
-            </button>
-          </div>
-        )}
-      </div>
+    <div className="space-y-4">
+      {subTab === 'quickService' && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 studio-surface rounded-xl">
+          <span className="text-xs font-semibold text-[var(--accent-ink)]">
+            {lang === 'ar' ? 'وضع الخدمة السريع نشط' : 'Quick Service Mode Active'}
+          </span>
+          <button
+            type="button"
+            onClick={() => onChangeSubTab('console')}
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+            <span>{lang === 'ar' ? 'العودة للتحكم المباشر' : 'Back to Direct Control'}</span>
+          </button>
+        </div>
+      )}
 
       <SectionTransition transitionKey={subTab}>
-        {subTab === 'console' && (
-          <DashboardView
-            lang={lang}
-            state={state}
-            defaultTranslation={defaultTranslation}
-            onNext={onNext}
-            onPrev={onPrev}
-            onGoto={onGoto}
-            onUpdateControls={onUpdateControls}
-            onConfirmSuggestion={onConfirmSuggestion}
-            onDismissSuggestion={onDismissSuggestion}
-            onPresentBibleVerse={onPresentBibleVerse}
-            onPreviewBibleVerse={onPreviewBibleVerse}
-            onPresentHymn={onPresentHymn}
-            onPreviewHymn={onPreviewHymn}
-            onOpenProjector={() => onOpenProjector('primary')}
-            onCloseProjector={() => onCloseProjector('all')}
-            onFullscreenProjector={() => onFullscreenProjector('primary')}
-            onControlVideo={onControlVideo}
-            onGotoPreview={onGotoPreview}
-            onSendPreviewLive={onSendPreviewLive}
-            onClearPreview={onClearPreview}
-            onAddPlaylistCue={onAddPlaylistCue}
-            onActivatePlaylistCue={onActivatePlaylistCue}
-            onMovePlaylistCue={onMovePlaylistCue}
-            onRemovePlaylistCue={onRemovePlaylistCue}
-            onClearPlaylist={onClearPlaylist}
-            onNavigateTab={(target) => {
-              if (target === 'bible') onJumpToBible();
-              else if (target === 'hymns') onJumpToHymns();
-              else if (target === 'voice') onChangeSubTab('voice');
-              else if (target === 'presentation') onJumpToThemes();
-              else if (target === 'remote') onChangeSubTab('displays');
-            }}
-          />
-        )}
-
-        {subTab === 'servicePlanner' && (
-          <ServicePlannerView
-            lang={lang}
-            onRefreshPresentation={() => onRefreshPresentation?.()}
-            onOpenStageDisplay={() => openStageWindow()}
-          />
-        )}
-
-        {subTab === 'quickService' && (
+        {subTab === 'quickService' ? (
           <QuickServiceWorkspace
             lang={lang}
             state={state}
@@ -357,41 +189,27 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
             onEditLiveSlide={onEditLiveSlide}
             onEditPreviewSlide={onEditPreviewSlide}
           />
-        )}
-
-        {subTab === 'displays' && (
-          <MultiDisplayPanel
+        ) : (
+          <DashboardView
             lang={lang}
             state={state}
-            onOpenProjector={onOpenProjector}
-            onFullscreenProjector={onFullscreenProjector}
-            onCloseProjector={onCloseProjector}
-            onUpdateDisplayConfig={onUpdateDisplayConfig}
-            onSendPreviewToSecondary={onSendPreviewToSecondary}
-            onControlSecondary={onControlSecondary}
-            onClearSecondary={onClearSecondary}
-          />
-        )}
-
-        {subTab === 'voice' && (
-          <VoiceAssistantView
-            lang={lang}
-            state={state}
-            defaultTranslation={defaultTranslation}
-            aiMode={aiMode}
-            aiModel={aiModel}
-            userRole={userRole}
-            allowOnlineHymnDiscovery={allowOnlineHymnDiscovery}
-            autoOnlineHymnFallback={autoOnlineHymnFallback}
-            aiStatus={aiStatus}
+            onNext={onNext}
+            onPrev={onPrev}
+            onGoto={onGoto}
             onUpdateControls={onUpdateControls}
             onConfirmSuggestion={onConfirmSuggestion}
             onDismissSuggestion={onDismissSuggestion}
-            onChangeAIMode={onChangeAIMode}
-            onChangeAIModel={onChangeAIModel}
-            onChangeUserRole={onChangeUserRole}
-            onToggleOnlineHymnDiscovery={onToggleOnlineHymnDiscovery}
-            onNavigateAppView={onNavigateAppView}
+            onControlVideo={onControlVideo}
+            onGotoPreview={onGotoPreview}
+            onSendPreviewLive={onSendPreviewLive}
+            onClearPreview={onClearPreview}
+            onAddPlaylistCue={onAddPlaylistCue}
+            onActivatePlaylistCue={onActivatePlaylistCue}
+            onMovePlaylistCue={onMovePlaylistCue}
+            onRemovePlaylistCue={onRemovePlaylistCue}
+            onClearPlaylist={onClearPlaylist}
+            onOpenEditor={openEditor}
+            onOpenAiAssistant={onOpenAiAssistant}
           />
         )}
       </SectionTransition>

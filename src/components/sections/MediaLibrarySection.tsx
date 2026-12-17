@@ -1,6 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, Eye, FolderOpen, History, ListPlus, MonitorPlay, Star } from 'lucide-react';
+import {
+  Calendar,
+  Eye,
+  FolderOpen,
+  History,
+  LayoutTemplate,
+  ListChecks,
+  ListPlus,
+  Megaphone,
+  MonitorPlay,
+  Star,
+} from 'lucide-react';
+import { openStageWindow } from '../../hooks/usePresentationSync';
 import { MediaCenterView } from '../MediaCenterView';
+import { ServicePlannerView } from '../ServicePlannerView';
 import { HistoryView } from '../HistoryView';
 import { ChurchCalendarView } from '../ChurchCalendarView';
 import { AnimatedTabBar, SectionTransition } from '../ui/MotionPrimitives';
@@ -8,16 +21,19 @@ import { useToast } from '../ui/ToastProvider';
 import type { ActiveAudioTrack } from '../media/AudioPlayerView';
 import type { Hymn, MediaItem, ServicePlaylistItem, UILanguage } from '../../shared/types';
 
-type MediaLibSubTab = 'files' | 'calendar' | 'savedHymns' | 'history';
+export type MediaLibSubTab = 'files' | 'planner' | 'calendar' | 'savedHymns' | 'history';
 
 interface MediaLibrarySectionProps {
   lang: UILanguage;
+  subTab?: MediaLibSubTab;
+  onChangeSubTab?: (tab: MediaLibSubTab) => void;
   onRefreshPresentation: () => void;
   onPreviewMedia: (item: MediaItem, slideIndex?: number) => void;
   onAddPlaylistCue: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
   onReplayHistory: (item: { item_type: string; payload_json: string }) => void;
   onPresentHymn: (hymn: Hymn) => void;
   onPreviewHymn: (hymn: Hymn) => void;
+  onOpenPresentationsTab?: (tab: 'announcements' | 'templatesStudio') => void;
   // Background audio props
   activeAudioTrack: ActiveAudioTrack | null;
   audioPlaying: boolean;
@@ -43,12 +59,15 @@ interface MediaLibrarySectionProps {
 
 export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
   lang,
+  subTab: controlledSubTab,
+  onChangeSubTab,
   onRefreshPresentation,
   onPreviewMedia,
   onAddPlaylistCue,
   onReplayHistory,
   onPresentHymn,
   onPreviewHymn,
+  onOpenPresentationsTab,
   activeAudioTrack,
   audioPlaying,
   audioTime,
@@ -71,7 +90,10 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
   onPrevAudio,
 }) => {
   const { pushToast } = useToast();
-  const [subTab, setSubTab] = useState<MediaLibSubTab>('files');
+  const [internalSubTab, setInternalSubTab] = useState<MediaLibSubTab>('files');
+  const subTab = controlledSubTab ?? internalSubTab;
+  const setSubTab = onChangeSubTab ?? setInternalSubTab;
+
   const [favoriteHymns, setFavoriteHymns] = useState<Hymn[]>([]);
   const [loadingFavHymns, setLoadingFavHymns] = useState(false);
 
@@ -94,39 +116,78 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
 
   return (
     <div className="space-y-5">
-      <AnimatedTabBar
-        layoutId="churchly-media-library-tabs"
-        activeId={subTab}
-        onChange={setSubTab}
-        tabs={[
-          {
-            id: 'files',
-            testId: 'media-library-subtab-files',
-            icon: FolderOpen,
-            label: lang === 'ar' ? 'الملفات والمجلدات والوسائط' : 'Files, Folders & Media',
-          },
-          {
-            id: 'calendar',
-            testId: 'media-library-subtab-calendar',
-            icon: Calendar,
-            label: lang === 'ar' ? 'التقويم الكنسي' : 'Church Calendar',
-          },
-          {
-            id: 'savedHymns',
-            testId: 'media-library-subtab-savedHymns',
-            icon: Star,
-            label: lang === 'ar' ? 'الترانيم المحفوظة والمفضلة' : 'Saved & Favorite Hymns',
-          },
-          {
-            id: 'history',
-            testId: 'media-library-subtab-history',
-            icon: History,
-            label: lang === 'ar' ? 'سجل العروض والخدمات' : 'Service & Slide History',
-          },
-        ]}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AnimatedTabBar
+          layoutId="churchly-media-library-tabs"
+          activeId={subTab}
+          onChange={setSubTab}
+          tabs={[
+            {
+              id: 'files',
+              testId: 'media-library-subtab-files',
+              icon: FolderOpen,
+              label: lang === 'ar' ? 'الملفات والوسائط' : 'Media & Files',
+            },
+            {
+              id: 'planner',
+              testId: 'media-library-subtab-planner',
+              icon: ListChecks,
+              label: lang === 'ar' ? 'مخطط الخدمة' : 'Service Planner',
+            },
+            {
+              id: 'calendar',
+              testId: 'media-library-subtab-calendar',
+              icon: Calendar,
+              label: lang === 'ar' ? 'التقويم والمناسبات' : 'Calendar & Events',
+            },
+            {
+              id: 'savedHymns',
+              testId: 'media-library-subtab-savedHymns',
+              icon: Star,
+              label: lang === 'ar' ? 'الترانيم المحفوظة' : 'Saved Hymns',
+            },
+            {
+              id: 'history',
+              testId: 'media-library-subtab-history',
+              icon: History,
+              label: lang === 'ar' ? 'سجل الخدمات' : 'History',
+            },
+          ]}
+        />
+
+        {onOpenPresentationsTab && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="library-shortcut-templates"
+              onClick={() => onOpenPresentationsTab('templatesStudio')}
+              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium min-h-[40px] cursor-pointer"
+            >
+              <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>{lang === 'ar' ? 'القوالب' : 'Templates'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="library-shortcut-announcements"
+              onClick={() => onOpenPresentationsTab('announcements')}
+              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium min-h-[40px] cursor-pointer"
+            >
+              <Megaphone className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>{lang === 'ar' ? 'الإعلانات' : 'Announcements'}</span>
+            </button>
+          </div>
+        )}
+      </div>
 
       <SectionTransition transitionKey={subTab}>
+        {subTab === 'planner' && (
+          <ServicePlannerView
+            lang={lang}
+            onRefreshPresentation={onRefreshPresentation}
+            onOpenStageDisplay={() => openStageWindow()}
+          />
+        )}
+
         {subTab === 'calendar' && <ChurchCalendarView lang={lang} />}
 
         {subTab === 'files' && (
@@ -205,7 +266,7 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
                       <button
                         type="button"
                         onClick={() => onPreviewHymn(h)}
-                        className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[var(--accent-secondary)] rounded-lg"
+                        className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-2 min-h-[40px] text-xs text-[var(--accent-secondary)] rounded-lg cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
@@ -224,14 +285,14 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
                           );
                         }}
                         aria-label={`Add ${h.title} to service`}
-                        className="studio-btn-secondary p-1.5 text-[var(--accent-ink)] rounded-lg"
+                        className="studio-btn-secondary p-2 min-h-[40px] text-[var(--accent-ink)] rounded-lg cursor-pointer"
                       >
                         <ListPlus className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onPresentHymn(h)}
-                        className="studio-btn-primary ms-auto inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg"
+                        className="studio-btn-primary ms-auto inline-flex items-center gap-1 px-3 py-2 min-h-[40px] text-xs rounded-lg cursor-pointer"
                       >
                         <MonitorPlay className="w-3.5 h-3.5" />
                         <span>{lang === 'ar' ? 'عرض' : 'Live'}</span>

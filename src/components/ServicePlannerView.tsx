@@ -4,6 +4,7 @@ import {
   ArrowUp,
   BookOpen,
   CheckCircle2,
+  Clock,
   Copy,
   Download,
   FileText,
@@ -14,10 +15,13 @@ import {
   Megaphone,
   Monitor,
   Music,
+  Pause,
   Play,
   Plus,
+  RotateCcw,
   Save,
   Search,
+  Send,
   Trash2,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -29,7 +33,7 @@ import {
   getSectionTypeMeta,
   reorderSections,
 } from '../shared/servicePlannerUtils';
-import { EDITORIAL_EASE } from './ui/MotionPrimitives';
+import { CollapsiblePanel, EDITORIAL_EASE } from './ui/MotionPrimitives';
 import { useToast } from './ui/ToastProvider';
 import type {
   AnnouncementItem,
@@ -108,6 +112,9 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
   const [announcementsList, setAnnouncementsList] = useState<AnnouncementItem[]>([]);
   const [resourceSearch, setResourceSearch] = useState('');
+  const [stageNoteDraft, setStageNoteDraft] = useState('');
+  const [stageTimerMin, setStageTimerMin] = useState(15);
+  const [stageTimerRunning, setStageTimerRunning] = useState(false);
   const [biblePicker, setBiblePicker] = useState<{
     translation: BibleTranslationCode;
     bookCode: string;
@@ -124,6 +131,66 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
 
   const autoSaveTimerRef = useRef<number | null>(null);
   const lastLoadedIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    fetch('/api/stage/state')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.stageDisplay) {
+          setStageNoteDraft(d.stageDisplay.stageNote || '');
+          setStageTimerRunning(Boolean(d.stageDisplay.timerRunning));
+          if (typeof d.stageDisplay.timerDurationSec === 'number' && d.stageDisplay.timerDurationSec > 0) {
+            setStageTimerMin(Math.max(1, Math.round(d.stageDisplay.timerDurationSec / 60)));
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleStageTimer = async (action: 'start' | 'pause' | 'reset') => {
+    try {
+      const res = await fetch('/api/stage/timer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, durationSec: Math.max(60, stageTimerMin * 60), mode: 'countdown' }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setStageTimerRunning(Boolean(updated?.timerRunning));
+        pushToast(
+          action === 'start'
+            ? isAr
+              ? 'تم تشغيل مؤقت المنصة'
+              : 'Stage timer started'
+            : action === 'pause'
+            ? isAr
+              ? 'تم إيقاف مؤقت المنصة مؤقتاً'
+              : 'Stage timer paused'
+            : isAr
+            ? 'تمت إعادة ضبط المؤقت'
+            : 'Stage timer reset',
+          'info'
+        );
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handlePushStageNote = async () => {
+    try {
+      const res = await fetch('/api/stage/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stageNote: stageNoteDraft }),
+      });
+      if (res.ok) {
+        pushToast(isAr ? 'تم إرسال الملاحظة إلى شاشة المنصة' : 'Stage note sent to Stage Display', 'success');
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const loadPlans = useCallback(async () => {
     const params = new URLSearchParams();
@@ -442,6 +509,93 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
           <span>{statusMessage}</span>
         </div>
       )}
+
+      {/* Stage Timer & Private Speaker Note Control (collapsible operator tools) */}
+      <CollapsiblePanel
+        title={isAr ? 'مؤقت المنصة وملاحظات المتكلم الخاصة' : 'Stage Display Timer & Speaker Notes'}
+        subtitle={
+          stageTimerRunning
+            ? isAr
+              ? 'المؤقت يعمل الآن على شاشة المنصة'
+              : 'Stage timer running'
+            : isAr
+            ? 'إرسال تنبيهات للمتكلم والتحكم بالعد التنازلي'
+            : 'Control countdown timer & send private cues to /stage'
+        }
+        icon={Clock}
+        trailing={
+          <span className="font-mono-tabular text-[11px] px-2 py-0.5 rounded bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-[var(--text-secondary)]">
+            {stageTimerMin}m
+          </span>
+        }
+        testId="planner-stage-controls-panel"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-5 flex flex-wrap items-center gap-2">
+            <label className="text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
+              <span>{isAr ? 'المدة (دقيقة):' : 'Minutes:'}</span>
+              <input
+                type="number"
+                min={1}
+                max={180}
+                value={stageTimerMin}
+                onChange={(e) => setStageTimerMin(Math.max(1, Number(e.target.value) || 15))}
+                className="w-16 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
+              />
+            </label>
+            {stageTimerRunning ? (
+              <button
+                type="button"
+                data-testid="stage-timer-pause-btn"
+                onClick={() => handleStageTimer('pause')}
+                className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] cursor-pointer"
+              >
+                <Pause className="w-3.5 h-3.5" />
+                <span>{isAr ? 'إيقاف مؤقت' : 'Pause'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="stage-timer-start-btn"
+                onClick={() => handleStageTimer('start')}
+                className="studio-btn-primary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>{isAr ? 'بدء المؤقت' : 'Start Timer'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="stage-timer-reset-btn"
+              onClick={() => handleStageTimer('reset')}
+              className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs min-h-[40px] cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{isAr ? 'ضبط' : 'Reset'}</span>
+            </button>
+          </div>
+
+          <div className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <input
+              type="text"
+              data-testid="stage-note-input"
+              value={stageNoteDraft}
+              onChange={(e) => setStageNoteDraft(e.target.value)}
+              placeholder={isAr ? 'اكتب ملاحظة خاصة تظهر للمتكلم على شاشة المنصة...' : 'Private cue / speaker note for Stage Display...'}
+              className="flex-1 min-w-[200px] px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] min-h-[40px]"
+            />
+            <button
+              type="button"
+              data-testid="stage-note-send-btn"
+              onClick={handlePushStageNote}
+              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold min-h-[40px] whitespace-nowrap cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>{isAr ? 'إرسال للمنصة' : 'Send to Stage'}</span>
+            </button>
+          </div>
+        </div>
+      </CollapsiblePanel>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Left Sidebar: Saved Plans & Templates */}

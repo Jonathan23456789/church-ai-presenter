@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { BookOpen, Copy, Check, Star, FolderPlus, MonitorPlay, Search, Download, Eye, ListPlus } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BookOpen, Copy, Check, Star, FolderPlus, MonitorPlay, Search, Download, Eye, ListPlus, SlidersHorizontal } from 'lucide-react';
 import { useT } from '../i18n';
 import { useToast } from './ui/ToastProvider';
-import { SectionTransition } from './ui/MotionPrimitives';
+import { CollapsiblePanel, PrevNextPager, SectionTransition } from './ui/MotionPrimitives';
+import { useSequentialNavigation } from '../hooks/useSequentialNavigation';
 import type {
   BibleBook,
   BibleTranslation,
@@ -115,9 +116,51 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
     }
   }, [translation, selectedBook, selectedChapter, compareMode]);
 
-  const currentBookObj = books.find((b) => b.code === selectedBook);
+  const currentBookIdx = books.findIndex((b) => b.code === selectedBook);
+  const currentBookObj = currentBookIdx >= 0 ? books[currentBookIdx] : undefined;
   const currentTranslationObj = translations.find((tr) => tr.code === translation);
   const filteredBooks = books.filter((b) => (testament === 'ALL' ? true : b.testament === testament));
+
+  const maxChapterForBook = currentBookObj?.chapter_count || 1;
+  const canPrevChapter = selectedChapter > 1 || currentBookIdx > 0;
+  const canNextChapter = selectedChapter < maxChapterForBook || (currentBookIdx >= 0 && currentBookIdx < books.length - 1);
+
+  const handlePrevChapter = useCallback(() => {
+    if (selectedChapter > 1) {
+      setSelectedChapter((c) => Math.max(1, c - 1));
+      setSelectedVerseNums([1]);
+      return;
+    }
+    if (currentBookIdx > 0) {
+      const prevBook = books[currentBookIdx - 1];
+      setSelectedBook(prevBook.code);
+      setSelectedChapter(Math.max(1, prevBook.chapter_count || 1));
+      setSelectedVerseNums([1]);
+    }
+  }, [books, currentBookIdx, selectedChapter]);
+
+  const handleNextChapter = useCallback(() => {
+    if (selectedChapter < maxChapterForBook) {
+      setSelectedChapter((c) => c + 1);
+      setSelectedVerseNums([1]);
+      return;
+    }
+    if (currentBookIdx >= 0 && currentBookIdx < books.length - 1) {
+      const nextBook = books[currentBookIdx + 1];
+      setSelectedBook(nextBook.code);
+      setSelectedChapter(1);
+      setSelectedVerseNums([1]);
+    }
+  }, [books, currentBookIdx, maxChapterForBook, selectedChapter]);
+
+  const { swipeHandlers } = useSequentialNavigation({
+    enabled: sidePanel === 'chapter' && !searchResults,
+    canPrev: canPrevChapter,
+    canNext: canNextChapter,
+    onPrev: handlePrevChapter,
+    onNext: handleNextChapter,
+    dir: lang === 'ar' ? 'rtl' : 'ltr',
+  });
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -587,7 +630,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
             )}
           </div>
         ) : (
-          /* Main 3-Column Bible Reader: Books | Chapters | Verses */
+          /* Main 2-Column Bible Reader: Books | Chapters & Verses */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             {/* Books List (3 cols) */}
             <aside className="lg:col-span-3 studio-surface rounded-2xl p-4 flex flex-col">
@@ -597,7 +640,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                     key={tCode}
                     type="button"
                     onClick={() => setTestament(tCode)}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`flex-1 py-2 min-h-[38px] text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       testament === tCode
                         ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-semibold'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -607,7 +650,27 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="overflow-y-auto max-h-[540px] space-y-1 pe-0.5">
+              {/* Quick Book Selector for Compact Screens */}
+              <div className="lg:hidden mb-2">
+                <select
+                  data-testid="bible-mobile-book-select"
+                  value={selectedBook}
+                  aria-label={lang === 'ar' ? 'اختر السفر' : 'Select Bible Book'}
+                  onChange={(e) => {
+                    setSelectedBook(e.target.value);
+                    setSelectedChapter(1);
+                    setSelectedVerseNums([1]);
+                  }}
+                  className="w-full min-h-[44px] bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl px-3 py-2 text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  {filteredBooks.map((book) => (
+                    <option key={book.code} value={book.code}>
+                      {translation === 'SVD' ? book.name_ar : book.name_en} ({book.chapter_count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="hidden lg:block overflow-y-auto max-h-[540px] space-y-1 pe-0.5">
                 {filteredBooks.map((book) => (
                   <button
                     key={book.code}
@@ -631,9 +694,12 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
             </aside>
 
             {/* Chapter Grid + Verses Reader (9 cols) */}
-            <section className="lg:col-span-9 studio-surface rounded-2xl p-5 flex flex-col">
-              {/* Chapters Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[var(--border-hairline)]">
+            <section
+              {...swipeHandlers}
+              className="lg:col-span-9 studio-surface rounded-2xl p-5 flex flex-col space-y-4"
+            >
+              {/* Primary Reader Header & Chapter Prev/Next */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
                 <div>
                   <h3 className="text-base font-bold text-[var(--text-primary)]">
                     {currentBookObj ? (translation === 'SVD' ? currentBookObj.name_ar : currentBookObj.name_en) : selectedBook} —{' '}
@@ -645,21 +711,24 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCombineOnSlide((c) => !c)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      combineOnSlide
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/40 text-[var(--accent-ink)] font-semibold'
-                        : 'studio-btn-secondary'
-                    }`}
-                  >
-                    {combineOnSlide ? t.bible.presentCombined : t.bible.presentSeparate}
-                  </button>
+                  <PrevNextPager
+                    lang={lang}
+                    compact
+                    currentLabel={`${selectedChapter} / ${maxChapterForBook}`}
+                    canPrev={canPrevChapter}
+                    canNext={canNextChapter}
+                    onPrev={handlePrevChapter}
+                    onNext={handleNextChapter}
+                    prevLabel={lang === 'ar' ? 'إصحاح سابق' : 'Prev Ch'}
+                    nextLabel={lang === 'ar' ? 'إصحاح تالي' : 'Next Ch'}
+                    prevTestId="bible-prev-chapter"
+                    nextTestId="bible-next-chapter"
+                  />
+
                   <button
                     type="button"
                     onClick={handlePresentSelected}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <MonitorPlay className="w-3.5 h-3.5" />
                     <span>
@@ -670,43 +739,18 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                     <button
                       type="button"
                       onClick={handlePreviewSelected}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
                     </button>
                   )}
-                  {onAddPlaylistCue && (
-                    <button
-                      type="button"
-                      onClick={handleAddSelectedToPlaylist}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <ListPlus className="w-3.5 h-3.5" />
-                      <span>{lang === 'ar' ? 'للقائمة' : 'Playlist'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onPresentVerses(chapterVerses, translation, 1)}
-                    className="px-3 py-2 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    {t.bible.presentChapter}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportChapter}
-                    aria-label={t.actions.export}
-                    className="p-2 studio-btn-secondary rounded-xl cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                  </button>
                 </div>
               </div>
 
               {/* Chapter Numbers */}
-              <div className="flex flex-wrap gap-1.5 pb-4 mb-4 border-b border-[var(--border-hairline)] max-h-28 overflow-y-auto">
-                {Array.from({ length: currentBookObj?.chapter_count || 1 }, (_, i) => i + 1).map((ch) => (
+              <div className="flex flex-wrap gap-1.5 pb-4 border-b border-[var(--border-hairline)] max-h-28 overflow-y-auto">
+                {Array.from({ length: maxChapterForBook }, (_, i) => i + 1).map((ch) => (
                   <button
                     key={ch}
                     type="button"
@@ -714,7 +758,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                       setSelectedChapter(ch);
                       setSelectedVerseNums([1]);
                     }}
-                    className={`w-8 h-8 text-xs font-mono-tabular rounded-lg border transition-colors cursor-pointer ${
+                    className={`min-w-[34px] h-8 px-1.5 text-xs font-mono-tabular rounded-lg border transition-colors cursor-pointer ${
                       selectedChapter === ch
                         ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold shadow-[var(--shadow-sm)]'
                         : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
@@ -725,37 +769,89 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                 ))}
               </div>
 
-              {/* Recent Bible Usage Quick Links (deduplicated, unboxed editorial style) */}
-              {recentUsage.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-3 mb-3 border-b border-[var(--border-hairline)] text-xs">
-                  <span className="text-[var(--text-muted)] font-medium">
-                    {lang === 'ar' ? 'الأكثر استخداماً:' : 'Recent:'}
-                  </span>
-                  {Array.from(new Map(recentUsage.map((u) => [u.ref_label, u])).values()).map((u, idx, arr) => (
-                    <React.Fragment key={`${u.ref_label}-${idx}`}>
+              {/* Secondary Presentation Options & Recent Passages */}
+              <CollapsiblePanel
+                testId="bible-reader-options-panel"
+                icon={SlidersHorizontal}
+                title={lang === 'ar' ? 'خيارات العرض والمراجع الأخيرة والتصدير' : 'Slide Grouping, Playlist, Export & Recent'}
+                subtitle={
+                  combineOnSlide
+                    ? t.bible.presentCombined
+                    : t.bible.presentSeparate
+                }
+              >
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCombineOnSlide((c) => !c)}
+                      className={`px-3 py-2 min-h-[38px] text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        combineOnSlide
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/40 text-[var(--accent-ink)] font-semibold'
+                          : 'studio-btn-secondary'
+                      }`}
+                    >
+                      {combineOnSlide ? t.bible.presentCombined : t.bible.presentSeparate}
+                    </button>
+                    {onAddPlaylistCue && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedBook(u.book_code);
-                          setSelectedChapter(u.chapter);
-                          setSelectedVerseNums([u.verse_start]);
-                        }}
-                        className="text-[var(--accent-ink)] font-medium hover:underline transition-colors cursor-pointer"
+                        onClick={handleAddSelectedToPlaylist}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        {u.ref_label}{' '}
-                        <span className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
-                          ({u.usage_count}×)
-                        </span>
+                        <ListPlus className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'إضافة للقائمة' : 'Add to Playlist'}</span>
                       </button>
-                      {idx < arr.length - 1 && (
-                        <span className="text-[var(--border-strong)]" aria-hidden="true">
-                          ·
-                        </span>
-                      )}
-                    </React.Fragment>
-                  ))}
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onPresentVerses(chapterVerses, translation, 1)}
+                      className="px-3 py-2 min-h-[38px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {t.bible.presentChapter}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportChapter}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{t.actions.export} TXT</span>
+                    </button>
+                  </div>
+
+                  {recentUsage.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 border-t border-[var(--border-hairline)] text-xs">
+                      <span className="text-[var(--text-muted)] font-medium">
+                        {lang === 'ar' ? 'الأكثر استخداماً:' : 'Recent:'}
+                      </span>
+                      {Array.from(new Map(recentUsage.map((u) => [u.ref_label, u])).values()).map((u, idx, arr) => (
+                        <React.Fragment key={`${u.ref_label}-${idx}`}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedBook(u.book_code);
+                              setSelectedChapter(u.chapter);
+                              setSelectedVerseNums([u.verse_start]);
+                            }}
+                            className="text-[var(--accent-ink)] font-medium hover:underline transition-colors cursor-pointer"
+                          >
+                            {u.ref_label}{' '}
+                            <span className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                              ({u.usage_count}×)
+                            </span>
+                          </button>
+                          {idx < arr.length - 1 && (
+                            <span className="text-[var(--border-strong)]" aria-hidden="true">
+                              ·
+                            </span>
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
+              </CollapsiblePanel>
 
               {/* Editorial Verses Stream (Single OR Side-by-Side Comparison) */}
               <div className="flex-1 overflow-y-auto max-h-[440px] divide-y divide-[var(--border-hairline)] pe-1">

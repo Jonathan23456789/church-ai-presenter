@@ -1814,17 +1814,20 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
       <video ref={slideVideoRef} playsInline crossOrigin="anonymous" className="hidden" />
 
       {/* Top Studio Master Bar */}
-      <header className="studio-surface rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <header className="studio-surface rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] flex items-center justify-center shrink-0 shadow-[var(--shadow-sm)]">
             <Radio className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-[var(--text-primary)]">
-                {isAr ? 'استوديو البث المباشر' : 'Churchly Live Broadcasting Studio'}
+              <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
+                {isAr ? 'استوديو البث المباشر' : 'Live Broadcast Studio'}
               </h2>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
+              <span
+                data-testid="studio-air-status-badge"
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]"
+              >
                 <LiveBeacon active={isStreaming} />
                 <span>{isStreaming ? (isAr ? 'على الهواء' : 'ON AIR') : isAr ? 'جاهز' : 'STANDBY'}</span>
               </span>
@@ -1837,8 +1840,8 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)] mt-0.5">
-              <span>{isAr ? `المشغل: ${actor.actorName} (${actor.role})` : `Operator: ${actor.actorName} (${actor.role})`}</span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5">
+              <span>{isAr ? `${actor.actorName} (${actor.role})` : `${actor.actorName} (${actor.role})`}</span>
               <span>·</span>
               <span className="font-mono-tabular">
                 {encoderSettings.resolution} · {encoderSettings.fps}fps · {encoderSettings.videoBitrateKbps}kbps
@@ -1861,7 +1864,7 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
             aria-label={isAr ? 'عنوان البث المباشر' : 'Broadcast Session Title'}
             value={broadcastTitle}
             onChange={(e) => setBroadcastTitle(e.target.value)}
-            className="w-52 px-3 py-2 rounded-xl studio-well text-xs text-[var(--text-primary)]"
+            className="w-full sm:w-48 px-3 py-2 min-h-[44px] rounded-xl studio-well text-xs text-[var(--text-primary)]"
           />
 
           {recordingState !== 'idle' && (
@@ -1870,7 +1873,7 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
               disabled={!currentPermissions.manage_recordings}
               data-testid="studio-header-pause-btn"
               onClick={recordingState === 'recording' ? handlePauseLocalRecording : handleResumeLocalRecording}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl studio-btn-secondary text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl studio-btn-secondary text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               {recordingState === 'recording' ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               <span>{recordingState === 'recording' ? (isAr ? 'إيقاف مؤقت' : 'Pause') : isAr ? 'استئناف' : 'Resume'}</span>
@@ -1881,8 +1884,20 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
             type="button"
             disabled={!currentPermissions.manage_recordings}
             data-testid="studio-header-record-btn"
-            onClick={isRecordingActive ? handleStopLocalRecording : handleStartLocalRecording}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+            onClick={() => {
+              if (isRecordingActive) {
+                setPendingProgramConfirm({
+                  titleEn: 'Stop Local Recording?',
+                  titleAr: 'إنهاء التسجيل المحلي؟',
+                  descEn: 'Finalize and save the current local studio recording to your Media Library?',
+                  descAr: 'هل تريد إنهاء التسجيل المحلي الحالي وحفظه في مكتبة الوسائط؟',
+                  run: handleStopLocalRecording,
+                });
+              } else {
+                handleStartLocalRecording();
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
               isRecordingActive ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
             }`}
           >
@@ -1900,8 +1915,20 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
             type="button"
             disabled={!currentPermissions.control_broadcast}
             data-testid="studio-header-stream-btn"
-            onClick={isStreaming ? handleStopLiveStream : handleStartLiveStream}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+            onClick={() => {
+              if (isStreaming) {
+                setPendingProgramConfirm({
+                  titleEn: 'End Live Broadcast?',
+                  titleAr: 'إنهاء البث المباشر؟',
+                  descEn: 'You are currently ON AIR. Ending the broadcast will disconnect active viewers and destinations.',
+                  descAr: 'أنت الآن على الهواء مباشرة. سيؤدي إنهاء البث إلى فصل البث عن المنصات والمشاهدين.',
+                  run: handleStopLiveStream,
+                });
+              } else {
+                handleStartLiveStream();
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
               isStreaming
                 ? 'bg-[var(--semantic-danger)] text-white shadow-[var(--shadow-sm)]'
                 : 'studio-btn-primary shadow-[var(--shadow-sm)]'

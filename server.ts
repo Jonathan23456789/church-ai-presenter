@@ -87,6 +87,19 @@ import {
   undoAgentAction,
   updatePermissionsV2,
 } from './server/agentV2Service';
+import {
+  clearConversationSession,
+  deleteLocalModel,
+  getConversationContextSummary,
+  getLocalModelStatusSummary,
+  getOfflinePolicySummary,
+  listOfflinePolicyLogs,
+  loadLocalModel,
+  queryChurchlyKnowledge,
+  registerLocalModel,
+  unloadLocalModel,
+  verifyAndSmokeTestModel,
+} from './server/localAi';
 
 import { runUnifiedSmartSearch } from './server/smartSearchService';
 import {
@@ -1947,6 +1960,11 @@ async function startServer() {
   });
 
   app.post('/api/ai/orchestrate', async (req, res) => {
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableFinished) abortController.abort();
+    };
+    res.on('close', onClose);
     try {
       const {
         query,
@@ -1973,9 +1991,13 @@ async function startServer() {
         sessionId,
         allowOnlineHymnSearch,
         autoExecuteSafeActions,
+        signal: abortController.signal,
       });
-      res.json(output);
+      if (!res.writableEnded && !abortController.signal.aborted) {
+        res.json(output);
+      }
     } catch (err) {
+      if (abortController.signal.aborted || res.writableEnded) return;
       if (err instanceof AiProviderError) {
         res.status(err.httpStatus).json({
           error: err.messageEn,
@@ -1986,6 +2008,8 @@ async function startServer() {
         return;
       }
       res.status(500).json({ error: (err as Error).message || 'AI orchestration failed' });
+    } finally {
+      res.off('close', onClose);
     }
   });
 
@@ -1995,8 +2019,16 @@ async function startServer() {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableFinished) abortController.abort();
+    };
+    res.on('close', onClose);
+
     const writeEvent = (ev: unknown) => {
-      res.write(`data: ${JSON.stringify(ev)}\n\n`);
+      if (!res.writableEnded && !abortController.signal.aborted) {
+        res.write(`data: ${JSON.stringify(ev)}\n\n`);
+      }
     };
 
     try {
@@ -2027,28 +2059,33 @@ async function startServer() {
         sessionId,
         allowOnlineHymnSearch,
         autoExecuteSafeActions,
+        signal: abortController.signal,
         onEvent: (ev) => writeEvent(ev),
       });
-      res.end();
+      if (!res.writableEnded) res.end();
     } catch (err) {
-      if (err instanceof AiProviderError) {
-        writeEvent({
-          type: 'error',
-          error: err.messageEn,
-          errorAr: err.messageAr,
-          code: err.code,
-          providerId: err.providerId,
-        });
-      } else {
-        writeEvent({
-          type: 'error',
-          error: (err as Error).message || 'Stream orchestration failed',
-          errorAr: 'حدث خطأ أثناء المعالجة.',
-          code: 'STREAM_ERROR',
-          providerId: 'offline',
-        });
+      if (!abortController.signal.aborted && !res.writableEnded) {
+        if (err instanceof AiProviderError) {
+          writeEvent({
+            type: 'error',
+            error: err.messageEn,
+            errorAr: err.messageAr,
+            code: err.code,
+            providerId: err.providerId,
+          });
+        } else {
+          writeEvent({
+            type: 'error',
+            error: (err as Error).message || 'Stream orchestration failed',
+            errorAr: 'حدث خطأ أثناء المعالجة.',
+            code: 'STREAM_ERROR',
+            providerId: 'offline',
+          });
+        }
       }
-      res.end();
+      if (!res.writableEnded) res.end();
+    } finally {
+      res.off('close', onClose);
     }
   });
 
@@ -2103,8 +2140,104 @@ async function startServer() {
     res.json(listConversationHistory(sessionId, limit));
   });
 
+  app.delete('/api/ai/conversations', (req, res) => {
+    const sessionId = String(req.query.sessionId || 'default');
+    clearConversationSession(sessionId);
+    res.json({ ok: true, sessionId });
+  });
+
   app.get('/api/ai/usage', (_req, res) => {
     res.json(getProviderUsageStats());
+  });
+
+  // --- Local-First AI Engine, Hardware/Model Manager, Policy Audit & Session APIs ---
+  app.get('/api/ai/local-engine/status', async (req, res) => {
+    try {
+      const probeOllama = req.query.probeOllama !== 'false';
+      const [modelsSummary, policySummary] = await Promise.all([
+        getLocalModelStatusSummary({ probeOllama }),
+        Promise.resolve(getOfflinePolicySummary()),
+      ]);
+      res.json({
+        ...modelsSummary,
+        policy: policySummary,
+      });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message || 'Failed to inspect local AI engine' });
+    }
+  });
+
+  app.post('/api/ai/local-engine/models/register', async (req, res) => {
+    try {
+      const { name, filePath, runtimeType, quantization, contextLength, expectedSha256, ollamaTag } = req.body || {};
+      const result = await registerLocalModel({
+        name: String(name || ''),
+        filePath: filePath ? String(filePath) : undefined,
+        runtimeType,
+        quantization: quantization ? String(quantization) : undefined,
+        contextLength: contextLength ? Number(contextLength) : undefined,
+        expectedSha256: expectedSha256 ? String(expectedSha256) : undefined,
+        ollamaTag: ollamaTag ? String(ollamaTag) : undefined,
+      });
+      res.status(result.ok ? 201 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({ ok: false, errorEn: (err as Error).message, errorAr: 'فشل تسجيل النموذج المحلي.' });
+    }
+  });
+
+  app.post('/api/ai/local-engine/models/:id/verify', async (req, res) => {
+    try {
+      const result = await verifyAndSmokeTestModel(req.params.id);
+      res.status(result.ok ? 200 : 422).json(result);
+    } catch (err) {
+      res.status(500).json({ ok: false, errorEn: (err as Error).message, errorAr: 'فشل اختبار النموذج المحلي.' });
+    }
+  });
+
+  app.post('/api/ai/local-engine/models/:id/load', async (req, res) => {
+    try {
+      const result = await loadLocalModel(req.params.id);
+      res.status(result.ok ? 200 : 422).json(result);
+    } catch (err) {
+      res.status(500).json({ ok: false, errorEn: (err as Error).message, errorAr: 'فشل تحميل النموذج المحلي.' });
+    }
+  });
+
+  app.post('/api/ai/local-engine/models/:id/unload', (req, res) => {
+    const model = unloadLocalModel(req.params.id);
+    if (!model) {
+      res.status(404).json({ error: 'Local model not found' });
+      return;
+    }
+    res.json({ ok: true, model });
+  });
+
+  app.delete('/api/ai/local-engine/models/:id', (req, res) => {
+    deleteLocalModel(req.params.id);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/ai/local-engine/policy/logs', (req, res) => {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 40)));
+    res.json({
+      summary: getOfflinePolicySummary(),
+      logs: listOfflinePolicyLogs(limit),
+    });
+  });
+
+  app.get('/api/ai/local-engine/knowledge', (req, res) => {
+    const q = String(req.query.q || '').trim();
+    res.json(queryChurchlyKnowledge(q));
+  });
+
+  app.get('/api/ai/local-engine/sessions/:sessionId', (req, res) => {
+    res.json(getConversationContextSummary(req.params.sessionId || 'default', 12));
+  });
+
+  app.post('/api/ai/local-engine/conversations/clear', (req, res) => {
+    const sessionId = String(req.body?.sessionId || 'default');
+    clearConversationSession(sessionId);
+    res.json({ ok: true, sessionId });
   });
 
   // --- Church Members & Attendance APIs ---

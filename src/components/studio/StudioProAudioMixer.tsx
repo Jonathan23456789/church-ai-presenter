@@ -65,6 +65,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
   onPlayTestTone,
 }) => {
   const isAr = lang === 'ar';
+  const [showAdvancedMixer, setShowAdvancedMixer] = useState(false);
   const [expandedChannelId, setExpandedChannelId] = useState<string | null>(null);
   const [presetNameInput, setPresetNameInput] = useState('');
   const [showPresetForm, setShowPresetForm] = useState(false);
@@ -101,7 +102,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
       <div
         key={ch.id}
         data-testid={`pro-audio-channel-${ch.id}`}
-        className={`flex flex-col justify-between rounded-xl border p-2.5 min-w-[154px] w-[162px] shrink-0 transition-colors ${
+        className={`flex flex-col justify-between rounded-xl border p-2.5 min-w-[152px] w-[160px] shrink-0 transition-colors ${
           isMaster
             ? 'bg-[var(--accent-tint)]/55 border-[var(--accent-primary)]/60 shadow-[var(--shadow-sm)]'
             : !ch.enabled
@@ -159,7 +160,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                     : 'bg-[var(--text-muted)]'
                 }`}
               />
-              {ch.connected ? (isAr ? 'متصل' : 'Connected') : isStreamBindable ? (isAr ? 'غير متصل' : 'Standby') : isAr ? 'داخلي' : 'Internal'}
+              {ch.connected ? (isAr ? 'متصل' : 'Connected') : isStreamBindable ? (isAr ? 'جاهز' : 'Standby') : isAr ? 'داخلي' : 'Internal'}
             </span>
             <span className="font-mono-tabular text-[var(--text-secondary)]">
               {ch.levelDb <= -59 ? '-∞' : `${ch.levelDb.toFixed(0)}dB`}
@@ -169,9 +170,8 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
 
         {/* Vertical Fader + VU Meter Core */}
         <div className="flex items-center justify-center gap-3 py-3">
-          {/* Vertical Fader Track */}
           <div className="flex flex-col items-center gap-1.5">
-            <div className="h-32 w-8 flex items-center justify-center bg-[var(--bg-surface)] rounded-lg border border-[var(--border-hairline)]">
+            <div className="h-32 w-9 flex items-center justify-center bg-[var(--bg-surface)] rounded-lg border border-[var(--border-hairline)]">
               <input
                 type="range"
                 aria-label={`${ch.labelEn} fader`}
@@ -189,12 +189,13 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
             <span className="text-[10px] font-mono-tabular font-semibold text-[var(--text-secondary)]">
               {Math.round(ch.gain * 100)}%
             </span>
-            <span className="text-[9px] font-mono-tabular text-[var(--text-muted)]">
-              {formatGainDb(ch.gain)}
-            </span>
+            {showAdvancedMixer && (
+              <span className="text-[9px] font-mono-tabular text-[var(--text-muted)]">
+                {formatGainDb(ch.gain)}
+              </span>
+            )}
           </div>
 
-          {/* Vertical Dual-Bar VU Meter */}
           <div className="flex flex-col items-center gap-1.5">
             <div className="relative h-32 w-3.5 rounded-md bg-black/40 border border-[var(--border-hairline)] overflow-hidden flex flex-col justify-end">
               <div
@@ -220,8 +221,8 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
           </div>
         </div>
 
-        {/* Pan Slider (non-master) */}
-        {!isMaster && (
+        {/* Pan Slider (Advanced Mode only, non-master) */}
+        {showAdvancedMixer && !isMaster && (
           <div className="space-y-1 pb-2 border-b border-[var(--border-hairline)]">
             <div className="flex items-center justify-between text-[9px] font-mono-tabular text-[var(--text-muted)]">
               <span>L</span>
@@ -249,66 +250,95 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
           </div>
         )}
 
-        {/* Mute / Solo / Monitor / Settings Row */}
+        {/* Essential Controls + Expandable DSP Row */}
         <div className="pt-2 space-y-1.5">
-          <div className="grid grid-cols-4 gap-1">
-            <button
-              type="button"
-              disabled={!canManageInputs}
-              data-testid={`audio-mute-${ch.id}`}
-              onClick={() => onUpdateChannel(ch.id, { muted: !ch.muted })}
-              title={isAr ? 'كتم' : 'Mute'}
-              className={`py-1 rounded-md text-[11px] font-bold flex items-center justify-center cursor-pointer disabled:opacity-50 ${
-                ch.muted ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
-              }`}
-            >
-              {ch.muted ? <VolumeX className="w-3 h-3" /> : 'M'}
-            </button>
-
-            {!isMaster ? (
+          {showAdvancedMixer ? (
+            <div className="grid grid-cols-4 gap-1">
               <button
                 type="button"
                 disabled={!canManageInputs}
-                data-testid={`audio-solo-${ch.id}`}
-                onClick={() => onUpdateChannel(ch.id, { solo: !ch.solo })}
-                title={isAr ? 'استماع منفرد' : 'Solo'}
-                className={`py-1 rounded-md text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
-                  ch.solo ? 'bg-[var(--accent-sanctuary)] text-white' : 'studio-btn-secondary'
+                data-testid={`audio-mute-${ch.id}`}
+                onClick={() => onUpdateChannel(ch.id, { muted: !ch.muted })}
+                title={isAr ? 'كتم' : 'Mute'}
+                className={`min-h-[34px] rounded-md text-[11px] font-bold flex items-center justify-center cursor-pointer disabled:opacity-50 ${
+                  ch.muted ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
                 }`}
               >
-                S
+                {ch.muted ? <VolumeX className="w-3 h-3" /> : 'M'}
               </button>
-            ) : (
-              <span className="py-1 rounded-md text-[10px] font-bold text-center text-[var(--accent-ink)] bg-[var(--bg-surface)]">
-                OUT
-              </span>
-            )}
 
-            <button
-              type="button"
-              disabled={!canManageInputs}
-              data-testid={`audio-monitor-${ch.id}`}
-              onClick={() => onUpdateChannel(ch.id, { monitorEnabled: !ch.monitorEnabled })}
-              title={isAr ? 'سماعة المراقبة' : 'Headphone Monitor'}
-              className={`py-1 rounded-md flex items-center justify-center cursor-pointer disabled:opacity-50 ${
-                ch.monitorEnabled ? 'bg-[var(--accent-primary)] text-white' : 'studio-btn-secondary'
-              }`}
-            >
-              <Headphones className="w-3 h-3" />
-            </button>
+              {!isMaster ? (
+                <button
+                  type="button"
+                  disabled={!canManageInputs}
+                  data-testid={`audio-solo-${ch.id}`}
+                  onClick={() => onUpdateChannel(ch.id, { solo: !ch.solo })}
+                  title={isAr ? 'استماع منفرد' : 'Solo'}
+                  className={`min-h-[34px] rounded-md text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                    ch.solo ? 'bg-[var(--accent-sanctuary)] text-white' : 'studio-btn-secondary'
+                  }`}
+                >
+                  S
+                </button>
+              ) : (
+                <span className="min-h-[34px] flex items-center justify-center rounded-md text-[10px] font-bold text-[var(--accent-ink)] bg-[var(--bg-surface)]">
+                  OUT
+                </span>
+              )}
 
-            <button
-              type="button"
-              data-testid={`audio-dsp-toggle-${ch.id}`}
-              onClick={() => setExpandedChannelId(isExpanded ? null : ch.id)}
-              title={isAr ? 'إعدادات المعالجة DSP' : 'Channel DSP & Input'}
-              className={`py-1 rounded-md flex items-center justify-center cursor-pointer ${
-                isExpanded ? 'bg-[var(--accent-secondary)] text-white' : 'studio-btn-secondary'
-              }`}
-            >
-              <Sliders className="w-3 h-3" />
-            </button>
-          </div>
+              <button
+                type="button"
+                disabled={!canManageInputs}
+                data-testid={`audio-monitor-${ch.id}`}
+                onClick={() => onUpdateChannel(ch.id, { monitorEnabled: !ch.monitorEnabled })}
+                title={isAr ? 'سماعة المراقبة' : 'Headphone Monitor'}
+                className={`min-h-[34px] rounded-md flex items-center justify-center cursor-pointer disabled:opacity-50 ${
+                  ch.monitorEnabled ? 'bg-[var(--accent-primary)] text-white' : 'studio-btn-secondary'
+                }`}
+              >
+                <Headphones className="w-3 h-3" />
+              </button>
+
+              <button
+                type="button"
+                data-testid={`audio-dsp-toggle-${ch.id}`}
+                onClick={() => setExpandedChannelId(isExpanded ? null : ch.id)}
+                title={isAr ? 'إعدادات المعالجة DSP' : 'Channel DSP & Input'}
+                className={`min-h-[34px] rounded-md flex items-center justify-center cursor-pointer ${
+                  isExpanded ? 'bg-[var(--accent-secondary)] text-white' : 'studio-btn-secondary'
+                }`}
+              >
+                <Sliders className="w-3 h-3" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!canManageInputs}
+                data-testid={`audio-mute-${ch.id}`}
+                onClick={() => onUpdateChannel(ch.id, { muted: !ch.muted })}
+                className={`flex-1 min-h-[38px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
+                  ch.muted ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
+                }`}
+              >
+                <VolumeX className="w-3.5 h-3.5" />
+                <span>{ch.muted ? (isAr ? 'مكتوم' : 'Muted') : isAr ? 'كتم' : 'Mute'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid={`audio-dsp-toggle-${ch.id}`}
+                onClick={() => {
+                  setShowAdvancedMixer(true);
+                  setExpandedChannelId(ch.id);
+                }}
+                title={isAr ? 'معالجة DSP' : 'DSP'}
+                className="min-h-[38px] px-2.5 rounded-lg studio-btn-secondary inline-flex items-center justify-center cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center gap-1">
             {isStreamBindable && (
@@ -321,7 +351,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                     ? onDisconnectChannelStream(ch.id)
                     : onConnectChannelStream(ch.id, ch.deviceId)
                 }
-                className={`flex-1 inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md text-[10px] font-semibold cursor-pointer disabled:opacity-50 ${
+                className={`flex-1 inline-flex items-center justify-center gap-1 min-h-[36px] px-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
                   ch.connected ? 'bg-[var(--semantic-success)] text-white' : 'studio-btn-secondary'
                 }`}
               >
@@ -329,23 +359,25 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 <span>{ch.connected ? (isAr ? 'متصل' : 'Live') : isAr ? 'توصيل' : 'Connect'}</span>
               </button>
             )}
-            <button
-              type="button"
-              data-testid={`audio-tone-${ch.id}`}
-              onClick={() => onPlayTestTone(ch.id)}
-              className="px-2 py-1 rounded-md studio-btn-secondary text-[10px] font-medium cursor-pointer"
-              title={isAr ? 'نبضة اختبار' : 'Send Test Tone'}
-            >
-              {isAr ? 'نبضة' : 'Tone'}
-            </button>
-            {ch.isCustom && canManageInputs && (
+            {showAdvancedMixer && (
+              <button
+                type="button"
+                data-testid={`audio-tone-${ch.id}`}
+                onClick={() => onPlayTestTone(ch.id)}
+                className="px-2 min-h-[36px] rounded-lg studio-btn-secondary text-[10px] font-medium cursor-pointer"
+                title={isAr ? 'نبضة اختبار' : 'Send Test Tone'}
+              >
+                {isAr ? 'نبضة' : 'Tone'}
+              </button>
+            )}
+            {ch.isCustom && canManageInputs && showAdvancedMixer && (
               <button
                 type="button"
                 onClick={() => onRemoveChannel(ch.id)}
                 aria-label={`Remove ${ch.labelEn}`}
-                className="p-1 rounded-md text-[var(--semantic-danger)] hover:bg-[var(--semantic-danger)]/10 cursor-pointer"
+                className="p-1.5 rounded-md text-[var(--semantic-danger)] hover:bg-[var(--semantic-danger)]/10 cursor-pointer"
               >
-                <Trash2 className="w-3 h-3" />
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -358,33 +390,47 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
 
   return (
     <section className="studio-surface rounded-2xl p-4 space-y-4">
-      {/* Mixer Top Console Header & Presets Bar */}
+      {/* Mixer Top Console Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
         <div className="flex items-center gap-2">
           <Volume2 className="w-4 h-4 text-[var(--accent-ink)]" />
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            {isAr ? 'مكسر الصوت الاحترافي (Pro Audio Console)' : 'Pro Broadcast Audio Mixing Console'}
+            {isAr ? 'مكسر الصوت المباشر' : 'Broadcast Audio Mixer'}
           </h3>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            disabled={!canManageInputs}
-            data-testid="mixer-add-channel-btn"
-            onClick={() => setShowAddChannel((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg studio-btn-secondary text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            data-testid="studio-mixer-advanced-toggle"
+            onClick={() => setShowAdvancedMixer((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-semibold cursor-pointer ${
+              showAdvancedMixer ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]' : 'studio-btn-secondary'
+            }`}
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{isAr ? 'إضافة قناة' : 'Add Channel'}</span>
+            <Sliders className="w-3.5 h-3.5" />
+            <span>{showAdvancedMixer ? (isAr ? 'إخفاء DSP المتقدم' : 'Hide Advanced DSP') : isAr ? 'الصوت المتقدم والـ DSP' : 'Advanced Audio & DSP'}</span>
           </button>
+
+          {showAdvancedMixer && (
+            <button
+              type="button"
+              disabled={!canManageInputs}
+              data-testid="mixer-add-channel-btn"
+              onClick={() => setShowAddChannel((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg studio-btn-secondary text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isAr ? 'إضافة قناة' : 'Add Channel'}</span>
+            </button>
+          )}
 
           <button
             type="button"
             disabled={!canManageInputs}
             data-testid="mixer-mute-all-btn"
             onClick={onMuteAllInputs}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--semantic-warning)]/15 text-[var(--semantic-warning)] border border-[var(--semantic-warning)]/35 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg bg-[var(--semantic-warning)]/15 text-[var(--semantic-warning)] border border-[var(--semantic-warning)]/35 text-[11px] font-bold cursor-pointer disabled:opacity-50"
           >
             <VolumeX className="w-3.5 h-3.5" />
             <span>{isAr ? 'كتم كل المايكات' : 'Mute All'}</span>
@@ -396,7 +442,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
               disabled={!canManageInputs}
               data-testid="mixer-master-mute-btn"
               onClick={() => onUpdateChannel(masterChannel.id, { muted: !masterChannel.muted })}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
                 masterChannel.muted
                   ? 'bg-[var(--semantic-danger)] text-white'
                   : 'studio-btn-secondary'
@@ -407,16 +453,18 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            disabled={!canManageInputs}
-            data-testid="mixer-reset-btn"
-            onClick={() => setConfirmResetOpen(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg studio-btn-secondary text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{isAr ? 'إعادة ضبط' : 'Reset Mixer'}</span>
-          </button>
+          {showAdvancedMixer && (
+            <button
+              type="button"
+              disabled={!canManageInputs}
+              data-testid="mixer-reset-btn"
+              onClick={() => setConfirmResetOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg studio-btn-secondary text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -478,76 +526,78 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
         </div>
       )}
 
-      {/* Mixer Scene Presets Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl studio-well p-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-bold text-[var(--text-muted)] px-1">
-            {isAr ? 'قوالب الخدمة:' : 'Service Presets:'}
-          </span>
-          {presets.map((p) => (
-            <div key={p.id} className="inline-flex items-center rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
+      {/* Mixer Scene Presets Strip (Advanced Mode) */}
+      {showAdvancedMixer && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl studio-well p-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-[var(--text-muted)] px-1">
+              {isAr ? 'قوالب الخدمة:' : 'Service Presets:'}
+            </span>
+            {presets.map((p) => (
+              <div key={p.id} className="inline-flex items-center rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
+                <button
+                  type="button"
+                  disabled={!canManageInputs}
+                  data-testid={`audio-preset-${p.category}-${p.id}`}
+                  onClick={() => onLoadMixerPreset(p)}
+                  className="px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-tint)] cursor-pointer disabled:opacity-50"
+                >
+                  {isAr ? p.name_ar || p.name : p.name}
+                </button>
+                {!p.is_builtin && canManageInputs && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteMixerPreset(p.id)}
+                    aria-label={`Delete preset ${p.name}`}
+                    className="px-1.5 py-1 text-[var(--semantic-danger)] hover:bg-[var(--semantic-danger)]/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {showPresetForm ? (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={presetNameInput}
+                  onChange={(e) => setPresetNameInput(e.target.value)}
+                  placeholder={isAr ? 'اسم القالب...' : 'Preset name...'}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs w-36"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!presetNameInput.trim()) return;
+                    await onSaveMixerPreset(presetNameInput.trim());
+                    setPresetNameInput('');
+                    setShowPresetForm(false);
+                  }}
+                  className="px-2.5 py-1 rounded-lg studio-btn-primary text-[11px] font-semibold cursor-pointer"
+                >
+                  {isAr ? 'حفظ' : 'Save'}
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
                 disabled={!canManageInputs}
-                data-testid={`audio-preset-${p.category}-${p.id}`}
-                onClick={() => onLoadMixerPreset(p)}
-                className="px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-tint)] cursor-pointer disabled:opacity-50"
+                onClick={() => setShowPresetForm(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-btn-secondary text-[11px] font-semibold cursor-pointer disabled:opacity-50"
               >
-                {isAr ? p.name_ar || p.name : p.name}
+                <Save className="w-3 h-3" />
+                <span>{isAr ? 'حفظ قالب جديد' : 'Save Preset'}</span>
               </button>
-              {!p.is_builtin && canManageInputs && (
-                <button
-                  type="button"
-                  onClick={() => onDeleteMixerPreset(p.id)}
-                  aria-label={`Delete preset ${p.name}`}
-                  className="px-1.5 py-1 text-[var(--semantic-danger)] hover:bg-[var(--semantic-danger)]/10 cursor-pointer"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          ))}
+            )}
+          </div>
         </div>
+      )}
 
-        <div className="flex items-center gap-1.5">
-          {showPresetForm ? (
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                value={presetNameInput}
-                onChange={(e) => setPresetNameInput(e.target.value)}
-                placeholder={isAr ? 'اسم القالب...' : 'Preset name...'}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs w-36"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!presetNameInput.trim()) return;
-                  await onSaveMixerPreset(presetNameInput.trim());
-                  setPresetNameInput('');
-                  setShowPresetForm(false);
-                }}
-                className="px-2.5 py-1 rounded-lg studio-btn-primary text-[11px] font-semibold cursor-pointer"
-              >
-                {isAr ? 'حفظ' : 'Save'}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={!canManageInputs}
-              onClick={() => setShowPresetForm(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-btn-secondary text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-            >
-              <Save className="w-3 h-3" />
-              <span>{isAr ? 'حفظ قالب جديد' : 'Save Preset'}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Add Custom Channel Drawer */}
-      {showAddChannel && (
+      {/* Add Custom Channel Drawer (Advanced Mode) */}
+      {showAdvancedMixer && showAddChannel && (
         <div className="rounded-xl studio-well p-3 flex flex-wrap items-end gap-2">
           <div>
             <label className="block text-[11px] text-[var(--text-muted)] mb-1">
@@ -619,7 +669,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
       </div>
 
       {/* Expanded Channel Processing (DSP / EQ / Gate / Compressor / Hardware Device) */}
-      {expandedChannel && (
+      {showAdvancedMixer && expandedChannel && (
         <div
           data-testid={`audio-dsp-panel-${expandedChannel.id}`}
           className="rounded-xl studio-well p-4 space-y-3 border border-[var(--accent-primary)]/35"

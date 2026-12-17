@@ -1326,6 +1326,59 @@ export function rebuildHymnsFts(db: DatabaseSync): void {
   }
 }
 
+export function ensureLocalAiSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS local_ai_models (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      format TEXT NOT NULL DEFAULT 'gguf',
+      file_path TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      sha256 TEXT NOT NULL DEFAULT '',
+      runtime_type TEXT NOT NULL DEFAULT 'llama_cpp',
+      quantization TEXT NOT NULL DEFAULT '',
+      context_length INTEGER NOT NULL DEFAULT 2048,
+      status TEXT NOT NULL DEFAULT 'registered',
+      verified_at TEXT,
+      smoke_test_passed INTEGER NOT NULL DEFAULT 0,
+      last_latency_ms INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 0,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_local_ai_models_status ON local_ai_models(status, is_active);
+
+    CREATE TABLE IF NOT EXISTS ai_sessions (
+      session_id TEXT PRIMARY KEY,
+      last_query TEXT NOT NULL DEFAULT '',
+      last_intent TEXT NOT NULL DEFAULT '',
+      last_topic TEXT NOT NULL DEFAULT '',
+      last_bible_json TEXT NOT NULL DEFAULT '',
+      last_hymn_json TEXT NOT NULL DEFAULT '',
+      last_media_json TEXT NOT NULL DEFAULT '',
+      rolling_summary TEXT NOT NULL DEFAULT '',
+      turn_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_offline_policy_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ai_mode TEXT NOT NULL DEFAULT 'offline',
+      category TEXT NOT NULL,
+      target_url TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT '',
+      allowed INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_offline_policy_logs_created ON ai_offline_policy_logs(created_at DESC);
+  `);
+}
+
 function restoreDatabaseFromPackage(): boolean {
   try {
     if (fs.existsSync(PACKAGE_ZIP_PATH)) {
@@ -1431,6 +1484,7 @@ export function getDb(): DatabaseSync {
     ensureHymnSchema(dbInstance);
     ensureExpansionSchema(dbInstance);
     ensureBroadcastSchema(dbInstance);
+    ensureLocalAiSchema(dbInstance);
     migrated = true;
   }
   return dbInstance;

@@ -440,6 +440,11 @@ export interface ParsedNaturalQuery {
     | 'followup_add_last_to_plan'
     | 'followup_continue_passage'
     | 'followup_display_active_verse'
+    | 'followup_bible_verse'
+    | 'followup_bible_chapter'
+    | 'small_talk'
+    | 'churchly_help'
+    | 'general_question'
     | 'hymn_online_search'
     | 'hymn_preview_lyrics'
     | 'hymn_split_slides'
@@ -479,6 +484,7 @@ export interface ParsedNaturalQuery {
   extractedTopic?: string;
   targetAudience?: string;
   slideCount?: number;
+  verseNumber?: number;
   candidateIndex?: number; // 1-based ordinal index for follow-ups ("افتح التاني")
   relativeDirection?: 'next' | 'prev';
   relativeBookHint?: string;
@@ -741,6 +747,46 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       isDestructive: false,
       confidence: 0.92,
     };
+  }
+
+  // Contextual Bible Chapter Follow-up ("والإصحاح اللي بعده؟", "هات الإصحاح اللي بعده", "الإصحاح السابق", "next chapter")
+  if (
+    /(?:^|\s)(?:و)?(?:ال)?اصحاح\s+(?:اللي\s+)?(?:بعده|بعديه|التالي|بعد كده|قبله|قبليه|السابق)|^(?:next|previous|prev)\s+chapter$/i.test(
+      norm
+    )
+  ) {
+    const isPrev = /(قبله|قبليه|السابق|previous|prev)/i.test(norm);
+    return {
+      kind: 'followup_bible_chapter',
+      cleanSearchText: raw,
+      relativeDirection: isPrev ? 'prev' : 'next',
+      wantsLiveDisplay: /(اعرض|افتح|هات|show|open|display)/i.test(norm) || !isPrev,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.95,
+    };
+  }
+
+  // Contextual Bible Verse Number Follow-up ("هات الآية 16", "والآية 16؟", "verse 16")
+  if (
+    /^(?:و)?(?:هات|افتح|اعرض|اقرا|جيب|شوف|open|show|get|read)?\s*(?:لي\s+)?(?:ال)?(?:ايه|عدد|verse)\s*(?:رقم|#)?\s*(\d+|واحد|اتنين|تلاته|اربعه|خمسه|سته|سبعه|تمانيه|تسعه|عشره|ستاشر)\s*[؟?]*$/i.test(
+      norm
+    )
+  ) {
+    const nums = parseNumbersInOrder(norm);
+    if (nums.length >= 1 && nums[0] > 0) {
+      return {
+        kind: 'followup_bible_verse',
+        cleanSearchText: raw,
+        verseNumber: nums[0],
+        wantsLiveDisplay: /(اعرض|افتح|هات|show|open|display)/i.test(norm),
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.95,
+      };
+    }
   }
 
   // Follow-up ordinal pick ("افتح التاني", "اعرض التالتة", "هات الأول") — not when specifying a verse/stanza/chapter
@@ -1413,6 +1459,58 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       wantsAddToPlaylist,
       isDestructive: false,
       confidence: 0.89,
+    };
+  }
+
+  // 10b. Natural Conversational Greetings (strictly short greetings — preserves preaching false-positive guards)
+  if (
+    /^(?:هاي|هالو|اهلا|اهلا بيك|اهلا بك|اهلا وسهلا|مرحبا|مرحبا بك|ازيك|ازي حضرتك|عامل ايه|عامله ايه|اخبارك|اخبارك ايه|صباح النور|مساء النور|شكرا|شكرا جزيلا|متشكر|متشكرين|تسلم|يسلمو|باي|مع السلامه|hi|hello|hey|hey there|good morning|good afternoon|good evening|how are you|how are you doing|whats up|thanks|thank you|bye|goodbye)(?:\s+(?:يا\s+تشيرشلي|تشيرشلي|churchly|assistant|مساعد))?[؟?!.\s]*$/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'small_talk',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.96,
+    };
+  }
+
+  // 10c. Grounded Churchly Help & Capabilities Q&A ("إزاي أفتح البروجكتور؟", "إيه اللي تقدر تعمله؟", "What can you do?")
+  if (
+    /(?:تقدر تعمل ايه|ايه اللي تقدر تعمله|ماذا تستطيع|ماذا تفعل|قدرات المساعد|ازاي استخدم|ازاي افتح البروجكتور|ازاي افتح شاشه|ازاي اعمل|ازاي اضيف|ازاي ابث|كيف افتح|كيف استخدم|كيف اشغل|what can you do|how do i|how to use|churchly help|assistant capabilities)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'churchly_help',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.95,
+    };
+  }
+
+  // 10d. Open Informational Question (routed to local LLM if verified, or honest capability explanation if absent)
+  if (
+    /^(?:ما هو|ما هي|ايه هو|ايه هي|من هو|لماذا|ليه|كيف|اشرح\s*لي|اشرحلي|فسر\s*لي|فسرلي|كلمني عن|قولي عن|احكيلي عن|what is|who is|why is|why does|how does|explain|tell me about)\s+/i.test(
+      norm
+    ) &&
+    !/(مزمور|المزمور|سفر|انجيل|ترنيمه|الترنيمه|\bايه\b)/i.test(norm)
+  ) {
+    return {
+      kind: 'general_question',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.88,
     };
   }
 

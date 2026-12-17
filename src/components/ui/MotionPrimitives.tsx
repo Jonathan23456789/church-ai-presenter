@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import type { LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
 
 export const EDITORIAL_EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -60,7 +60,7 @@ export function AnimatedTabBar<T extends string>({
             aria-selected={active}
             data-testid={tab.testId}
             onClick={() => onChange(tab.id)}
-            className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? 'text-[var(--accent-primary-fg)] font-semibold'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
@@ -171,6 +171,156 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
         </motion.div>
       )}
     </AnimatePresence>
+  );
+};
+
+interface CollapsiblePanelProps {
+  title: string;
+  subtitle?: string;
+  icon?: LucideIcon;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onToggle?: (nextOpen: boolean) => void;
+  testId?: string;
+  trailing?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export const CollapsiblePanel: React.FC<CollapsiblePanelProps> = ({
+  title,
+  subtitle,
+  icon: Icon,
+  defaultOpen = false,
+  open: controlledOpen,
+  onToggle,
+  testId,
+  trailing,
+  children,
+  className = '',
+}) => {
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const prefersReduced = useReducedMotion();
+
+  const toggle = () => {
+    const next = !isOpen;
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onToggle?.(next);
+  };
+
+  return (
+    <div className={`studio-surface rounded-2xl overflow-hidden ${className}`}>
+      <button
+        type="button"
+        data-testid={testId}
+        aria-expanded={isOpen}
+        onClick={toggle}
+        className="w-full flex items-center justify-between gap-3 px-4 py-3 min-h-[46px] text-start hover:bg-[var(--bg-surface-subtle)]/60 transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {Icon && <Icon className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />}
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{title}</div>
+            {subtitle && (
+              <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">{subtitle}</div>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {trailing}
+          <ChevronDown
+            className={`w-4 h-4 text-[var(--text-muted)] transition-transform duration-150 ${
+              isOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </div>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            initial={prefersReduced ? false : { height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={prefersReduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={{ duration: prefersReduced ? 0 : 0.18, ease: EDITORIAL_EASE }}
+            className="overflow-hidden border-t border-[var(--border-hairline)]"
+          >
+            <div className="p-4">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+interface PrevNextPagerProps {
+  lang: 'ar' | 'en';
+  label?: string;
+  currentLabel?: string;
+  canPrev: boolean;
+  canNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  prevLabel?: string;
+  nextLabel?: string;
+  prevTestId?: string;
+  nextTestId?: string;
+  compact?: boolean;
+}
+
+export const PrevNextPager: React.FC<PrevNextPagerProps> = ({
+  lang,
+  label,
+  currentLabel,
+  canPrev,
+  canNext,
+  onPrev,
+  onNext,
+  prevLabel,
+  nextLabel,
+  prevTestId,
+  nextTestId,
+  compact = false,
+}) => {
+  const isAr = lang === 'ar';
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        data-testid={prevTestId}
+        disabled={!canPrev}
+        onClick={onPrev}
+        aria-label={prevLabel || (isAr ? 'السابق' : 'Previous')}
+        className={`studio-btn-secondary inline-flex items-center justify-center gap-1 rounded-lg font-medium whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+          compact ? 'px-2.5 min-h-[38px] text-xs' : 'px-3.5 min-h-[44px] text-xs'
+        }`}
+      >
+        {isAr ? <ChevronRight className="w-4 h-4 shrink-0" /> : <ChevronLeft className="w-4 h-4 shrink-0" />}
+        <span>{prevLabel || (isAr ? 'السابق' : 'Prev')}</span>
+      </button>
+
+      {(label || currentLabel) && (
+        <span className="px-2 text-xs font-mono-tabular text-[var(--text-secondary)] whitespace-nowrap">
+          {label ? `${label} ` : ''}
+          {currentLabel}
+        </span>
+      )}
+
+      <button
+        type="button"
+        data-testid={nextTestId}
+        disabled={!canNext}
+        onClick={onNext}
+        aria-label={nextLabel || (isAr ? 'التالي' : 'Next')}
+        className={`studio-btn-secondary inline-flex items-center justify-center gap-1 rounded-lg font-medium whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+          compact ? 'px-2.5 min-h-[38px] text-xs' : 'px-3.5 min-h-[44px] text-xs'
+        }`}
+      >
+        <span>{nextLabel || (isAr ? 'التالي' : 'Next')}</span>
+        {isAr ? <ChevronLeft className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
+      </button>
+    </div>
   );
 };
 
