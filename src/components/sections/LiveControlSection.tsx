@@ -3,10 +3,10 @@ import {
   Edit3,
   LayoutDashboard,
   ListChecks,
-  Mic,
   Monitor,
   Palette,
   Save,
+  Sparkles,
   X,
   Zap,
 } from 'lucide-react';
@@ -20,6 +20,7 @@ import { AnimatedModal, AnimatedTabBar, SectionTransition } from '../ui/MotionPr
 import { useToast } from '../ui/ToastProvider';
 import type {
   AIMode,
+  AgentRoleKey,
   AiRequestStatus,
   BibleTranslationCode,
   BibleVerse,
@@ -40,8 +41,15 @@ interface LiveControlSectionProps {
   onChangeSubTab: (tab: LiveSubTab) => void;
   defaultTranslation: BibleTranslationCode;
   aiMode: AIMode;
+  aiModel?: string;
+  userRole?: AgentRoleKey;
+  allowOnlineHymnDiscovery?: boolean;
+  autoOnlineHymnFallback?: boolean;
   aiStatus?: AiRequestStatus | null;
   onChangeAIMode: (mode: AIMode) => void;
+  onChangeAIModel?: (model: string) => void;
+  onChangeUserRole?: (role: AgentRoleKey) => void;
+  onToggleOnlineHymnDiscovery?: (val: boolean) => void;
   onNext: () => void;
   onPrev: () => void;
   onGoto: (index: number) => void;
@@ -82,6 +90,10 @@ interface LiveControlSectionProps {
   onJumpToBible: () => void;
   onJumpToHymns: () => void;
   onJumpToThemes: () => void;
+  onNavigateAppView?: (
+    section: 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings',
+    subTab?: string
+  ) => void;
   onRefreshPresentation?: () => void;
 }
 
@@ -92,8 +104,15 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
   onChangeSubTab,
   defaultTranslation,
   aiMode,
+  aiModel,
+  userRole,
+  allowOnlineHymnDiscovery,
+  autoOnlineHymnFallback,
   aiStatus,
   onChangeAIMode,
+  onChangeAIModel,
+  onChangeUserRole,
+  onToggleOnlineHymnDiscovery,
   onNext,
   onPrev,
   onGoto,
@@ -128,6 +147,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
   onJumpToBible,
   onJumpToHymns,
   onJumpToThemes,
+  onNavigateAppView,
   onRefreshPresentation,
 }) => {
   const { pushToast } = useToast();
@@ -199,8 +219,8 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
     },
     {
       id: 'voice',
-      label: lang === 'ar' ? 'المساعد الصوتي الذكي' : 'AI Voice Listener',
-      icon: Mic,
+      label: lang === 'ar' ? 'المساعد الذكي للخدمة' : 'AI Service Assistant',
+      icon: Sparkles,
       testId: 'live-subtab-voice',
     },
   ];
@@ -359,11 +379,19 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
             state={state}
             defaultTranslation={defaultTranslation}
             aiMode={aiMode}
+            aiModel={aiModel}
+            userRole={userRole}
+            allowOnlineHymnDiscovery={allowOnlineHymnDiscovery}
+            autoOnlineHymnFallback={autoOnlineHymnFallback}
             aiStatus={aiStatus}
             onUpdateControls={onUpdateControls}
             onConfirmSuggestion={onConfirmSuggestion}
             onDismissSuggestion={onDismissSuggestion}
             onChangeAIMode={onChangeAIMode}
+            onChangeAIModel={onChangeAIModel}
+            onChangeUserRole={onChangeUserRole}
+            onToggleOnlineHymnDiscovery={onToggleOnlineHymnDiscovery}
+            onNavigateAppView={onNavigateAppView}
           />
         )}
       </SectionTransition>

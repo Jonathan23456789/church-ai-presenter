@@ -1,5 +1,5 @@
-// Churchly Offline Service Worker: Cache-First for Whisper/WASM assets + Network-First shell fallback
-const SHELL_CACHE = 'churchly-shell-v1';
+// Churchly Offline Service Worker: Cache-First for Whisper/MarianMT/WASM assets + Network-First shell fallback
+const SHELL_CACHE = 'churchly-shell-v2';
 const MODEL_CACHE = 'transformers-cache';
 
 self.addEventListener('install', (event) => {

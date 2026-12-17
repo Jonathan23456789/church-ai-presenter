@@ -417,7 +417,108 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
       checksum TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS church_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      name_ar TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'member',
+      ministry TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS church_attendance (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_date TEXT NOT NULL,
+      service_title TEXT NOT NULL DEFAULT '',
+      attendees_count INTEGER NOT NULL DEFAULT 0,
+      men_count INTEGER NOT NULL DEFAULT 0,
+      women_count INTEGER NOT NULL DEFAULT 0,
+      children_count INTEGER NOT NULL DEFAULT 0,
+      communion_count INTEGER NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_memories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category TEXT NOT NULL DEFAULT 'fact',
+      memory_key TEXT NOT NULL,
+      memory_value TEXT NOT NULL,
+      context_tags TEXT NOT NULL DEFAULT '',
+      importance REAL NOT NULL DEFAULT 0.7,
+      usage_count INTEGER NOT NULL DEFAULT 1,
+      share_with_cloud INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_memories_cat_key ON ai_memories (category, memory_key);
+
+    CREATE TABLE IF NOT EXISTS ai_conversations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id TEXT NOT NULL DEFAULT 'default',
+      role TEXT NOT NULL DEFAULT 'user',
+      provider_id TEXT NOT NULL DEFAULT 'offline',
+      model_id TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL,
+      intent TEXT NOT NULL DEFAULT '',
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_conversations_session ON ai_conversations (session_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS ai_provider_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      provider_id TEXT NOT NULL,
+      model_id TEXT NOT NULL DEFAULT '',
+      prompt_tokens INTEGER NOT NULL DEFAULT 0,
+      completion_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      latency_ms INTEGER NOT NULL DEFAULT 0,
+      success INTEGER NOT NULL DEFAULT 1,
+      error_message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
+
+  // Seed default church servants and attendance sample if table is newly created
+  const memberCount = (
+    db.prepare('SELECT COUNT(*) AS cnt FROM church_members').get() as { cnt: number }
+  ).cnt;
+  if (memberCount === 0) {
+    const insertMember = db.prepare(
+      `INSERT INTO church_members (name, name_ar, phone, email, role, ministry, is_active, notes)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
+    );
+    const sampleMembers = [
+      ['Fr. Youhanna', 'أبونا يوحنا', '+20 120 000 1111', 'fr.youhanna@church.org', 'priest', 'General Pastoral Care', 'كاهن الكنيسة ورعاية الاجتماعات'],
+      ['Deacon Mina', 'الشماس مينا إبراهيم', '+20 120 000 2222', 'mina.deacon@church.org', 'deacon', 'Altar Service & Hymns', 'مسؤول خورس الشمامسة وألحان القداس'],
+      ['Sarah Youssef', 'سارة يوسف', '+20 120 000 3333', 'sarah.y@church.org', 'servant', 'Sunday School', 'أمينة خدمة مدارس الأحد (ابتدائي)'],
+      ['Fady Nabil', 'فادي نبيل', '+20 120 000 4444', 'fady.media@church.org', 'media_team', 'Media & Projection', 'مسؤول شاشات العرض والبث المباشر'],
+      ['Mary Girgis', 'مريم جرجس', '+20 120 000 5555', 'mary.choir@church.org', 'choir_lead', 'Worship Choir', 'قائدة فريق تسبيح وترانيم الشباب'],
+    ];
+    for (const [n, na, p, e, r, m, notes] of sampleMembers) {
+      insertMember.run(n, na, p, e, r, m, notes);
+    }
+  }
+
+  const attendanceCount = (
+    db.prepare('SELECT COUNT(*) AS cnt FROM church_attendance').get() as { cnt: number }
+  ).cnt;
+  if (attendanceCount === 0) {
+    const insertAtt = db.prepare(
+      `INSERT INTO church_attendance (service_date, service_title, attendees_count, men_count, women_count, children_count, communion_count, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    insertAtt.run('2026-12-13', 'قداس الأحد الصباحي · Sunday Liturgy', 245, 95, 110, 40, 210, 'حضور مبارك، تم توزيع كتب مدارس الأحد');
+    insertAtt.run('2026-12-11', 'اجتماع الصلاة الأسبوعي · Weekly Prayer', 85, 35, 45, 5, 0, 'صلاة من أجل الخدمة والمحتاجين');
+  }
 
   // Seed built-in Churchly presentation templates idempotently
   const tplCount = (

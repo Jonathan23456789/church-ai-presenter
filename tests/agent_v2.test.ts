@@ -27,7 +27,6 @@ import {
   updatePermissionsV2,
 } from '../server/agentV2Service';
 import { parseNaturalAgentIntent, parseNumbersInOrder } from '../src/shared/arabicNlu';
-import { formatTextForArabicSpeech } from '../src/agent/voiceEngine';
 import { AGENT_PERMISSION_DEFINITIONS } from '../src/shared/agentTypes';
 
 loadPersistedThemeOnBoot();
@@ -255,7 +254,6 @@ test('Scenario 10: Complete offline isolation — zero Gemini/OpenAI imports in 
     'server/agentV2Service.ts',
     'src/agent/nluWorker.ts',
     'src/agent/offlineModelManager.ts',
-    'src/agent/voiceEngine.ts',
   ];
   for (const rel of files) {
     const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
@@ -302,12 +300,12 @@ test('Destructive delete_files always requires explicit confirmedDestructive fla
   assert.equal(resBlocked.status, 'awaiting_approval');
 });
 
-test('Scenario 11: Action Registry lists all 33 offline tools and SQLite library stats', () => {
-  assert.equal(AGENT_ACTION_REGISTRY.length, 33);
+test('Scenario 11: Action Registry lists all 52 offline tools and SQLite library stats', () => {
+  assert.equal(AGENT_ACTION_REGISTRY.length, 52);
   const caps = getAgentCapabilitiesSummary();
   assert.equal(caps.offlineReady, true);
   assert.equal(caps.permissionCount, 19);
-  assert.equal(caps.actionRegistry.length, 33);
+  assert.equal(caps.actionRegistry.length, 52);
   assert.ok(caps.libraryStats.versesCount > 30000);
   assert.ok(caps.libraryStats.hymnsCount >= 22);
 });
@@ -411,15 +409,15 @@ test('Scenario 14: Conversational follow-ups resolve candidate selection, transl
   });
 });
 
-test('Scenario 15: Bundled Whisper ONNX runtime & VoiceAssistantView zero cloud SpeechRecognition guarantee', () => {
+test('Scenario 15: Text AI Assistant zero cloud SpeechRecognition & audio capture guarantee', () => {
   const voiceUi = fs.readFileSync(path.resolve(process.cwd(), 'src/components/VoiceAssistantView.tsx'), 'utf8');
   assert.equal(/SpeechRecognition|webkitSpeechRecognition/.test(voiceUi), false, 'VoiceAssistantView must not use cloud SpeechRecognition');
+  assert.equal(/getUserMedia|AudioContext|webkitAudioContext/.test(voiceUi), false, 'VoiceAssistantView must not capture microphone audio');
 
-  const manifestPath = path.resolve(process.cwd(), 'public/models/Xenova/whisper-tiny/manifest.json');
-  assert.equal(fs.existsSync(manifestPath), true, 'Whisper-tiny manifest.json must exist in public/models');
+  const manifestPath = path.resolve(process.cwd(), 'public/models/Xenova/opus-mt-ar-en/manifest.json');
+  assert.equal(fs.existsSync(manifestPath), true, 'opus-mt-ar-en manifest.json must exist in public/models');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { files: Array<{ file: string; size: number }> };
-  assert.ok(manifest.files.some((f) => f.file.includes('encoder_model_quantized.onnx')));
-  assert.ok(manifest.files.some((f) => f.file.includes('decoder_model_merged_quantized.onnx')));
+  assert.ok(manifest.files.some((f) => f.file.endsWith('.onnx')));
   assert.equal(
     fs.existsSync(path.resolve(process.cwd(), 'public/vendor/transformers/transformers.min.js')),
     true
@@ -526,14 +524,47 @@ test('Scenario 16: All 11 real-world Egyptian Arabic church workflows resolve ac
   });
 });
 
-test('Scenario 17: Arabic TTS text normalizer formats Bible citations and strips markdown cleanly', () => {
-  const formatted = formatTextForArabicSpeech('تم عرض **يوحنا 3:16** (SVD) بنجاح.', 'ar');
-  assert.equal(formatted.includes('**'), false);
-  assert.ok(formatted.includes('إصحاح 3 عدد 16'));
-  assert.ok(formatted.includes('فان دايك'));
 
-  const rangeFormatted = formatTextForArabicSpeech('قراءة مزمور 23:1-3', 'ar');
-  assert.ok(rangeFormatted.includes('إصحاح 23 من عدد 1 إلى 3'));
+test('Scenario 18: Offline translation request & app navigation plan + execute cleanly', async () => {
+  await saveAndResetStateAfter(async () => {
+    updatePermissionsV2({ preset: 'assistive' });
+
+    // 1) Translation request wrapping a Bible reference must classify as translation_request & ground to SQLite WEB
+    const trPlan = await planAgentTaskV2({ query: 'ترجم للإنجليزي: يوحنا 3:16', translation: 'SVD' });
+    assert.equal(trPlan.intent, 'translation_request');
+    const trAct = trPlan.actions.find((a) => a.tool === 'translate_text');
+    assert.ok(trAct, 'Expected translate_text action');
+    assert.equal(trAct.payload.targetLang, 'en');
+    assert.equal(trAct.payload.grounded, true);
+    assert.ok(String(trAct.payload.translatedText || '').includes('God so loved'));
+
+    const trExec = await executeAgentActionV2({ action: trAct, trigger: 'manual' });
+    assert.equal(trExec.success, true);
+    assert.ok(String((trExec.data as any)?.translatedText || '').includes('God so loved'));
+
+    // 2) General non-Scripture translation leaves grounded=false so MarianMT worker executes locally
+    const genPlan = await planAgentTaskV2({
+      query: 'ترجم للإنجليزي: أهلاً بكم في اجتماع النهاردة',
+      translation: 'SVD',
+    });
+    assert.equal(genPlan.intent, 'translation_request');
+    const genAct = genPlan.actions.find((a) => a.tool === 'translate_text');
+    assert.ok(genAct);
+    assert.equal(genAct.payload.grounded, false);
+
+    // 3) App Navigation intent routes safely without altering hymns search ("افتح مكتبة الترانيم")
+    const navPlan = await planAgentTaskV2({ query: 'افتح مكتبة الترانيم', translation: 'SVD' });
+    assert.equal(navPlan.intent, 'app_navigation');
+    const navAct = navPlan.actions.find((a) => a.tool === 'navigate_app_view');
+    assert.ok(navAct);
+    assert.equal(navAct.payload.section, 'bibleHymns');
+    assert.equal(navAct.payload.subTab, 'hymns');
+
+    const navExec = await executeAgentActionV2({ action: navAct, trigger: 'manual' });
+    assert.equal(navExec.success, true);
+    assert.equal((navExec.data as any)?.section, 'bibleHymns');
+  });
 });
+
 
 

@@ -24,6 +24,54 @@ export function normalizeArabicRich(input: string): string {
 }
 
 /**
+ * Multi-layer Egyptian Arabic dialect normalizer:
+ * separates attached clitics ("افتحلي" -> "افتح لي"), attached numbers ("تكوين5" -> "تكوين 5"),
+ * and glued book/scripture tokens ("سفرالخروج" -> "سفر الخروج").
+ */
+export function normalizeEgyptianDialect(input: string): string {
+  let s = normalizeArabicRich(input);
+  if (!s) return '';
+  // Separate verb + "لي"/"لنا" Egyptian clitic (never split standalone 'ه' or 'ها' to preserve words like 'ترجمه', 'حطها', 'اعرضها')
+  s = s.replace(
+    /(^|\s)(افتح|هات|اعرض|اظهر|وري|شغل|دور|ابحث|سجل|ضيف|زود|اقرا|نقل|انقل|رجع|حط|ترجم)(لي|لنا)(?=\s|$|\d)/g,
+    '$1$2 $3'
+  );
+  // Separate glued digits & letters ("تكوين5" -> "تكوين 5", "3يوحنا" -> "3 يوحنا")
+  s = s.replace(/([\u0600-\u06FFa-zA-Z])(\d+)/g, '$1 $2');
+  s = s.replace(/(\d+)([\u0600-\u06FFa-zA-Z])/g, '$1 $2');
+  // Separate glued Scripture markers
+  s = s.replace(/(^|\s)(سفر|انجيل|رساله|اصحاح|مزمور|ايه|شريحه)(?=[\u0600-\u06FF]{3,})/g, '$1$2 ');
+  // Normalize spoken Egyptian conjunction/question prefixes
+  s = s.replace(/(^|\s)عشان(?=\s|$)/g, '$1عن').replace(/(^|\s)بتاع(?=\s|$)/g, '$1عن');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+export function normalizePhoneticArabic(input: string): string {
+  return normalizeArabicRich(input)
+    .replace(/ث/g, 'س')
+    .replace(/[ذظ]/g, 'ز')
+    .replace(/ض/g, 'د');
+}
+
+export const CANONICAL_BIBLE_BOOKS_ORDER: string[] = [
+  'GEN', 'EXO', 'LEV', 'NUM', 'DEU', 'JOS', 'JDG', 'RUT', '1SA', '2SA', '1KI', '2KI',
+  '1CH', '2CH', 'EZR', 'NEH', 'EST', 'JOB', 'PSA', 'PRO', 'ECC', 'SNG', 'ISA', 'JER',
+  'LAM', 'EZK', 'DAN', 'HOS', 'JOL', 'AMO', 'OBA', 'JON', 'MIC', 'NAH', 'HAB', 'ZEP',
+  'HAG', 'ZEC', 'MAL',
+  'MAT', 'MRK', 'LUK', 'JHN', 'ACT', 'ROM', '1CO', '2CO', 'GAL', 'EPH', 'PHP', 'COL',
+  '1TH', '2TH', '1TI', '2TI', 'TIT', 'PHM', 'HEB', 'JAS', '1PE', '2PE', '1JN', '2JN',
+  '3JN', 'JUD', 'REV',
+];
+
+export function resolveRelativeBookCode(bookCode: string, direction: 'next' | 'prev'): string | null {
+  const idx = CANONICAL_BIBLE_BOOKS_ORDER.indexOf(String(bookCode || '').toUpperCase());
+  if (idx === -1) return null;
+  const targetIdx = direction === 'next' ? idx + 1 : idx - 1;
+  if (targetIdx < 0 || targetIdx >= CANONICAL_BIBLE_BOOKS_ORDER.length) return null;
+  return CANONICAL_BIBLE_BOOKS_ORDER[targetIdx];
+}
+
+/**
  * Collapses accidental doubled Arabic/Latin letters caused by speech/typing typos (e.g. "مرااث" -> "مراث").
  */
 export function collapseRepeatedChars(input: string): string {
@@ -51,26 +99,26 @@ const ARABIC_ONES: Record<string, number> = {
   صفر: 0,
   واحد: 1, واحده: 1, احد: 1, اول: 1, الاول: 1, الاولى: 1, الاولي: 1,
   اتنين: 2, اثنين: 2, اتنان: 2, اثنان: 2, تاني: 2, التاني: 2, الثاني: 2, التانيه: 2, الثانيه: 2,
-  تلاته: 3, ثلاثه: 3, تالت: 3, التالت: 3, الثالث: 3, التالته: 3, الثالثه: 3,
+  تلاته: 3, ثلاثه: 3, تلات: 3, ثلاث: 3, تالت: 3, التالت: 3, الثالث: 3, التالته: 3, الثالثه: 3,
   اربعه: 4, اربع: 4, رابع: 4, الرابع: 4, الرابعه: 4,
   خمسه: 5, خمس: 5, خامس: 5, الخامس: 5, الخامسه: 5,
   سته: 6, ست: 6, سادس: 6, السادس: 6, السادسه: 6,
   سبعه: 7, سبع: 7, سابع: 7, السابع: 7, السابعه: 7,
-  تمانيه: 8, ثمانيه: 8, تامن: 8, التامن: 8, الثامن: 8, الثامنه: 8,
+  تمانيه: 8, ثمانيه: 8, تمن: 8, تامن: 8, التامن: 8, الثامن: 8, الثامنه: 8,
   تسعه: 9, تسع: 9, تاسع: 9, التاسع: 9, التاسعه: 9,
   عشره: 10, عشر: 10, عاشر: 10, العاشر: 10, العاشره: 10,
 };
 
 const ARABIC_TEENS: Record<string, number> = {
-  حداشر: 11, 'احد عشر': 11, 'احدي عشر': 11, 'الحادي عشر': 11,
-  اتناشر: 12, 'اثنا عشر': 12, 'اثني عشر': 12, 'الثاني عشر': 12, 'التاني عشر': 12,
-  تلتاشر: 13, 'ثلاثه عشر': 13, 'تلاته عشر': 13, 'الثالث عشر': 13, 'التالت عشر': 13,
-  اربعتاشر: 14, 'اربعه عشر': 14, 'الرابع عشر': 14,
-  خمستاشر: 15, 'خمسه عشر': 15, 'الخامس عشر': 15,
-  ستاشر: 16, ستعشر: 16, 'سته عشر': 16, 'السادس عشر': 16,
-  سبعتاشر: 17, 'سبعه عشر': 17, 'السابع عشر': 17,
-  تمنتاشر: 18, 'ثمانيه عشر': 18, 'تمانيه عشر': 18, 'الثامن عشر': 18,
-  تسعتاشر: 19, 'تسعه عشر': 19, 'التاسع عشر': 19,
+  حداشر: 11, حدعشر: 11, 'احد عشر': 11, 'احدي عشر': 11, 'الحادي عشر': 11,
+  اتناشر: 12, اتنعشر: 12, 'اثنا عشر': 12, 'اثني عشر': 12, 'الثاني عشر': 12, 'التاني عشر': 12,
+  تلتاشر: 13, تلاتاشر: 13, ثلاتاشر: 13, 'ثلاثه عشر': 13, 'تلاته عشر': 13, 'الثالث عشر': 13, 'التالت عشر': 13,
+  اربعتاشر: 14, اربعتعشر: 14, 'اربعه عشر': 14, 'الرابع عشر': 14,
+  خمستاشر: 15, خمساشر: 15, 'خمسه عشر': 15, 'الخامس عشر': 15,
+  ستاشر: 16, ستعشر: 16, سطاشر: 16, 'سته عشر': 16, 'السادس عشر': 16,
+  سبعتاشر: 17, سبعتعشر: 17, 'سبعه عشر': 17, 'السابع عشر': 17,
+  تمنتاشر: 18, تمنتشر: 18, 'ثمانيه عشر': 18, 'تمانيه عشر': 18, 'الثامن عشر': 18,
+  تسعتاشر: 19, تسعتعشر: 19, 'تسعه عشر': 19, 'التاسع عشر': 19,
 };
 
 const ARABIC_TENS: Record<string, number> = {
@@ -182,24 +230,43 @@ export function trigramDice(a: string, b: string): number {
  * Extra Egyptian dialect & common Bible book spelling variants that augment DB aliases.
  */
 const EXTRA_BOOK_ALIASES: Record<string, string[]> = {
-  PSA: ['مزمور', 'المزمور', 'مزامير', 'المزامير', 'مز'],
-  LAM: ['مراثي ارميا', 'مراثي ارميه', 'مراث ارميا', 'مراثي', 'المراثي', 'مراث', 'lamentations'],
+  PSA: ['مزمور', 'المزمور', 'مزامير', 'المزامير', 'سفر المزامير', 'مز'],
+  LAM: ['مراثي ارميا', 'مراثي ارميه', 'مراث ارميا', 'مراسي ارميا', 'مراثي', 'المراثي', 'مراث', 'lamentations'],
   JHN: ['يوحنا', 'انجيل يوحنا', 'يوحنا الانجيلي'],
   MAT: ['متي', 'متى', 'انجيل متي', 'انجيل متى'],
   MRK: ['مرقس', 'مرقص', 'انجيل مرقس'],
   LUK: ['لوقا', 'لوقه', 'انجيل لوقا'],
   GEN: ['تكوين', 'التكوين', 'سفر التكوين'],
   EXO: ['خروج', 'الخروج', 'سفر الخروج'],
+  LEV: ['لاويين', 'اللاويين', 'لاوين', 'سفر اللاويين'],
+  NUM: ['العدد', 'سفر العدد'],
+  DEU: ['تثنيه', 'التثنيه', 'تسنيه', 'سفر التثنيه'],
   ROM: ['روميه', 'رومية', 'رساله روميه', 'رسالة رومية'],
   PRO: ['امثال', 'الامثال', 'سفر الامثال'],
   ECC: ['الجامعه', 'جامعه', 'الجامعة'],
   ISA: ['اشعيا', 'اشعياء', 'سفر اشعياء'],
   JER: ['ارميا', 'ارميه', 'سفر ارميا'],
   REV: ['رؤيا', 'الرؤيا', 'سفر الرؤيا', 'رؤيا يوحنا'],
+  GAL: ['غلاطيه', 'غلاطية', 'رساله غلاطيه'],
   PHP: ['فيلبي', 'رساله فيلبي'],
   EPH: ['افسس', 'رساله افسس'],
-  HEB: ['عبرانيين', 'العبرانيين', 'رساله العبرانيين'],
+  COL: ['كولوسي', 'كولسي', 'رساله كولوسي'],
+  HEB: ['عبرانيين', 'العبرانيين', 'عبرنين', 'رساله العبرانيين'],
   JAS: ['يعقوب', 'رساله يعقوب'],
+  JUD: ['يهوذا', 'يهوزا', 'رساله يهوذا'],
+  '1CO': ['كورنثوس الاولى', 'كورنثوس الاولي', 'كورنثس الاولى', 'كورنثوس 1', '1 كورنثوس', 'رساله كورنثوس الاولى'],
+  '2CO': ['كورنثوس الثانيه', 'كورنثوس التانيه', 'كورنثس التانيه', 'كورنثوس 2', '2 كورنثوس'],
+  '1JN': ['يوحنا الاولى', 'يوحنا الاولي', '1 يوحنا'],
+  '2JN': ['يوحنا الثانيه', 'يوحنا التانيه', '2 يوحنا'],
+  '3JN': ['يوحنا الثالثه', 'يوحنا التالته', '3 يوحنا'],
+  '1SA': ['صموئيل الاول', 'صمويل الاول', 'صمؤيل الاول', '1 صموئيل'],
+  '2SA': ['صموئيل الثاني', 'صموئيل التاني', 'صمويل التاني', 'صمويل الثاني', '2 صموئيل'],
+  '1KI': ['ملوك الاول', 'الملوك الاول', '1 ملوك'],
+  '2KI': ['ملوك الثاني', 'ملوك التاني', 'الملوك التاني', '2 ملوك'],
+  '1TH': ['تسالونيكي الاولى', 'تسالونيكي الاولي', 'تسالونيكى الاولى', '1 تسالونيكي'],
+  '2TH': ['تسالونيكي الثانيه', 'تسالونيكي التانيه', '2 تسالونيكي'],
+  '1TI': ['تيموثاوس الاولى', 'تيموثاوس الاولي', 'تيمثاوس الاولى', '1 تيموثاوس'],
+  '2TI': ['تيموثاوس الثانيه', 'تيموثاوس التانيه', 'تيمثاوس التانيه', '2 تيموثاوس'],
 };
 
 export interface BookMatchCandidate {
@@ -212,11 +279,12 @@ export interface BookMatchCandidate {
 const ACTION_STRIP_WORDS = new Set([
   'افتح', 'افتحوا', 'افتحلي', 'اعرض', 'اعرضلي', 'هات', 'هاتلي', 'شغل', 'اقرا', 'اقراوا',
   'نفتح', 'بصوا', 'انظروا', 'سفر', 'انجيل', 'رساله', 'اصحاح', 'الاصحاح', 'فصل', 'عدد', 'العدد',
-  'ايه', 'الايه', 'في', 'من', 'الي', 'علي', 'open', 'show', 'turn', 'to', 'read', 'go', 'book', 'chapter', 'verse',
+  'ايه', 'الايه', 'في', 'من', 'الي', 'علي', 'لي', 'لنا', 'روح', 'انتقل',
+  'open', 'show', 'turn', 'to', 'read', 'go', 'book', 'chapter', 'verse',
 ]);
 
 function stripCommandsAndNumbersForBookSearch(raw: string): string {
-  const tokens = normalizeArabicRich(raw)
+  const tokens = normalizeEgyptianDialect(raw)
     .replace(/:\d+/g, ' ')
     .split(/\s+/)
     .filter((tk) => tk && !/^\d+$/.test(tk) && !ACTION_STRIP_WORDS.has(tk) && !(tk in ARABIC_ONES) && !(tk in ARABIC_TEENS) && !(tk in ARABIC_TENS));
@@ -227,13 +295,14 @@ function stripCommandsAndNumbersForBookSearch(raw: string): string {
  * Matches Bible book names with tolerance for Egyptian spelling & typos (e.g. "مرااث ارميه 5" -> "مراثي إرميا").
  */
 export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMatchCandidate[] {
-  const normQuery = normalizeArabicRich(query);
+  const normQuery = normalizeEgyptianDialect(query);
+  const phoneticQuery = normalizePhoneticArabic(normQuery);
   if (!normQuery || normQuery.length < 2) return [];
 
   const strippedBookPhrase = stripCommandsAndNumbersForBookSearch(query);
   const collapsedPhrase = collapseRepeatedChars(strippedBookPhrase);
-  const phraseWords = strippedBookPhrase.split(/\s+/).filter((w) => w.length >= 2);
-  const collapsedWords = collapsedPhrase.split(/\s+/).filter((w) => w.length >= 2);
+  const phraseWords = strippedBookPhrase.split(/\s+/).filter((w) => w.length >= 2 || /^\d+$/.test(w));
+  const collapsedWords = collapsedPhrase.split(/\s+/).filter((w) => w.length >= 2 || /^\d+$/.test(w));
 
   const candidates: BookMatchCandidate[] = [];
 
@@ -263,7 +332,10 @@ export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMat
         : new RegExp(`(^|\\s)${escaped}(?=\\s|\\d|:|$)`, 'i');
 
       if (exactRegex.test(normQuery)) {
-        const conf = normAlias.length >= 4 ? 0.98 : 0.9;
+        const conf =
+          normAlias.length >= 4
+            ? Math.min(0.995, 0.955 + Math.min(35, normAlias.length) * 0.001)
+            : 0.94;
         if (conf > bestConfidence) {
           bestConfidence = conf;
           bestReason = 'exact_alias';
@@ -272,11 +344,25 @@ export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMat
         continue;
       }
 
+      // Phonetic equivalence exact check (e.g. ث->س, ذ->ز)
+      const phonAlias = normalizePhoneticArabic(normAlias);
+      if (!isShort && phonAlias.length >= 4) {
+        const phonEsc = phonAlias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`(^|\\s)${phonEsc}(?=\\s|\\d|:|$)`, 'i').test(phoneticQuery)) {
+          if (0.935 > bestConfidence) {
+            bestConfidence = 0.935;
+            bestReason = 'phonetic_ngram';
+            bestAlias = alias;
+          }
+          continue;
+        }
+      }
+
       if (isShort || strippedBookPhrase.length < 3) continue;
 
       // Compare stripped query phrase against normalized & collapsed alias
       const collapsedAlias = collapseRepeatedChars(normAlias);
-      const aliasWords = collapsedAlias.split(/\s+/).filter((w) => w.length >= 2);
+      const aliasWords = collapsedAlias.split(/\s+/).filter((w) => w.length >= 2 || /^\d+$/.test(w));
 
       // Word-pair fuzzy similarity (critical for "مرااث ارميه" vs "مراثي ارميا")
       if (collapsedWords.length > 0 && aliasWords.length > 0) {
@@ -296,11 +382,11 @@ export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMat
           sum += wBest;
         }
         const wordAvg = sum / aliasWords.length;
-        // Penalize extra unmatched query words slightly
-        const coverage = Math.min(1, aliasWords.length / Math.max(1, collapsedWords.length));
-        const wordScore = wordAvg * (0.75 + 0.25 * coverage);
+        // Penalize extra or missing words (e.g., "1 john" vs "john")
+        const coverage = Math.min(aliasWords.length, collapsedWords.length) / Math.max(aliasWords.length, collapsedWords.length);
+        const wordScore = wordAvg * (0.7 + 0.3 * coverage);
         if (wordScore >= 0.68 && wordScore > bestConfidence) {
-          bestConfidence = Math.min(0.95, Number(wordScore.toFixed(3)));
+          bestConfidence = Math.min(0.92, Number(wordScore.toFixed(3)));
           bestReason = 'fuzzy_typo';
           bestAlias = alias;
         }
@@ -312,7 +398,7 @@ export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMat
       const dice = trigramDice(collapsedPhrase, collapsedAlias);
       const blended = Math.max(wholeSim, dice * 0.95);
       if (blended >= 0.64 && blended > bestConfidence) {
-        bestConfidence = Math.min(0.94, Number(blended.toFixed(3)));
+        bestConfidence = Math.min(0.91, Number(blended.toFixed(3)));
         bestReason = 'phonetic_ngram';
         bestAlias = alias;
       }
@@ -353,6 +439,20 @@ export interface ParsedNaturalQuery {
     | 'followup_other_translation'
     | 'followup_add_last_to_plan'
     | 'followup_continue_passage'
+    | 'followup_display_active_verse'
+    | 'hymn_online_search'
+    | 'hymn_preview_lyrics'
+    | 'hymn_split_slides'
+    | 'hymn_import_online'
+    | 'relative_bible_book'
+    | 'service_gap_check'
+    | 'memory_recall'
+    | 'execute_suggestion_index'
+    | 'insert_slide_after'
+    | 'delete_current_slide'
+    | 'reorder_slide'
+    | 'studio_scene_control'
+    | 'member_attendance_control'
     | 'media_playback_control'
     | 'change_background'
     | 'bible_reference'
@@ -372,15 +472,27 @@ export interface ParsedNaturalQuery {
     | 'reports_request'
     | 'template_request'
     | 'backup_request'
+    | 'translation_request'
+    | 'app_navigation'
     | 'unified_search';
   cleanSearchText: string;
   extractedTopic?: string;
   targetAudience?: string;
   slideCount?: number;
   candidateIndex?: number; // 1-based ordinal index for follow-ups ("افتح التاني")
+  relativeDirection?: 'next' | 'prev';
+  relativeBookHint?: string;
+  targetSlidePosition?: number;
+  studioAction?: 'switch_scene' | 'update_lower_third' | 'hide_lower_third' | 'mute_audio' | 'unmute_audio';
+  memberOperation?: 'search' | 'add' | 'attendance_report' | 'record_attendance';
   targetTranslation?: 'SVD' | 'WEB';
+  translationTarget?: 'ar' | 'en';
+  textToTranslate?: string;
+  navSection?: 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings';
+  navSubTab?: string;
   stanzaTarget?: 'chorus' | number;
   mediaAction?: 'play' | 'pause' | 'stop';
+  mediaTarget?: 'video' | 'audio' | 'hymn';
   timerAction?: 'start' | 'pause' | 'reset';
   timerMinutes?: number;
   wantsLiveDisplay: boolean;
@@ -395,12 +507,25 @@ export interface ParsedNaturalQuery {
  */
 export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
   const raw = (rawQuery || '').trim();
-  const norm = normalizeArabicRich(raw);
+  const norm = normalizeEgyptianDialect(raw);
 
-  const wantsLiveDisplay = /(اعرض|بث|شغل علي الشاشه|طلع|عرض مباشر|display|show live|present|go live|project)/i.test(norm);
+  const wantsLiveDisplay = /(اعرض|بث|شغل علي الشاشه|طلع|عرض مباشر|خليها تظهر|خليه يظهر|display|show live|present|go live|project)/i.test(norm);
   const wantsPreviewOnly = /(معاينه|جهز في المعاينه|preview|stage)/i.test(norm);
   const wantsAddToPlaylist = /(قائمه الخدمه|برنامج الاجتماع|قائمه الاجتماع|ضيف|اضف|جهز اجتماع|حضر اجتماع|playlist|service order)/i.test(norm);
   const isDestructive = /(امسح|احذف|حذف|شيل الملف|delete|remove file)/i.test(norm);
+
+  // 0. Slide deletion (destructive slide removal requires confirmation)
+  if (/(امسح|احذف|شيل)\s+(?:ال)?(شريحه|سلايد)\s*(?:الحاليه|دي|ده|ديه|هذه)?|^(?:delete|remove)\s+(?:the\s+)?(?:current\s+)?slide$/i.test(norm)) {
+    return {
+      kind: 'delete_current_slide',
+      cleanSearchText: raw,
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: true,
+      confidence: 0.94,
+    };
+  }
 
   // 1. Delete requests (always marked destructive)
   if (isDestructive && /(ملف|فيديو|صوره|صوت|ترنيمه|عرض|file|media|hymn|item)/i.test(norm)) {
@@ -433,7 +558,7 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
   }
 
   if (
-    /(رجع اللي كنت عارضه|اللي كنت عارضه قبل كده|رجع العرض السابق|العرض اللي فات|ارجع للعرض القديم|رجع اللي فات|رجع الترنيمه اللي قبلها|رجع الايه اللي قبلها|restore previous|previous presentation|go back to last item)/i.test(
+    /(رجع اللي كنت عارضه|اللي كنت عارضه قبل كده|رجع العرض السابق|العرض اللي فات|ارجع للعرض السابق|ارجع للعرض القديم|رجع اللي فات|رجع الترنيمه اللي قبلها|رجع الايه اللي قبلها|restore previous|previous presentation|go back to last item)/i.test(
       norm
     )
   ) {
@@ -461,6 +586,101 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       wantsAddToPlaylist: false,
       isDestructive: false,
       confidence: 0.95,
+    };
+  }
+
+  // 2a. Explicit Local Translation Request ("ترجم للإنجليزي: ...", "translate to Arabic: ...", "يعني إيه بالإنجليزي ...")
+  const explicitTranslateAr =
+    raw.match(
+      /^(?:ممكن\s+|لو\s+سمحت\s+)?(?:ترجم|ترجملي|ترجمي|اعمل\s+ترجم[ةه])\s*(?:النص\s*)?(?:ده\s+|دي\s+)?(?:لـ|لل|ل|إلى|الى)?\s*(?:ال)?(إنجليزي|انجليزي|إنجليزية|انجليزية|english|عربي|عربية|عربيه|arabic)?\s*[:：-]?\s*(.+)$/i
+    ) ||
+    raw.match(
+      /^(?:ممكن\s+|لو\s+سمحت\s+)?(?:حوّل|حول)\s*(?:النص\s*)?(?:ده\s+|دي\s+)?(?:لـ|لل|ل|إلى|الى)\s*(?:ال)?(إنجليزي|انجليزي|إنجليزية|انجليزية|english|عربي|عربية|عربيه|arabic)\s*[:：-]?\s*(.+)$/i
+    ) ||
+    raw.match(
+      /^(?:يعني\s+(?:إيه|ايه)|معناه(?:ا)?\s+(?:إيه|ايه))\s+(?:ب?ال)?(إنجليزي|انجليزي|إنجليزية|انجليزية|english|عربي|عربية|عربيه|arabic)\s*[:：-]?\s*(.+)$/i
+    );
+  const explicitTranslateEn = raw.match(
+    /^(?:please\s+)?translate\s+(?:this\s+)?(?:(?:to|into)\s+(arabic|english)\s*)?[:：-]?\s*(.+)$/i
+  );
+
+  if (explicitTranslateAr || explicitTranslateEn) {
+    const langHintNorm = normalizeArabicRich(
+      (explicitTranslateAr?.[1] || explicitTranslateEn?.[1] || '').trim()
+    );
+    const extractedBody = (explicitTranslateAr?.[2] || explicitTranslateEn?.[2] || '').trim();
+    if (
+      extractedBody &&
+      !/(ترجمه تانيه|الترجمه التانيه|ترجمه اخري)/i.test(norm)
+    ) {
+      const arChars = (extractedBody.match(/[\u0600-\u06FF]/g) || []).length;
+      const enChars = (extractedBody.match(/[A-Za-z]/g) || []).length;
+      const translationTarget: 'ar' | 'en' = /انجليز|english/i.test(langHintNorm)
+        ? 'en'
+        : /عرب|arabic/i.test(langHintNorm)
+        ? 'ar'
+        : arChars >= enChars
+        ? 'en'
+        : 'ar';
+      return {
+        kind: 'translation_request',
+        cleanSearchText: extractedBody,
+        textToTranslate: extractedBody,
+        translationTarget,
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.96,
+      };
+    }
+  }
+
+  // 2a2. App Screen / Section Navigation ("افتح مكتبة الترانيم", "روح على الإعدادات", "افتح تعدد الشاشات")
+  const navMatch = norm.match(
+    /^(?:افتح|افتح لي|روح\s+علي|روح|انتقل\s+الي|اذهب\s+الي|ارجع\s+الي|اعرض\s+صفحه|open|go\s+to|switch\s+to|show)\s+(?:صفحه\s+|شاشه\s+|قسم\s+)?(الكتاب المقدس|مكتبه الترانيم|صفحه الترانيم|قسم الترانيم|الترا?نيم|مكتبه الوسايط|الوسايط|الاعدادات|اعدادات التطبيق|مخطط الخدمه|وضع الخدمه السريع|تعدد الشاشات|الشاشات والبروجكتور|استوديو البث|البث المباشر|لوحه البث|لوحه التحكم|العروض التقديميه|الخلفيات والثيمات|الثيمات|bible library|hymns library|hymn library|media library|settings|service planner|quick service|displays|live studio|presentations|themes)\s*$/i
+  );
+  if (navMatch) {
+    const target = navMatch[1].toLowerCase();
+    let navSection: ParsedNaturalQuery['navSection'] = 'live';
+    let navSubTab: string | undefined;
+    if (/(ترانيم|hymn)/i.test(target)) {
+      navSection = 'bibleHymns';
+      navSubTab = 'hymns';
+    } else if (/(الكتاب المقدس|bible)/i.test(target)) {
+      navSection = 'bibleHymns';
+      navSubTab = 'bible';
+    } else if (/(الوسايط|الوسائط|media)/i.test(target)) {
+      navSection = 'mediaLibrary';
+    } else if (/(الاعدادات|settings)/i.test(target)) {
+      navSection = 'settings';
+    } else if (/(العروض التقديميه|الخلفيات والثيمات|الثيمات|presentations|themes)/i.test(target)) {
+      navSection = 'presentations';
+    } else if (/(استوديو البث|البث المباشر|live studio)/i.test(target)) {
+      navSection = 'liveStudio';
+    } else if (/(مخطط الخدمه|service planner)/i.test(target)) {
+      navSection = 'live';
+      navSubTab = 'servicePlanner';
+    } else if (/(وضع الخدمه السريع|quick service)/i.test(target)) {
+      navSection = 'live';
+      navSubTab = 'quickService';
+    } else if (/(تعدد الشاشات|الشاشات والبروجكتور|displays)/i.test(target)) {
+      navSection = 'live';
+      navSubTab = 'displays';
+    } else {
+      navSection = 'live';
+      navSubTab = 'console';
+    }
+    return {
+      kind: 'app_navigation',
+      cleanSearchText: raw,
+      navSection,
+      navSubTab,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.96,
     };
   }
 
@@ -544,12 +764,260 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
+  // 2a3. Execute numbered suggestion or make current suggestion appear on screen ("نفّذ الاقتراح الأول", "خليها تظهر على الشاشة")
+  if (
+    /(نفذ|طبق|شغل|اختر|اختار)\s+(?:ال)?اقتراح\s*(?:ال)?(اول|اولي|تاني|تانيه|ثاني|ثانيه|تالت|تالته|ثالث|ثالثه|رابع|رابعه|\d+)?/i.test(norm) ||
+    /^(?:execute|run|apply)\s+(?:the\s+)?(?:first|second|third|suggestion|#?\d+)/i.test(norm)
+  ) {
+    const nums = parseNumbersInOrder(norm);
+    return {
+      kind: 'execute_suggestion_index',
+      cleanSearchText: raw,
+      candidateIndex: nums[0] && nums[0] >= 1 && nums[0] <= 10 ? nums[0] : 1,
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.95,
+    };
+  }
+
+  // 2a4. Recall conversation memory ("ارجع للموضوع اللي كنا بنتكلم فيه", "كنا بنتكلم في إيه")
+  if (
+    /(ارجع للموضوع اللي كنا بنتكلم فيه|كنا بنتكلم في ايه|ايه الموضوع اللي كنا فيه|اتكلمنا في ايه|ارجع لاخر موضوع|فكرني كنا بنعمل ايه|recall.*topic|what were we discussing|previous conversation topic)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'memory_recall',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  // 2a5. Service gap check ("إيه اللي ناقص في الاجتماع؟", "ايه اللي باقي في الخطة")
+  if (
+    /(ايه اللي ناقص في الاجتماع|ايه اللي ناقص في الخدمه|ناقص ايه في الاجتماع|ناقص ايه في الخطه|فحص الاجتماع|مراجعه الاجتماع|what is missing in.*service|check service gaps|missing from service)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'service_gap_check',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  // 2a6. Relative Bible book navigation ("روح للسفر اللي بعد الخروج", "افتح السفر اللي قبل يوحنا")
+  const relBookMatch =
+    norm.match(
+      /(?:روح|افتح|اعرض|هات|انتقل|go to|open)\s+(?:ل|لي|الي|علي)?\s*(?:ال|ل)?سفر\s+(?:اللي\s+|التي\s+|الذي\s+)?(بعد|قبل)\s+(.+)/i
+    ) ||
+    norm.match(/(?:(?:السفر|للسفر)\s+(?:اللي\s+)?(بعد|قبل)|(?:next|previous)\s+book\s+(?:after|before))\s+(.+)/i) ||
+    norm.match(/^(?:السفر التالي|السفر السابق|next book|previous book)$/i);
+  if (relBookMatch) {
+    const dirToken = (relBookMatch[1] || norm).toLowerCase();
+    const isPrev = /(قبل|سابق|previous|before)/i.test(dirToken);
+    const hint = (relBookMatch[2] || '').trim();
+    return {
+      kind: 'relative_bible_book',
+      cleanSearchText: hint || raw,
+      relativeDirection: isPrev ? 'prev' : 'next',
+      relativeBookHint: hint || undefined,
+      wantsLiveDisplay: /(اعرض|افتح|روح|open|show)/i.test(norm),
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.95,
+    };
+  }
+
+  // 2a7. Insert slide after current / Reorder slide
+  if (
+    /(ضيف|اضف|زود|ادرج)\s+شريحه\s+(?:جديده\s+)?(?:بعد|عقب)\s+(?:الشريحه\s+)?(?:الحاليه|دي|هذه)|^(?:insert|add)\s+(?:a\s+)?slide\s+after/i.test(
+      norm
+    )
+  ) {
+    const body = raw
+      .replace(/^(?:ضيف|أضف|اضف|زود|ادرج|insert|add)\s+(?:لي\s+)?(?:شريحه|شريحة|سلايد|slide)\s+(?:جديده|جديدة|new\s+)?(?:بعد|عقب|after)\s+(?:الشريحه|الشريحة|السلايد|the)?\s*(?:الحاليه|الحالية|current|this)?\s*(?:بعنوان|بنص|عن|with|:)?\s*/i, '')
+      .trim();
+    return {
+      kind: 'insert_slide_after',
+      cleanSearchText: body || 'شريحة جديدة',
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  if (
+    /(انقل|حرك|قدم|اخر)\s+(?:ال)?(?:شريحه|سلايد)\s+(?:الحاليه\s+)?(?:ل|الي|بعد|قبل|لفوق|لتحت|up|down|to)/i.test(norm) ||
+    /^(?:move|reorder)\s+(?:current\s+)?slide/i.test(norm)
+  ) {
+    const nums = parseNumbersInOrder(norm);
+    return {
+      kind: 'reorder_slide',
+      cleanSearchText: raw,
+      targetSlidePosition: nums[0],
+      relativeDirection: /(لفوق|فوق|قبل|سابق|up|prev)/i.test(norm) ? 'prev' : 'next',
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.92,
+    };
+  }
+
+  // 2a8. Live Broadcast Studio control (scenes, lower third, audio mixer)
+  if (
+    /(حول|انتقل|بدل|افتح|غير)\s+(?:ل|لي|الي|علي)?\s*(?:مشهد|كاميرا المنبر|الكاميرا الرئيسيه|شرائح العرض فقط|صوره داخل صوره|بوستر الترحيب|scene)/i.test(norm) ||
+    /(اظهر|اعرض|غير|حدث|اخفي|شيل)\s+(?:ال)?(?:نص السفلي|شريط السفلي|تيتل|lower third)/i.test(norm) ||
+    /(اكتم|ميوت|فك كتم|فك الكتم|ارفع صوت|وطي صوت)\s+(?:ال)?(?:مايك|ميكروفون|الميكروفون|المكسر|mic|audio)/i.test(norm) ||
+    /^(?:switch scene|show lower third|hide lower third|mute mic|unmute mic)/i.test(norm)
+  ) {
+    let studioAction: ParsedNaturalQuery['studioAction'] = 'switch_scene';
+    if (/(اخفي|شيل|hide)\s+.*(سفلي|lower third)/i.test(norm)) studioAction = 'hide_lower_third';
+    else if (/(نص السفلي|شريط السفلي|تيتل|lower third)/i.test(norm)) studioAction = 'update_lower_third';
+    else if (/(فك كتم|فك الكتم|unmute)/i.test(norm)) studioAction = 'unmute_audio';
+    else if (/(اكتم|ميوت|mute)/i.test(norm)) studioAction = 'mute_audio';
+
+    return {
+      kind: 'studio_scene_control',
+      cleanSearchText: raw,
+      studioAction,
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.93,
+    };
+  }
+
+  // 2a9. Church Members & Attendance Management
+  if (
+    /(?:^|\s)(سجل حضور|تسجيل حضور|تقرير الحضور|احصائيه الحضور|record attendance|attendance report|خدام الكنيسه|خدام التسبيح|قائمه الخدام|قائمه الاعضاء|اعضاء الكنيسه|اضف خادم|ابحث عن خادم|search members|list members|add member)(?=\s|$)/i.test(
+      norm
+    )
+  ) {
+    let memberOperation: ParsedNaturalQuery['memberOperation'] = 'search';
+    if (/(سجل حضور|تسجيل حضور|record attendance)/i.test(norm)) memberOperation = 'record_attendance';
+    else if (/(تقرير الحضور|احصائيه الحضور|attendance report)/i.test(norm)) memberOperation = 'attendance_report';
+    else if (/(اضف|ضيف)\s+(خادم|عضو)/i.test(norm) || /add member/i.test(norm)) memberOperation = 'add';
+
+    return {
+      kind: 'member_attendance_control',
+      cleanSearchText: raw,
+      memberOperation,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.93,
+    };
+  }
+
+  // 2b. Intelligent Hymn Discovery & Online Follow-ups
+  if (
+    /(?:مش لاقيها|غير موجوده|دور عليها|ابحث عنها|ابحث|دور)\s*.*(?:اونلاين|انترنت|النت|online|web|internet)|^(?:بحث اونلاين|search online|find online)/i.test(
+      norm
+    )
+  ) {
+    const cleanedOnline = raw
+      .replace(/^(?:مش\s+لاقيها[؟?]?\s*)?(?:دور|ابحث|هات)(?:ها|هم)?\s+(?:عليها\s+|عنها\s+|علي\s+|على\s+)?(?:أونلاين|اونلاين|عبر الإنترنت|عبر الانترنت|في الإنترنت|في الانترنت|في النت|online|on the internet)\s*(?:عن|على|علي|:)?\s*/i, '')
+      .replace(/\s*(?:أونلاين|اونلاين|عبر الإنترنت|عبر الانترنت|online)\s*$/i, '')
+      .trim();
+    return {
+      kind: 'hymn_online_search',
+      cleanSearchText: cleanedOnline,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.95,
+    };
+  }
+
+  if (
+    /(?:وريني|اعرض|هات|اقرا|شوف)\s+(?:كلمات|نص)\s+(?:الترنيمه|النشيد|هذه الترنيمه|دي)|^(?:كلمات الترنيمه|الكلمات كامله|show hymn lyrics|show lyrics|preview lyrics|full lyrics)$/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'hymn_preview_lyrics',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: true,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  if (
+    /(?:قسم|وزع|قطع)\s+(?:(?:ال)?(?:كلام|كلمات|نص)(?:\s+(?:ال)?ترنيمه)?|(?:ال)?ترنيمه)\s+(?:علي|على|الي|ل)?\s*(?:شرايح|شرايط|شرائح|سلايدز|slides)|^(?:split lyrics|split into slides|divide into slides)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'hymn_split_slides',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: true,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  if (
+    /(?:احفظ|استورد|ضيف|اضف)\s+(?:ال)?ترنيمه\s+(?:دي\s+|هذه\s+)?(?:في|الي|ل)?\s*(?:ال)?مكتبه|^(?:import hymn|save hymn to library)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'hymn_import_online',
+      cleanSearchText: raw,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  // 2c. Demonstrative active verse/hymn/suggestion display ("اعرض الآية دي", "اعرضها على الشاشة", "خليها تظهر على الشاشة")
+  if (
+    /^(?:اعرض|اعرض لي|طلع|هات|شغل)\s+(?:ال)?(?:ايه|ترنيمه)\s+(?:دي|ده|ديه|هذه|الحاليه|الموجوده)|^(?:اعرضها|اعرضه|طلعها|اعرض الايه)(?:\s+(?:علي|على)\s+(?:الشاشه|البروجكتور|شاشه الجمهور))?$|^(?:خليها|خليه|اجعلها)\s+(?:تظهر|يظهر)\s+(?:علي|على)\s+(?:الشاشه|البروجكتور)$/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'followup_display_active_verse',
+      cleanSearchText: raw,
+      wantsLiveDisplay: true,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
   // 3. Context-dependent slide navigation
   if (
-    /(اعرض اللي بعده|اللي بعده|الشريحه التاليه|السلايد التالي|الايه التاليه|الايه اللي بعدها|التالي|بعده|\bnext slide\b|\bnext verse\b|\bnext\b)/i.test(
+    /(اعرض اللي بعده|روح للشريحه اللي بعدها|الشريحه اللي بعدها|الشريحه اللي بعديها|روح للي بعدها|هات الشريحه اللي بعدها|السلايد اللي بعده|الشريحه التاليه|السلايد التالي|الايه التاليه|الايه اللي بعدها|اللي بعده|التالي|بعده|\bnext slide\b|\bnext verse\b|\bnext\b)/i.test(
       norm
     ) &&
-    norm.split(/\s+/).length <= 6
+    norm.split(/\s+/).length <= 8
   ) {
     return {
       kind: 'context_next',
@@ -563,10 +1031,10 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
   }
 
   if (
-    /(اعرض اللي قبله|اللي قبله|الشريحه السابقه|السلايد السابق|الايه السابقه|ارجع لورا|السابق|\bprevious slide\b|\bprev slide\b|\bgo back\b)/i.test(
+    /(اعرض اللي قبله|ارجع للشريحه اللي قبلها|الشريحه اللي قبلها|الشريحه اللي قبليها|ارجع للي قبلها|هات الشريحه اللي قبلها|السلايد اللي قبله|الشريحه السابقه|السلايد السابق|الايه السابقه|الايه اللي قبلها|اللي قبله|ارجع لورا|السابق|\bprevious slide\b|\bprev slide\b|\bgo back\b)/i.test(
       norm
     ) &&
-    norm.split(/\s+/).length <= 6
+    norm.split(/\s+/).length <= 8
   ) {
     return {
       kind: 'context_prev',
@@ -579,11 +1047,11 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // Stanza / chorus navigation ("المقطع الثاني", "القرار")
+  // Stanza / chorus navigation ("المقطع الثاني", "القرار", "روح للمقطع التالت")
   const stanzaMatch =
     /(القرار|قرار|\bchorus\b)/i.test(norm)
       ? 'chorus'
-      : /(المقطع|العدد|الشريحه|كوبليه|\bstanza\b|\bslide\b)/i.test(norm)
+      : /(?:^|\s)(?:ال|ل|لل|ب)?(مقطع|عدد|شريحه|كوبليه|\bstanza\b|\bslide\b)/i.test(norm)
       ? parseNumbersInOrder(norm)[0]
       : undefined;
   if (stanzaMatch !== undefined && !/(ترنيمه|سفر|انجيل|مزمور|اصحاح)/i.test(norm)) {
@@ -611,7 +1079,7 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  if (/(اوقف العرض|اقفل العرض|اخفي الشاشه|\bstop presentation\b|\bhide screen\b)/i.test(norm)) {
+  if (/(اوقف العرض|وقف العرض|اقفل العرض|اقفل العرض التقديمي|انهي العرض|اخفي الشاشه|\bstop presentation\b|\bclose presentation\b|\bhide screen\b)/i.test(norm)) {
     return {
       kind: 'context_stop_presentation',
       cleanSearchText: raw,
@@ -619,11 +1087,11 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       wantsPreviewOnly: false,
       wantsAddToPlaylist: false,
       isDestructive: false,
-      confidence: 0.94,
+      confidence: 0.95,
     };
   }
 
-  if (/(ابدا العرض|اظهر الشاشه|\bstart presentation\b|\bshow screen\b)/i.test(norm)) {
+  if (/(ابدا العرض|ابدا العرض التقديمي|افتح العرض|افتح العرض التقديمي|شغل العرض|اظهر الشاشه|\bstart presentation\b|\bopen presentation\b|\bshow screen\b)/i.test(norm)) {
     return {
       kind: 'context_show_screen',
       cleanSearchText: raw,
@@ -631,21 +1099,35 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       wantsPreviewOnly: false,
       wantsAddToPlaylist: false,
       isDestructive: false,
-      confidence: 0.94,
+      confidence: 0.95,
     };
   }
 
-  // 4. Media playback control (when not searching for a new song/file)
-  if (/^(شغل الفيديو|وقف الفيديو|ايقاف الفيديو|شغل الصوت|وقف الصوت|pause video|play video|pause audio|play audio)$/i.test(norm)) {
+  // 4. Media / Hymn playback control (bare commands without specifying a new song title/lyrics)
+  if (/^(شغل الفيديو|وقف الفيديو|اوقف الفيديو|ايقاف الفيديو|شغل الصوت|وقف الصوت|اوقف الصوت|pause video|play video|pause audio|play audio)$/i.test(norm)) {
     return {
       kind: 'media_playback_control',
       cleanSearchText: raw,
-      mediaAction: /وقف|ايقاف|pause|stop/i.test(norm) ? 'pause' : 'play',
+      mediaAction: /وقف|اوقف|ايقاف|pause|stop/i.test(norm) ? 'pause' : 'play',
+      mediaTarget: /صوت|audio/i.test(norm) ? 'audio' : 'video',
       wantsLiveDisplay: false,
       wantsPreviewOnly: false,
       wantsAddToPlaylist: false,
       isDestructive: false,
-      confidence: 0.92,
+      confidence: 0.94,
+    };
+  }
+  if (/^(شغل الترنيمه|ابدا الترنيمه|استكمل الترنيمه|شغل التسبيحه|وقف الترنيمه|اوقف الترنيمه|ايقاف الترنيمه|وقف التسبيحه|pause hymn|play hymn|stop hymn)$/i.test(norm)) {
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: /وقف|اوقف|ايقاف|pause|stop/i.test(norm) ? 'pause' : 'play',
+      mediaTarget: 'hymn',
+      wantsLiveDisplay: /شغل|ابدا|play/i.test(norm),
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
     };
   }
 
@@ -760,7 +1242,7 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
   // 5h. Multi-slide Presentation Deck Generation ("اعمل عرض تقديمي عن الصليب من 5 شرائح", "أنشئ عرض شرائح عن الرجاء")
   const deckMatch =
     norm.match(
-      /(?:اعمل|انشئ|صمم|جهز|حضر|اعرض)\s+(?:لي\s+)?(?:عرض تقديمي|عرض شرائح|برزنتيشن|برزينتيشن|شرائح|سلايدات|presentation deck|slide deck|presentation)\s+(?:عن|حول|بموضوع|في|about|on|for)\s+(.+)/i
+      /(?:اعمل|انشي|انشئ|صمم|جهز|حضر|اعرض)\s+(?:لي\s+)?(?:عرض تقديمي|عرض شرايح|عرض شرائح|برزنتيشن|برزينتيشن|شرايح|شرائح|سلايدات|presentation deck|slide deck|presentation)\s+(?:عن|حول|بموضوع|في|about|on|for)\s+(.+)/i
     ) ||
     norm.match(/(?:create|build|generate|make)\s+(?:a\s+)?(?:\d+\s*-?\s*slide\s+)?(?:presentation|slide deck|slides)\s+(?:about|on|for)\s+(.+)/i);
   if (deckMatch) {
@@ -825,12 +1307,13 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 7. Verse by quote / fragment / topic ("هات الآية اللي بتقول الرب راعي فلا يعوزني شيء" or "هات الآية اللي بتتكلم عن المحبة")
+  // 7. Verse by quote / fragment / topic ("هات الآية اللي بتقول الرب راعي فلا يعوزني شيء" or "دور على الآية دي: ...")
   const verseFragmentMatch =
-    norm.match(/(?:هات|هاتلي|ابحث عن|فين|ايه هي|اعرض|جيب|دور علي|دورلي علي)\s+(?:ال)?ايه\s+(?:اللي|التي|الي)\s+(?:بتقول|تقول|فيها|مضمونها|بتتكلم عن|تتكلم عن|عن موضوع|عن)\s+(.+)/i) ||
+    norm.match(/(?:هات|هات لي|ابحث عن|فين|ايه هي|اعرض|جيب|دور\s*(?:لي\s*)?علي)\s+(?:ال)?ايه\s+(?:اللي|التي|الي)\s+(?:بتقول|تقول|فيها|مضمونها|بتتكلم عن|تتكلم عن|عن موضوع|عن)\s+(.+)/i) ||
+    norm.match(/(?:دور\s*(?:لي\s*)?علي|ابحث\s*(?:لي\s*)?عن)\s+(?:ال)?ايه\s+(?:دي|ده|هذه|عن)?\s*(.+)/i) ||
     norm.match(/(?:find|search|show|get)\s+(?:the\s+)?verse\s+(?:that says|saying|about|on|with|containing)\s+(.+)/i) ||
     (!/\d/.test(norm) &&
-      norm.match(/(?:هات|هاتلي|ابحث عن|فين|اعرض|جيب)\s+(?:ال)?ايه\s+((?:\S+\s+){2,}\S+)/i));
+      norm.match(/(?:هات|هات لي|ابحث عن|فين|اعرض|جيب)\s+(?:ال)?ايه\s+((?:\S+\s+){2,}\S+)/i));
   if (verseFragmentMatch) {
     const fragment = verseFragmentMatch[1].trim();
     return {
@@ -841,6 +1324,17 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       wantsAddToPlaylist,
       isDestructive: false,
       confidence: 0.95,
+    };
+  }
+  if (/^(?:دور علي|دورلي علي|ابحث عن|ابحثلي عن)\s+(?:ال)?ايه\s+(?:دي|ده|ديه|هذه)$/i.test(norm)) {
+    return {
+      kind: 'verse_fragment',
+      cleanSearchText: '',
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: true,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.9,
     };
   }
 
@@ -863,7 +1357,7 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
 
   if (/(ترنيمه|ترانيم|تسبيحه|لحن|\bhymn\b|\bsong\b)/i.test(norm)) {
     const cleaned = norm
-      .replace(/^(هات|هاتلي|افتح|افتحلي|اعرض|اعرضلي|شغل|ابحث عن|ابحثلي عن|دور|دورلي|جيب|جبلي|ضيف|find|search|open|show|play)(?:\s+(?:عن|علي|في))?\s+/i, '')
+      .replace(/^(هات|افتح|اعرض|شغل|ابحث|دور|جيب|ضيف|find|search|open|show|play)(?:\s+(?:لي|لنا))?(?:\s+(?:عن|علي|في))?\s+/i, '')
       .replace(/(ترنيمه|الترنيمه|ترانيم|hymn|song)\s*/gi, '')
       .replace(/^(عن|بخصوص|حول|في)\s+/i, '')
       .replace(/(علي الشاشه|في المعاينه|لقائمه الخدمه|to playlist)/gi, '')
@@ -922,20 +1416,20 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 11. Explicit Bible reference cues ("افتح المزمور تلاته وعشرين", "مرااث ارميه 5")
+  // 11. Explicit Bible reference cues ("افتح المزمور تلاته وعشرين", "اعرض تكوين خمسة خمسة", "مرااث ارميه 5", "افتح سفر المزامير")
   const hasNumbers = parseNumbersInOrder(norm).length > 0;
   if (
-    /(مزمور|المزمور|مزامير|اصحاح|الاصحاح|ايه|سفر|انجيل|رساله|افتح|اعرض|\bpsalm\b|\bchapter\b|\bverse\b)/i.test(norm) ||
+    /(مزمور|المزمور|مزامير|اصحاح|الاصحاح|ايه|سفر|انجيل|رساله|افتح|اعرض|تكوين|خروج|لاويين|عدد|تثنيه|يشوع|قضاه|راعوث|صموئيل|ملوك|امثال|جامعه|اشعياء|ارميا|حزقيال|دانيال|متي|مرقس|لوقا|يوحنا|اعمال|روميه|كورنثوس|غلاطيه|افسس|فيلبي|كولوسي|تسالونيكي|تيموثاوس|عبرانيين|يعقوب|بطرس|رؤيا|\bpsalm\b|\bchapter\b|\bverse\b)/i.test(norm) ||
     hasNumbers
   ) {
     return {
       kind: 'bible_reference',
       cleanSearchText: raw,
-      wantsLiveDisplay: /(اعرض|افتح|show|open|display)/i.test(norm),
+      wantsLiveDisplay: /(اعرض|افتح|show|open|display)/i.test(norm) || hasNumbers,
       wantsPreviewOnly,
       wantsAddToPlaylist,
       isDestructive: false,
-      confidence: 0.85,
+      confidence: 0.87,
     };
   }
 

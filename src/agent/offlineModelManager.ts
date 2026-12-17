@@ -121,26 +121,26 @@ export const BUILTIN_LOCAL_MODELS: LocalModelEntry[] = [
       'Built-in 100% offline engine active immediately — Egyptian Arabic dialect NLU, typo-tolerant fuzzy book matcher, BM25/TF-IDF search across Bible, Hymns, Media & PPTX.',
   },
   {
-    id: 'whisper-wasm-pack-slot',
-    name: 'Whisper Tiny Arabic/Bilingual Local ONNX Pack',
+    id: 'marian-mt-ar-en-pack',
+    name: 'MarianMT Bidirectional Offline Translation (AR ↔ EN)',
     kind: 'whisper_wasm',
     status: 'installed',
-    sizeBytes: Math.round(42.81 * 1024 * 1024),
+    sizeBytes: Math.round(231.9 * 1024 * 1024),
     descriptionAr:
-      'مُضمّن محلياً في التطبيق (/models/Xenova/whisper-tiny) للتفريغ الصوتي العربي والإنجليزي 100% أوفلاين عبر WebGPU / WebAssembly.',
+      'نماذج ترجمة عصبية محلية مُضمّنة (/models/Xenova/opus-mt-ar-en و opus-mt-en-ar) مع ربط مباشر بترجمات الكتاب المقدس (SVD ↔ WEB) والترانيم ثنائية اللغة.',
     descriptionEn:
-      'Pre-bundled locally (/models/Xenova/whisper-tiny) for 100% offline Arabic & English speech-to-text via WebGPU / WASM.',
+      'Pre-bundled offline neural translation (/models/Xenova/opus-mt-ar-en & opus-mt-en-ar) paired with SQLite parallel Scripture (SVD ↔ WEB) & bilingual hymn grounding.',
   },
   {
     id: 'webgpu-local-llm-slot',
-    name: 'Local WebGPU Small Language Model Slot',
+    name: 'Local WebGPU Hardware Accelerator Slot',
     kind: 'webgpu_llm',
     status: 'unsupported',
     sizeBytes: 900 * 1024 * 1024,
     descriptionAr:
-      'متاح فقط على الأجهزة المزودة بـ WebGPU وكرت شاشة مدعوم ومساحة تخزين كافية. يتم فحص التوافق تلقائياً في الأعلى.',
+      'متاح تلقائياً على الأجهزة المزودة بـ WebGPU لتسريع النماذج المحلية عبر كرت الشاشة، أو يعتمد على WASM SIMD المدمج.',
     descriptionEn:
-      'Only available when WebGPU hardware adapter and local model pack are present. Hardware check is displayed above.',
+      'Automatically activates GPU acceleration when WebGPU is available; falls back seamlessly to bundled WASM SIMD.',
   },
 ];
 

@@ -28,6 +28,10 @@ export interface ResolvedBibleLookup {
   chapter: number;
   verseStart: number;
   verseEnd?: number;
+  requestedChapter?: number;
+  requestedVerseStart?: number;
+  isOutOfRange?: boolean;
+  maxVerseInChapter?: number;
   isFullChapter: boolean;
   confidence: number;
   matchReason: string;
@@ -49,39 +53,72 @@ export function resolveBibleQuerySmart(
   const top = candidates[0];
   const norm = normalizeArabicRich(query);
 
-  // Strip the matched book alias or fuzzy words before parsing numbers so "1 يوحنا 4" doesn't treat "1" as chapter 1
-  let remainder = norm;
-  const bookTokens = normalizeArabicRich(top.matchedAlias).split(/\s+/).filter(Boolean);
+  // Strip the full matched book alias (including ordinals like "الأولى", "الثانية", "1", "2")
+  // BEFORE parsing chapter/verse numbers so "كورنثوس الأولى تلاتاشر" parses Chapter 13, not Chapter 1!
+  let remainder = ` ${norm} `;
+  const normAlias = normalizeArabicRich(top.matchedAlias);
+  if (normAlias) {
+    const escapedAlias = normAlias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    remainder = remainder.replace(new RegExp(`(^|\\s)${escapedAlias}(?=\\s|\\d|:|$)`, 'i'), ' ');
+  }
+  // Also strip trailing/standalone book tokens if fuzzy-matched without exact phrase
+  const bookTokens = normAlias.split(/\s+/).filter(Boolean);
   for (const tk of bookTokens) {
-    if (/^\d+$/.test(tk)) {
-      remainder = remainder.replace(new RegExp(`(^|\\s)${tk}(?=\\s)`), ' ');
+    if (/^(\d+|اول|الاول|اولي|الاولى|الاولي|تاني|التاني|ثاني|الثاني|تانيه|التانيه|ثانيه|الثانيه|تالت|التالت|ثالث|الثالث|تالته|التالته|ثالثه|الثالثه)$/.test(tk)) {
+      remainder = remainder.replace(new RegExp(`(^|\\s)${tk}(?=\\s|\\d|:|$)`, 'g'), ' ');
     }
   }
-  const nums = parseNumbersInOrder(remainder);
+  const nums = parseNumbersInOrder(remainder.trim());
 
   let chapter = 1;
   let verseStart = 1;
   let verseEnd: number | undefined;
   let isFullChapter = true;
+  let requestedChapter: number | undefined;
+  let requestedVerseStart: number | undefined;
+  let isOutOfRange = false;
 
+  const maxChap = top.book.chapter_count || 150;
   if (nums.length >= 1) {
-    chapter = Math.max(1, Math.min(top.book.chapter_count || 150, nums[0]));
+    requestedChapter = nums[0];
+    if (nums[0] < 1 || nums[0] > maxChap) {
+      isOutOfRange = true;
+    }
+    chapter = Math.max(1, Math.min(maxChap, nums[0]));
   }
   if (nums.length >= 2) {
+    requestedVerseStart = nums[1];
     verseStart = Math.max(1, nums[1]);
     verseEnd = nums.length >= 3 && nums[2] >= verseStart ? nums[2] : verseStart;
     isFullChapter = false;
   }
 
-  const verses = isFullChapter
-    ? getChapterVerses(translation, top.book.code, chapter)
-    : getVersesRange(translation, top.book.code, chapter, verseStart, verseEnd || verseStart);
+  let maxVerseInChapter: number | undefined;
+  let verses: BibleVerse[] = [];
+  if (!isOutOfRange) {
+    const chapVerses = getChapterVerses(translation, top.book.code, chapter);
+    maxVerseInChapter = chapVerses.length > 0 ? chapVerses[chapVerses.length - 1].verse : undefined;
+    if (isFullChapter) {
+      verses = chapVerses;
+    } else {
+      if (maxVerseInChapter !== undefined && (verseStart > maxVerseInChapter || verseStart < 1)) {
+        isOutOfRange = true;
+        verses = [];
+      } else {
+        verses = getVersesRange(translation, top.book.code, chapter, verseStart, verseEnd || verseStart);
+      }
+    }
+  }
 
   return {
     book: top.book,
     chapter,
     verseStart,
     verseEnd,
+    requestedChapter,
+    requestedVerseStart,
+    isOutOfRange,
+    maxVerseInChapter,
     isFullChapter,
     confidence: top.confidence,
     matchReason: top.matchReason,

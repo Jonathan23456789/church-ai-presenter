@@ -1,15 +1,5 @@
-import { ThinkingLevel, Type } from '@google/genai';
 import { normalizeArabic, resolveBibleReference, searchBible } from './bibleService';
 import { listHymns } from './hymnService';
-import {
-  executeWithRetryAndFallback,
-  FALLBACK_ANALYZE_MODELS,
-  FALLBACK_TRANSCRIBE_MODELS,
-  GeminiApiError,
-  getServerGeminiClient,
-  PRIMARY_ANALYZE_MODEL,
-  PRIMARY_TRANSCRIBE_MODEL,
-} from './geminiClient';
 import type {
   AIMode,
   AiRequestStatus,
@@ -63,60 +53,14 @@ export function parseStanzaTarget(normText: string): 'chorus' | number | undefin
 }
 
 export async function transcribeAudioBase64(
-  base64Audio: string,
-  mimeType: string,
-  languageHint: 'ar-EG' | 'en' | 'auto' = 'ar-EG',
-  onStatus?: (status: AiRequestStatus) => void
+  _base64Audio: string,
+  _mimeType: string,
+  _languageHint: 'ar-EG' | 'en' | 'auto' = 'ar-EG',
+  _onStatus?: (status: AiRequestStatus) => void
 ): Promise<{ transcript: string; modelUsed: string; fallbackUsed: boolean; attempts: number }> {
-  const ai = getServerGeminiClient();
-  if (!ai) {
-    throw new GeminiApiError({
-      httpStatus: 401,
-      code: 'MISSING_API_KEY',
-      retryable: false,
-      messageAr:
-        'مفتاح Gemini API غير مُعدّ في إعدادات الخادم (Settings > Secrets). استخدم التعرف الصوتي المباشر للمتصفح أو أضف المفتاح.',
-      messageEn:
-        'GEMINI_API_KEY is not configured in server Settings > Secrets. Use browser speech recognition or configure the key.',
-      attempts: 0,
-      modelsTried: [],
-    });
-  }
-  const langPrompt =
-    languageHint === 'en'
-      ? 'Transcribe this church meeting audio in English accurately. Return only the transcript text.'
-      : 'Transcribe this church meeting audio accurately (it may be Egyptian Arabic, Modern Standard Arabic, Coptic hymn titles, or English). Return only the spoken transcript text with no commentary.';
-
-  const exec = await executeWithRetryAndFallback({
-    operation: 'transcribe',
-    primaryModel: PRIMARY_TRANSCRIBE_MODEL,
-    fallbackModels: FALLBACK_TRANSCRIBE_MODELS,
-    onStatus,
-    executeForModel: async (model) => {
-      const response = await ai.models.generateContent({
-        model,
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: mimeType || 'audio/webm',
-                data: base64Audio,
-              },
-            },
-            { text: langPrompt },
-          ],
-        },
-      });
-      return (response.text || '').trim();
-    },
-  });
-
-  return {
-    transcript: exec.result,
-    modelUsed: exec.modelUsed,
-    fallbackUsed: exec.fallbackUsed,
-    attempts: exec.attempts,
-  };
+  throw new Error(
+    'LOCAL_OFFLINE_ONLY: Server audio transcription is disabled. Use the local Whisper Web Worker inside your browser.'
+  );
 }
 
 /**
@@ -502,7 +446,7 @@ export function classifyIntentOffline(
 }
 
 /**
- * Hybrid / Gemini-powered context-aware Egyptian Arabic + English intent classification.
+ * 100% Local Offline Egyptian Arabic + MSA + English intent classification.
  */
 export async function analyzeUtterance(params: {
   transcript: string;
@@ -512,190 +456,5 @@ export async function analyzeUtterance(params: {
   currentContextTitle?: string;
   onStatus?: (status: AiRequestStatus) => void;
 }): Promise<IntentClassificationOutput> {
-  const { transcript, aiMode, recentTranscripts = [], currentContextTitle = '', onStatus } = params;
-  const offlineResult = classifyIntentOffline(transcript, recentTranscripts);
-
-  if (aiMode === 'offline') {
-    return offlineResult;
-  }
-
-  const ai = getServerGeminiClient();
-  if (!ai) {
-    if (aiMode === 'gemini') {
-      throw new GeminiApiError({
-        httpStatus: 401,
-        code: 'MISSING_API_KEY',
-        retryable: false,
-        messageAr:
-          'مفتاح Gemini API غير مُعدّ في إعدادات الخادم (Settings > Secrets). يمكنك التحويل إلى الوضع المحلي (Offline) بدون فقدان بياناتك.',
-        messageEn:
-          'GEMINI_API_KEY is missing in server Settings > Secrets. You can switch AI Mode to Offline Local Engine without losing your input.',
-        attempts: 0,
-        modelsTried: [],
-      });
-    }
-    // In hybrid mode when offline/no key, return local offline classification
-    return offlineResult;
-  }
-
-  const hymnsSample = listHymns()
-    .slice(0, 30)
-    .map((h) => `${h.id}:${h.title}`)
-    .join(' | ');
-
-  const systemInstruction = `You are the context-aware AI assistant for "Church AI Presenter" used in an Egyptian evangelical church.
-Your job is to classify live spoken utterances (Egyptian Arabic, Modern Standard Arabic, or English) into exactly one intent:
-- PREACHING: The speaker is preaching, teaching, explaining, or quoting Scripture naturally inside a sermon (e.g. "لأن الله هكذا أحب العالم حتى بذل ابنه الوحيد...") WITHOUT asking the operator or congregation to open/display it. Never auto-present on PREACHING.
-- BIBLE_REFERENCE: The speaker explicitly cites or asks people to open a Bible passage (e.g. "افتحوا إنجيل يوحنا الإصحاح الثالث والعدد السادس عشر", "نفتح مزمور 23", "Turn to Romans 8:28").
-- HYMN_REQUEST: The speaker asks to sing or pray with a hymn (e.g. "خلونا نصلي بترنيمة عجيبة نعمة ربي").
-- DIRECT_COMMAND: Explicit operator/speaker presentation control ("اعرض الآية", "الآية التالية", "ارجع للآية السابقة", "افتح ترنيمة...", "ابدأ العرض", "أوقف العرض", "اخفِ الشاشة", "شاشة سوداء", "افتح إنجيل يوحنا", "اعرض الإصحاح الثالث", "Next slide", "Previous slide", "Show the verse").
-- GENERAL_SPEECH: Ordinary conversation, greetings, announcements.
-- UNCERTAIN: Ambiguous or incomplete speech where confirmation is required.
-
-Return structured JSON matching the schema. If a Bible reference is mentioned or quoted, provide normalized English/Arabic query in bibleQuery (e.g. "John 3:16"). If a hymn is mentioned, provide hymnTitleQuery.`;
-
-  const prompt = `Recent speech context: ${recentTranscripts.slice(-4).join(' || ') || 'None'}
-Currently displayed item: ${currentContextTitle || 'None'}
-Available hymn titles sample: ${hymnsSample}
-Local heuristic hint: ${offlineResult.intent} (${offlineResult.reason})
-
-New spoken utterance:
-"""${transcript}"""`;
-
-  const responseSchema = {
-    type: Type.OBJECT,
-    properties: {
-      intent: {
-        type: Type.STRING,
-        description:
-          'One of PREACHING, BIBLE_REFERENCE, HYMN_REQUEST, DIRECT_COMMAND, GENERAL_SPEECH, UNCERTAIN',
-      },
-      command: {
-        type: Type.STRING,
-        description:
-          'One of SHOW_VERSE, NEXT_SLIDE, PREV_SLIDE, OPEN_HYMN, START_PRESENTATION, STOP_PRESENTATION, HIDE_SCREEN, SHOW_SCREEN, BLACK_SCREEN, OPEN_BOOK, OPEN_CHAPTER, UNIVERSAL_SEARCH, SHOW_SEARCH_RESULT, SAVE_ACTIVE_HYMN, NONE',
-      },
-      confidence: {
-        type: Type.NUMBER,
-        description: 'Confidence score between 0.0 and 1.0',
-      },
-      reason: {
-        type: Type.STRING,
-        description: 'Concise explanation of why this intent was chosen based on sermon context',
-      },
-      bibleQuery: {
-        type: Type.STRING,
-        description: 'Normalized Bible reference if detected, e.g. John 3:16 or Psalm 23',
-      },
-      hymnTitleQuery: {
-        type: Type.STRING,
-        description: 'Hymn title or lyric phrase if a hymn was requested',
-      },
-    },
-    required: ['intent', 'command', 'confidence', 'reason'],
-  };
-
-  let execResult: {
-    result: { text?: string };
-    modelUsed: string;
-    fallbackUsed: boolean;
-  };
-
-  try {
-    execResult = await executeWithRetryAndFallback({
-      operation: 'analyze',
-      primaryModel: PRIMARY_ANALYZE_MODEL,
-      fallbackModels: FALLBACK_ANALYZE_MODELS,
-      onStatus,
-      executeForModel: async (model) => {
-        const supportsLowThinking = model === 'gemini-4-hydrogen';
-        return ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: {
-            systemInstruction,
-            ...(supportsLowThinking
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-              : {}),
-            responseMimeType: 'application/json',
-            responseSchema,
-          },
-        });
-      },
-    });
-  } catch (err) {
-    if (aiMode === 'hybrid' && err instanceof GeminiApiError) {
-      return {
-        ...offlineResult,
-        geminiWarning: err.toPayload(),
-      };
-    }
-    throw err;
-  }
-
-  let parsed: {
-    intent?: IntentCategory;
-    command?: DirectCommandType;
-    confidence?: number;
-    reason?: string;
-    bibleQuery?: string;
-    hymnTitleQuery?: string;
-  } = {};
-
-  try {
-    parsed = JSON.parse((execResult.result.text || '{}').trim());
-  } catch {
-    parsed = {};
-  }
-
-  const validIntents: IntentCategory[] = [
-    'PREACHING',
-    'BIBLE_REFERENCE',
-    'HYMN_REQUEST',
-    'DIRECT_COMMAND',
-    'GENERAL_SPEECH',
-    'UNCERTAIN',
-  ];
-  const intent = validIntents.includes(parsed.intent as IntentCategory)
-    ? (parsed.intent as IntentCategory)
-    : offlineResult.intent;
-  const command = parsed.command || offlineResult.command;
-  const confidence =
-    typeof parsed.confidence === 'number'
-      ? Math.max(0, Math.min(1, parsed.confidence))
-      : offlineResult.confidence;
-
-  let matchedHymn = offlineResult.matchedHymn || null;
-  let matchedHymns = offlineResult.matchedHymns || (matchedHymn ? [matchedHymn] : []);
-  if (!matchedHymn && parsed.hymnTitleQuery) {
-    const hits = listHymns({ q: parsed.hymnTitleQuery, limit: 5 });
-    matchedHymn = hits[0] || null;
-    matchedHymns = hits;
-  }
-
-  // Preserve explicit deterministic Universal Finder / result / save commands unless Gemini flagged PREACHING
-  const finalCommand =
-    intent !== 'PREACHING' &&
-    (offlineResult.command === 'UNIVERSAL_SEARCH' ||
-      offlineResult.command === 'SHOW_SEARCH_RESULT' ||
-      offlineResult.command === 'SAVE_ACTIVE_HYMN')
-      ? offlineResult.command
-      : command;
-
-  return {
-    intent,
-    command: finalCommand,
-    confidence,
-    reason: parsed.reason || offlineResult.reason,
-    engineUsed: 'gemini',
-    modelUsed: execResult.modelUsed,
-    fallbackUsed: execResult.fallbackUsed,
-    bibleQuery: parsed.bibleQuery || offlineResult.bibleQuery,
-    hymnQuery: parsed.hymnTitleQuery || offlineResult.hymnQuery,
-    matchedHymn,
-    matchedHymns,
-    stanzaTarget: offlineResult.stanzaTarget,
-    searchResultIndex: offlineResult.searchResultIndex,
-    isAmbiguous: offlineResult.isAmbiguous || matchedHymns.length > 1,
-  };
+  return classifyIntentOffline(params.transcript, params.recentTranscripts || []);
 }

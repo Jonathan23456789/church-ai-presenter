@@ -66,8 +66,7 @@ import {
   getSearchSuggestions,
   recordSearchHistory,
 } from './server/hymnSearchEngine';
-import { analyzeUtterance, transcribeAudioBase64 } from './server/intentService';
-import { formatFriendlyGeminiError, GeminiApiError } from './server/geminiClient';
+import { analyzeUtterance } from './server/intentService';
 import {
   getAgentPermissions,
   updateAgentPermissions,
@@ -83,10 +82,12 @@ import {
   getAgentContextSnapshot,
   getPermissionsV2,
   loadServicePlanToPlaylist,
+  lookupTranslationGrounding,
   planAgentTaskV2,
   undoAgentAction,
   updatePermissionsV2,
 } from './server/agentV2Service';
+
 import { runUnifiedSmartSearch } from './server/smartSearchService';
 import {
   activatePlaylistCue,
@@ -153,6 +154,7 @@ import {
   verifyPairingCode,
 } from './server/presentationState';
 import {
+  addChurchMember,
   buildAnnouncementSlide,
   createAnnouncement,
   createBackupSnapshot,
@@ -175,12 +177,15 @@ import {
   getUpcomingCalendarEvents,
   importCalendarPayload,
   listAnnouncements,
+  listAttendanceRecords,
   listBackupSnapshots,
   listCalendarEvents,
+  listChurchMembers,
   listPresentationTemplates,
   listRecentBibleUsage,
   listServiceHistory,
   listServicePlansV2,
+  recordServiceAttendance,
   recordServiceHistoryEntry,
   reopenHistoryAsServicePlan,
   restoreValidatedBackupBuffer,
@@ -190,6 +195,26 @@ import {
   updatePresentationTemplate,
   validateBackupBuffer,
 } from './server/expansionService';
+import {
+  previewUniversalResult,
+  splitUniversalSlidesBalanced,
+} from './server/presentationState';
+import {
+  AiProviderError,
+  getProvidersCatalogStatus,
+  normalizeAiProviderId,
+  verifyProviderConnection,
+} from './server/aiProviders';
+import { orchestrateAiRequest } from './server/aiOrchestrator';
+import {
+  clearAiMemories,
+  deleteAiMemory,
+  getProviderUsageStats,
+  listAiMemories,
+  listConversationHistory,
+  saveAiMemory,
+  updateAiMemoryShareFlag,
+} from './server/memoryService';
 import {
   addItemToPlaylist,
   bulkDeleteMediaItems,
@@ -261,6 +286,12 @@ async function startServer() {
   }
 
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    next();
+  });
   app.use(express.json({ limit: '25mb' }));
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
@@ -1352,6 +1383,56 @@ async function startServer() {
     );
   });
 
+  // --- Intelligent Hymn Discovery API (Strict Local-First + Opt-In Online) ---
+  app.post('/api/hymns/discover', async (req, res) => {
+    try {
+      const { query, language = 'all', allowOnline = false } = req.body || {};
+      const cleanQ = String(query || '').trim();
+      if (!cleanQ) {
+        res.status(400).json({ error: 'Hymn search query is required' });
+        return;
+      }
+      const response = await runUniversalHymnSearch({
+        query: cleanQ,
+        language: language === 'ar' || language === 'en' || language === 'cop' ? language : 'all',
+        allowOnline: Boolean(allowOnline),
+        onProgress: (provider) => broadcastSearchProviderStatus(provider),
+      });
+      setLastUniversalSearch(response);
+      const localMatches = response.results.filter((r) => r.sourceOrigin === 'local' || r.providerId === 'local_sqlite');
+      const onlineMatches = response.results.filter((r) => r.sourceOrigin === 'online');
+      res.json({
+        ...response,
+        localMatches,
+        onlineMatches,
+        aiModeUnaffected: true,
+      });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/hymns/discover/preview', async (req, res) => {
+    try {
+      let item = req.body?.item as UniversalHymnResult | undefined;
+      const maxLinesPerSlide = Math.max(2, Math.min(8, Number(req.body?.maxLinesPerSlide || 4)));
+      const loadIntoPreview = Boolean(req.body?.loadIntoPreview);
+      if (!item) {
+        res.status(400).json({ error: 'Hymn item is required' });
+        return;
+      }
+      if ((!item.slides || item.slides.length === 0) && item.sourceUrl && item.canImportLyrics) {
+        item = await extractHymnFromPageUrl(item.sourceUrl, item.providerId);
+      }
+      setActiveUniversalResult(item);
+      const formattedSlides = splitUniversalSlidesBalanced(item, maxLinesPerSlide);
+      const st = loadIntoPreview ? previewUniversalResult(item, maxLinesPerSlide) : getState();
+      res.json({ item, formattedSlides, state: st });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   // --- Presentation Engine API ---
   app.get('/api/presentation/state', (req, res) => {
     if (req.query.role === 'projector') {
@@ -1698,31 +1779,12 @@ async function startServer() {
   });
 
   // --- AI Voice Assistant API ---
-  app.post('/api/ai/transcribe', async (req, res) => {
-    try {
-      const { audioBase64, mimeType = 'audio/webm', languageHint = 'ar-EG' } = req.body || {};
-      if (!audioBase64) {
-        res.status(400).json({
-          error: 'audioBase64 is required',
-          errorAr: 'لم يتم إرسال بيانات الصوت للتحويل.',
-          errorEn: 'Audio payload is required for transcription.',
-        });
-        return;
-      }
-      const out = await transcribeAudioBase64(audioBase64, mimeType, languageHint, broadcastAiStatus);
-      res.json(out);
-    } catch (err) {
-      const payload =
-        err instanceof GeminiApiError
-          ? err.toPayload()
-          : formatFriendlyGeminiError(err);
-      res.status(payload.httpStatus || 502).json({
-        error: payload.messageEn,
-        errorAr: payload.messageAr,
-        errorEn: payload.messageEn,
-        ...payload,
-      });
-    }
+  app.post('/api/ai/transcribe', (_req, res) => {
+    res.status(410).json({
+      error: 'LOCAL_OFFLINE_ONLY: Server-side speech transcription is disabled. Use browser-local Whisper Web Worker.',
+      errorAr: 'التحويل السحابي للصوت معطل بالكامل. يعمل التفريغ الصوتي الآن 100% محلياً داخل المتصفح عبر Whisper.',
+      errorEn: 'Cloud speech transcription is disabled. Churchly runs 100% local offline Whisper STT in the browser.',
+    });
   });
 
   app.post('/api/ai/analyze', async (req, res) => {
@@ -1730,7 +1792,6 @@ async function startServer() {
       const {
         transcript,
         translation,
-        aiMode,
       }: { transcript?: string; translation?: BibleTranslationCode; aiMode?: AIMode } = req.body || {};
 
       if (!transcript || !transcript.trim()) {
@@ -1744,12 +1805,11 @@ async function startServer() {
 
       const activeTranslation = (translation ||
         (getSetting('default_translation', 'SVD') as BibleTranslationCode)) as BibleTranslationCode;
-      const activeMode = (aiMode || (getSetting('ai_mode', 'hybrid') as AIMode)) as AIMode;
       const currentState = getState();
 
       const classification = await analyzeUtterance({
         transcript: transcript.trim(),
-        aiMode: activeMode,
+        aiMode: 'offline',
         translation: activeTranslation,
         recentTranscripts: getRecentTranscripts(),
         currentContextTitle: currentState.activeTitle,
@@ -1764,7 +1824,7 @@ async function startServer() {
       if (classification.command === 'UNIVERSAL_SEARCH' && classification.intent !== 'PREACHING') {
         universalSearchResp = await runUniversalHymnSearch({
           query: classification.hymnQuery || transcript.trim(),
-          allowOnline: true,
+          allowOnline: false,
           onProgress: (provider) => broadcastSearchProviderStatus(provider),
         });
         setLastUniversalSearch(universalSearchResp);
@@ -1819,15 +1879,11 @@ async function startServer() {
         state: getState(),
       });
     } catch (err) {
-      const payload =
-        err instanceof GeminiApiError
-          ? err.toPayload()
-          : formatFriendlyGeminiError(err);
-      res.status(payload.httpStatus || 502).json({
-        error: payload.messageEn,
-        errorAr: payload.messageAr,
-        errorEn: payload.messageEn,
-        ...payload,
+      const msg = err instanceof Error ? err.message : 'Local voice intent analysis failed';
+      res.status(500).json({
+        error: msg,
+        errorAr: 'تعذر تحليل الأمر الصوتي محلياً',
+        errorEn: msg,
       });
     }
   });
@@ -1854,11 +1910,233 @@ async function startServer() {
   });
 
   app.get('/api/settings', (_req, res) => {
-    res.json(getAllSettings());
+    const settings = getAllSettings();
+    res.json({
+      ...settings,
+      ai_mode: normalizeAiProviderId(settings.ai_mode || 'offline'),
+    });
   });
 
   app.post('/api/settings', (req, res) => {
-    res.json(updateSettings(req.body || {}));
+    const payload = { ...(req.body || {}) };
+    if (typeof payload.ai_mode !== 'undefined') {
+      payload.ai_mode = normalizeAiProviderId(payload.ai_mode);
+    }
+    res.json(updateSettings(payload));
+  });
+
+  // --- Isolated Multi-Provider AI & Persistent Memory APIs ---
+  app.get('/api/ai/providers/status', (_req, res) => {
+    res.json({
+      activeMode: normalizeAiProviderId(getSetting('ai_mode', 'offline')),
+      activeModel: getSetting('ai_model', ''),
+      activeRole: getSetting('user_role', 'director'),
+      allowOnlineHymnDiscovery: getSetting('allow_online_hymn_discovery', 'false') === 'true',
+      providers: getProvidersCatalogStatus(),
+    });
+  });
+
+  app.post('/api/ai/providers/test', async (req, res) => {
+    try {
+      const { providerId, modelId } = req.body || {};
+      const result = await verifyProviderConnection(providerId, modelId ? String(modelId) : undefined);
+      res.status(result.ok ? 200 : result.configured ? 502 : 401).json(result);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/ai/orchestrate', async (req, res) => {
+    try {
+      const {
+        query,
+        providerId,
+        modelId,
+        roleKey,
+        translation,
+        sessionContext,
+        sessionId,
+        allowOnlineHymnSearch,
+        autoExecuteSafeActions,
+      } = req.body || {};
+      if (!query || !String(query).trim()) {
+        res.status(400).json({ error: 'Query is required' });
+        return;
+      }
+      const output = await orchestrateAiRequest({
+        query: String(query),
+        providerId,
+        modelId,
+        roleKey,
+        translation,
+        sessionContext,
+        sessionId,
+        allowOnlineHymnSearch,
+        autoExecuteSafeActions,
+      });
+      res.json(output);
+    } catch (err) {
+      if (err instanceof AiProviderError) {
+        res.status(err.httpStatus).json({
+          error: err.messageEn,
+          errorAr: err.messageAr,
+          code: err.code,
+          providerId: err.providerId,
+        });
+        return;
+      }
+      res.status(500).json({ error: (err as Error).message || 'AI orchestration failed' });
+    }
+  });
+
+  app.post('/api/ai/orchestrate/stream', async (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const writeEvent = (ev: unknown) => {
+      res.write(`data: ${JSON.stringify(ev)}\n\n`);
+    };
+
+    try {
+      const {
+        query,
+        providerId,
+        modelId,
+        roleKey,
+        translation,
+        sessionContext,
+        sessionId,
+        allowOnlineHymnSearch,
+        autoExecuteSafeActions,
+      } = req.body || {};
+      if (!query || !String(query).trim()) {
+        writeEvent({ type: 'error', error: 'Query is required', errorAr: 'يرجى كتابة أمر أو سؤال.', code: 'BAD_REQUEST', providerId: 'offline' });
+        res.end();
+        return;
+      }
+
+      await orchestrateAiRequest({
+        query: String(query),
+        providerId,
+        modelId,
+        roleKey,
+        translation,
+        sessionContext,
+        sessionId,
+        allowOnlineHymnSearch,
+        autoExecuteSafeActions,
+        onEvent: (ev) => writeEvent(ev),
+      });
+      res.end();
+    } catch (err) {
+      if (err instanceof AiProviderError) {
+        writeEvent({
+          type: 'error',
+          error: err.messageEn,
+          errorAr: err.messageAr,
+          code: err.code,
+          providerId: err.providerId,
+        });
+      } else {
+        writeEvent({
+          type: 'error',
+          error: (err as Error).message || 'Stream orchestration failed',
+          errorAr: 'حدث خطأ أثناء المعالجة.',
+          code: 'STREAM_ERROR',
+          providerId: 'offline',
+        });
+      }
+      res.end();
+    }
+  });
+
+  app.get('/api/ai/memory', (req, res) => {
+    const q = req.query.q ? String(req.query.q) : undefined;
+    const category = req.query.category ? (String(req.query.category) as any) : undefined;
+    const shareWithCloudOnly = req.query.shareWithCloudOnly === 'true';
+    res.json(listAiMemories({ query: q, category, shareWithCloudOnly, limit: 80 }));
+  });
+
+  app.post('/api/ai/memory', (req, res) => {
+    try {
+      const { category = 'fact', memoryKey, memoryValue, contextTags, importance, shareWithCloud } = req.body || {};
+      res.status(201).json(
+        saveAiMemory({
+          category,
+          memoryKey: String(memoryKey || ''),
+          memoryValue: String(memoryValue || ''),
+          contextTags: contextTags ? String(contextTags) : undefined,
+          importance: importance !== undefined ? Number(importance) : undefined,
+          shareWithCloud: Boolean(shareWithCloud),
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.patch('/api/ai/memory/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const updated = updateAiMemoryShareFlag(id, Boolean(req.body?.shareWithCloud));
+    if (!updated) {
+      res.status(404).json({ error: 'Memory not found' });
+      return;
+    }
+    res.json(updated);
+  });
+
+  app.delete('/api/ai/memory/:id', (req, res) => {
+    deleteAiMemory(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/ai/memory', (_req, res) => {
+    clearAiMemories();
+    res.json({ ok: true });
+  });
+
+  app.get('/api/ai/conversations', (req, res) => {
+    const sessionId = String(req.query.sessionId || 'default');
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 30)));
+    res.json(listConversationHistory(sessionId, limit));
+  });
+
+  app.get('/api/ai/usage', (_req, res) => {
+    res.json(getProviderUsageStats());
+  });
+
+  // --- Church Members & Attendance APIs ---
+  app.get('/api/members', (req, res) => {
+    res.json(
+      listChurchMembers({
+        query: req.query.q ? String(req.query.q) : undefined,
+        role: req.query.role ? String(req.query.role) : undefined,
+        ministry: req.query.ministry ? String(req.query.ministry) : undefined,
+      })
+    );
+  });
+
+  app.post('/api/members', (req, res) => {
+    try {
+      res.status(201).json(addChurchMember(req.body || {}));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/attendance', (req, res) => {
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+    res.json(listAttendanceRecords(limit));
+  });
+
+  app.post('/api/attendance', (req, res) => {
+    try {
+      res.status(201).json(recordServiceAttendance(req.body || {}));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
   });
 
   // --- Churchly Offline AI Agent API ---
@@ -1953,6 +2231,55 @@ async function startServer() {
     }
   });
 
+  app.get('/api/agent/v2/local-models', (_req, res) => {
+    try {
+      const root = path.resolve(process.cwd(), 'public', 'models', 'Xenova');
+      const candidates = ['opus-mt-ar-en', 'opus-mt-en-ar'];
+      const bundled: Record<string, { filesCount: number; approxBytes: number }> = {};
+      for (const name of candidates) {
+        const modelDir = path.join(root, name);
+        const manifestPath = path.join(modelDir, 'manifest.json');
+        if (fs.existsSync(manifestPath)) {
+          try {
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+              files?: Array<{ file: string; size: number }>;
+            };
+            const files = Array.isArray(manifest.files) ? manifest.files : [];
+            const allExist =
+              files.length > 0 &&
+              files.every((f) => fs.existsSync(path.join(modelDir, f.file)));
+            const onnxCount = files.filter((f) => f.file.endsWith('.onnx')).length;
+            if (allExist && onnxCount >= 2) {
+              const approxBytes = files.reduce((acc, f) => acc + (Number(f.size) || 0), 0);
+              bundled[`Xenova/${name}`] = { filesCount: files.length, approxBytes };
+            }
+          } catch {
+            // ignore corrupt manifest
+          }
+        }
+      }
+      res.json({ offline: true, bundled });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to inspect bundled models' });
+    }
+  });
+
+
+
+  app.post('/api/agent/v2/translate-grounding', (req, res) => {
+    try {
+      const text = String(req.body?.text || '').trim();
+      const targetLang = req.body?.targetLang === 'ar' ? 'ar' : 'en';
+      if (!text) {
+        res.json({ grounded: false, source: null, translatedText: null, referenceLabel: null });
+        return;
+      }
+      res.json(lookupTranslationGrounding({ text, targetLang }));
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Local grounding lookup failed' });
+    }
+  });
+
   app.get('/api/agent/v2/search', (req, res) => {
     try {
       const q = String(req.query.q || '').trim();
@@ -1969,7 +2296,7 @@ async function startServer() {
 
   app.post('/api/agent/v2/plan', async (req, res) => {
     try {
-      const { query, translation, sessionContext } = req.body || {};
+      const { query, translation, sessionContext, roleKey, allowOnlineHymnSearch } = req.body || {};
       if (!query || !String(query).trim()) {
         res.status(400).json({ error: 'Query is required' });
         return;
@@ -1979,6 +2306,8 @@ async function startServer() {
         query: String(query),
         translation: tr,
         sessionContext: sessionContext && typeof sessionContext === 'object' ? sessionContext : undefined,
+        roleKey,
+        allowOnlineHymnSearch: Boolean(allowOnlineHymnSearch),
       });
       res.json(plan);
     } catch (err: any) {
@@ -1988,7 +2317,7 @@ async function startServer() {
 
   app.post('/api/agent/v2/execute', async (req, res) => {
     try {
-      const { action, trigger, confirmedDestructive } = req.body || {};
+      const { action, trigger, confirmedDestructive, roleKey } = req.body || {};
       if (!action || !action.id || !action.tool || !action.category) {
         res.status(400).json({ error: 'Valid action object (id, tool, category) is required' });
         return;
@@ -1997,6 +2326,7 @@ async function startServer() {
         action,
         trigger: trigger === 'auto' ? 'auto' : 'manual',
         confirmedDestructive: Boolean(confirmedDestructive),
+        roleKey,
       });
       res.status(result.success ? 200 : result.status === 'awaiting_approval' || result.status === 'cancelled' ? 403 : 422).json(result);
     } catch (err: any) {
@@ -2006,7 +2336,7 @@ async function startServer() {
 
   app.post('/api/agent/v2/execute-batch', async (req, res) => {
     try {
-      const { actions, trigger, confirmedDestructive } = req.body || {};
+      const { actions, trigger, confirmedDestructive, roleKey } = req.body || {};
       if (!Array.isArray(actions)) {
         res.status(400).json({ error: 'actions array is required' });
         return;
@@ -2015,6 +2345,7 @@ async function startServer() {
         actions,
         trigger: trigger === 'auto' ? 'auto' : 'manual',
         confirmedDestructive: Boolean(confirmedDestructive),
+        roleKey,
       });
       res.json(batchRes);
     } catch (err: any) {

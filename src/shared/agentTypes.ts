@@ -6,6 +6,7 @@ import type {
   PresentationState,
   ServicePlaylistItem,
   UILanguage,
+  UniversalHymnResult,
 } from './types';
 
 export type PermissionMode = 'automatic' | 'approval_required' | 'disabled';
@@ -251,6 +252,7 @@ export interface AgentPermissionConfig {
 }
 
 export type AgentActionStatus =
+  | 'suggested'
   | 'pending'
   | 'searching'
   | 'validating'
@@ -265,6 +267,10 @@ export type AgentToolName =
   | 'open_bible_chapter'
   | 'display_bible'
   | 'search_hymns'
+  | 'search_hymns_online'
+  | 'fetch_online_hymn_lyrics'
+  | 'present_online_hymn'
+  | 'import_online_hymn'
   | 'open_hymn'
   | 'display_hymn'
   | 'search_media'
@@ -282,6 +288,19 @@ export type AgentToolName =
   | 'create_presentation_deck'
   | 'prepare_sermon'
   | 'edit_slide_content'
+  | 'insert_slide_after'
+  | 'delete_slide'
+  | 'reorder_slide'
+  | 'switch_studio_scene'
+  | 'update_lower_third'
+  | 'control_studio_audio'
+  | 'search_church_members'
+  | 'add_church_member'
+  | 'get_attendance_report'
+  | 'record_attendance'
+  | 'check_service_gaps'
+  | 'recall_conversation_memory'
+  | 'execute_pending_suggestion'
   | 'manage_media_metadata'
   | 'delete_media_item'
   | 'update_app_setting'
@@ -293,6 +312,8 @@ export type AgentToolName =
   | 'control_stage_display'
   | 'get_analytics_report'
   | 'prepare_backup_snapshot'
+  | 'translate_text'
+  | 'navigate_app_view'
   | 'undo_last_action';
 
 export interface AgentActionRegistryEntry {
@@ -304,7 +325,7 @@ export interface AgentActionRegistryEntry {
   descriptionEn: string;
   riskLevel: 'safe' | 'moderate' | 'high';
   supportsUndo: boolean;
-  offline: true;
+  offline: boolean;
   payloadFields: string[];
 }
 
@@ -316,11 +337,15 @@ export interface AgentSessionContextPayload {
   lastUndoId?: string;
   lastCandidates?: AgentCandidate[];
   recentQueries?: string[];
+  pendingSuggestions?: AgentAction[];
+  roleKey?: 'director' | 'operator' | 'graphics' | 'viewer';
+  activeOnlineHymn?: UniversalHymnResult | null;
+  onlineSearchResults?: UniversalHymnResult[];
 }
 
 export interface AgentCandidate {
   id: string;
-  kind: 'bible' | 'hymn' | 'media' | 'history' | 'plan';
+  kind: 'bible' | 'hymn' | 'media' | 'history' | 'plan' | 'member' | 'scene';
   title: string;
   subtitle?: string;
   snippet?: string;
@@ -394,8 +419,12 @@ export interface AgentPlan {
   summaryEn: string;
   responseAr: string;
   responseEn: string;
-  offlineOnly: true;
+  offlineOnly: boolean;
+  providerUsed?: 'offline' | 'gemini' | 'openai' | 'anthropic' | 'copilot';
   modelUsed: string;
+  roleUsed?: 'director' | 'operator' | 'graphics' | 'viewer';
+  tokenUsage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+  latencyMs?: number;
   contextUsed: AgentContextSnapshot;
   candidates: AgentCandidate[];
   activityFeed: AgentActivityStep[];
@@ -496,71 +525,22 @@ export interface LocalModelEntry {
   notes?: string;
 }
 
-export type WhisperModelId =
-  | 'Xenova/whisper-tiny'
-  | 'Xenova/whisper-base'
-  | 'Xenova/whisper-small';
 
-export type SttLanguageOption = 'ar' | 'en' | 'auto';
+export type TranslationDirection = 'ar-en' | 'en-ar';
 
-export type SttEngineStatus =
-  | 'model_not_installed'
-  | 'downloading'
-  | 'loading'
-  | 'ready'
-  | 'transcribing'
-  | 'completed'
-  | 'failed'
-  | 'unsupported';
+export type MarianModelId = 'Xenova/opus-mt-ar-en' | 'Xenova/opus-mt-en-ar';
 
-export type VoicePipelinePhase =
-  | 'idle'
-  | 'recording'
-  | 'recording_completed'
-  | 'loading_model'
-  | 'transcribing'
-  | 'understanding'
-  | 'preparing'
-  | 'sending'
-  | 'ai_processing'
-  | 'completed'
-  | 'failed';
+export type TranslationEngineStatus = 'idle' | 'loading' | 'translating' | 'ready' | 'error';
 
-export interface VoiceSttSettings {
-  enabled: boolean;
-  autoSend: boolean;
-  language: SttLanguageOption;
-  egyptianArabicPriority: boolean;
-  modelId: WhisperModelId;
-}
-
-export interface WhisperModelCatalogItem {
-  id: WhisperModelId;
-  name: string;
-  approxDownloadMb: number;
-  multilingual: true;
-  arabicSupport: 'good' | 'better' | 'best';
-  descriptionAr: string;
-  descriptionEn: string;
-}
-
-export interface SttDownloadProgress {
-  modelId: WhisperModelId;
-  file?: string;
-  progress: number | null; // 0..100 when reported by engine, null if indeterminate
-  loadedBytes?: number;
-  totalBytes?: number;
-  statusLabel: string;
-}
-
-export interface SttTranscriptionResult {
-  rawText: string;
-  languageUsed: SttLanguageOption;
-  modelId: WhisperModelId;
-  backendUsed: 'webgpu' | 'wasm';
-  durationSec: number;
-  processingMs: number;
-  confidence?: number; // Only populated when engine computes a meaningful confidence score
-  chunks?: Array<{ text: string; timestamp: [number, number] | null }>;
+export interface LocalTranslationResult {
+  sourceText: string;
+  translatedText: string;
+  direction: TranslationDirection;
+  modelId: MarianModelId | 'sqlite-grounding';
+  groundedSource?: 'bible' | 'hymn' | null;
+  groundedReference?: string;
+  durationMs: number;
+  chunkCount: number;
+  warnings: string[];
 }
 

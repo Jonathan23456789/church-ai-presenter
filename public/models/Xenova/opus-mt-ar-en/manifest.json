@@ -1,0 +1,49 @@
+{
+  "model": "Xenova/opus-mt-ar-en",
+  "files": [
+    {
+      "file": "config.json",
+      "size": 1376
+    },
+    {
+      "file": "generation_config.json",
+      "size": 293
+    },
+    {
+      "file": "quantize_config.json",
+      "size": 3124
+    },
+    {
+      "file": "source.spm",
+      "size": 917407
+    },
+    {
+      "file": "special_tokens_map.json",
+      "size": 74
+    },
+    {
+      "file": "target.spm",
+      "size": 801886
+    },
+    {
+      "file": "tokenizer.json",
+      "size": 6734647
+    },
+    {
+      "file": "tokenizer_config.json",
+      "size": 280
+    },
+    {
+      "file": "vocab.json",
+      "size": 2257246
+    },
+    {
+      "file": "onnx/decoder_model_merged_quantized.onnx",
+      "size": 59094632
+    },
+    {
+      "file": "onnx/encoder_model_quantized.onnx",
+      "size": 51790238
+    }
+  ]
+}

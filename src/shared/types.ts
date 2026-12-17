@@ -1,6 +1,52 @@
 export type UILanguage = 'ar' | 'en';
 export type BibleTranslationCode = 'SVD' | 'WEB';
-export type AIMode = 'hybrid' | 'gemini' | 'offline';
+export type AiProviderId = 'offline' | 'gemini' | 'openai' | 'anthropic' | 'copilot';
+export type AIMode = AiProviderId | 'hybrid';
+export type AgentRoleKey = 'director' | 'operator' | 'graphics' | 'viewer';
+
+export interface AiProviderModelInfo {
+  id: string;
+  label: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  supportsStreaming: boolean;
+  supportsTools: boolean;
+}
+
+export interface AiProviderDescriptor {
+  id: AiProviderId;
+  nameAr: string;
+  nameEn: string;
+  isOffline: boolean;
+  configured: boolean;
+  status: 'ready' | 'missing_credentials' | 'offline_locked' | 'error';
+  statusDetail: string;
+  defaultModel: string;
+  models: AiProviderModelInfo[];
+  envVarHint?: string;
+}
+
+export type AiMemoryCategory =
+  | 'preference'
+  | 'fact'
+  | 'workflow'
+  | 'frequent_book'
+  | 'favorite_hymn'
+  | 'frequent_command'
+  | 'conversation_summary';
+
+export interface AiMemoryRecord {
+  id: number;
+  category: AiMemoryCategory;
+  memoryKey: string;
+  memoryValue: string;
+  contextTags: string;
+  importance: number;
+  usageCount: number;
+  shareWithCloud: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export type IntentCategory =
   | 'PREACHING'
@@ -1027,5 +1073,32 @@ export interface BilingualVerseComparisonRow {
   bookNameAr: string;
   bookNameEn: string;
 }
+
+export interface ChurchMemberRecord {
+  id: number;
+  name: string;
+  name_ar: string;
+  phone: string;
+  email: string;
+  role: string;
+  ministry: string;
+  is_active: boolean;
+  notes: string;
+  created_at: string;
+}
+
+export interface AttendanceRecord {
+  id: number;
+  service_date: string;
+  service_title: string;
+  attendees_count: number;
+  men_count: number;
+  women_count: number;
+  children_count: number;
+  communion_count: number;
+  notes: string;
+  created_at: string;
+}
+
 
 

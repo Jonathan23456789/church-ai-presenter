@@ -11,10 +11,12 @@ import { parseIcsEvents, serializeCalendarEventsToIcs } from '../src/shared/cale
 import type {
   AnnouncementItem,
   AnnouncementLayoutPreset,
+  AttendanceRecord,
   BackupSnapshotRecord,
   BackupValidationPreview,
   CalendarEvent,
   CalendarEventCategory,
+  ChurchMemberRecord,
   ChurchlyBackupBundle,
   ChurchlyReportsData,
   PresentationSlide,
@@ -1355,3 +1357,149 @@ export function restoreValidatedBackupBuffer(params: {
 
   return { ok: true, kind: 'json_bundle', restoredCounts: check.counts || {} };
 }
+
+// ============================================================
+// 8. CHURCH MEMBERS & ATTENDANCE MANAGEMENT
+// ============================================================
+
+export function listChurchMembers(filter?: {
+  query?: string;
+  role?: string;
+  ministry?: string;
+}): ChurchMemberRecord[] {
+  const db = getDb();
+  let sql = 'SELECT * FROM church_members WHERE is_active = 1';
+  const params: string[] = [];
+
+  if (filter?.role) {
+    sql += ' AND role = ?';
+    params.push(filter.role);
+  }
+  if (filter?.ministry) {
+    sql += ' AND ministry LIKE ?';
+    params.push(`%${filter.ministry}%`);
+  }
+  if (filter?.query && filter.query.trim()) {
+    sql += ' AND (name LIKE ? OR name_ar LIKE ? OR ministry LIKE ? OR role LIKE ? OR notes LIKE ?)';
+    const q = `%${filter.query.trim()}%`;
+    params.push(q, q, q, q, q);
+  }
+  sql += ' ORDER BY name ASC';
+
+  const rows = db.prepare(sql).all(...params) as Array<Record<string, any>>;
+  return rows.map((r) => ({
+    id: Number(r.id),
+    name: String(r.name || ''),
+    name_ar: String(r.name_ar || ''),
+    phone: String(r.phone || ''),
+    email: String(r.email || ''),
+    role: String(r.role || 'member'),
+    ministry: String(r.ministry || ''),
+    is_active: Boolean(r.is_active),
+    notes: String(r.notes || ''),
+    created_at: String(r.created_at || ''),
+  }));
+}
+
+export function addChurchMember(input: {
+  name: string;
+  name_ar?: string;
+  phone?: string;
+  email?: string;
+  role?: string;
+  ministry?: string;
+  notes?: string;
+}): ChurchMemberRecord {
+  const name = (input.name || '').trim();
+  if (!name) throw new Error('Member name is required');
+  const db = getDb();
+  const res = db
+    .prepare(
+      `INSERT INTO church_members (name, name_ar, phone, email, role, ministry, is_active, notes)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
+    )
+    .run(
+      name,
+      (input.name_ar || '').trim(),
+      (input.phone || '').trim(),
+      (input.email || '').trim(),
+      (input.role || 'member').trim(),
+      (input.ministry || '').trim(),
+      (input.notes || '').trim()
+    );
+  const row = db.prepare('SELECT * FROM church_members WHERE id = ?').get(res.lastInsertRowid) as Record<string, any>;
+  return {
+    id: Number(row.id),
+    name: String(row.name || ''),
+    name_ar: String(row.name_ar || ''),
+    phone: String(row.phone || ''),
+    email: String(row.email || ''),
+    role: String(row.role || 'member'),
+    ministry: String(row.ministry || ''),
+    is_active: Boolean(row.is_active),
+    notes: String(row.notes || ''),
+    created_at: String(row.created_at || ''),
+  };
+}
+
+export function listAttendanceRecords(limit = 10): AttendanceRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT * FROM church_attendance ORDER BY service_date DESC, id DESC LIMIT ?')
+    .all(limit) as Array<Record<string, any>>;
+  return rows.map((r) => ({
+    id: Number(r.id),
+    service_date: String(r.service_date || ''),
+    service_title: String(r.service_title || ''),
+    attendees_count: Number(r.attendees_count || 0),
+    men_count: Number(r.men_count || 0),
+    women_count: Number(r.women_count || 0),
+    children_count: Number(r.children_count || 0),
+    communion_count: Number(r.communion_count || 0),
+    notes: String(r.notes || ''),
+    created_at: String(r.created_at || ''),
+  }));
+}
+
+export function recordServiceAttendance(input: {
+  service_date: string;
+  service_title?: string;
+  attendees_count: number;
+  men_count?: number;
+  women_count?: number;
+  children_count?: number;
+  communion_count?: number;
+  notes?: string;
+}): AttendanceRecord {
+  const db = getDb();
+  const res = db
+    .prepare(
+      `INSERT INTO church_attendance
+       (service_date, service_title, attendees_count, men_count, women_count, children_count, communion_count, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      input.service_date || new Date().toISOString().slice(0, 10),
+      (input.service_title || '').trim(),
+      Math.max(0, Number(input.attendees_count || 0)),
+      Math.max(0, Number(input.men_count || 0)),
+      Math.max(0, Number(input.women_count || 0)),
+      Math.max(0, Number(input.children_count || 0)),
+      Math.max(0, Number(input.communion_count || 0)),
+      (input.notes || '').trim()
+    );
+  const row = db.prepare('SELECT * FROM church_attendance WHERE id = ?').get(res.lastInsertRowid) as Record<string, any>;
+  return {
+    id: Number(row.id),
+    service_date: String(row.service_date || ''),
+    service_title: String(row.service_title || ''),
+    attendees_count: Number(row.attendees_count || 0),
+    men_count: Number(row.men_count || 0),
+    women_count: Number(row.women_count || 0),
+    children_count: Number(row.children_count || 0),
+    communion_count: Number(row.communion_count || 0),
+    notes: String(row.notes || ''),
+    created_at: String(row.created_at || ''),
+  };
+}
+

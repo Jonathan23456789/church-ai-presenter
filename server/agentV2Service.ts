@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { getDb } from './db';
 import {
+  getBooks,
   getChapterVerses,
   getVersesRange,
 } from './bibleService';
@@ -15,6 +16,13 @@ import {
   controlStageTimer,
   editLiveSlideText,
   editPreviewSlideText,
+  insertSlideAfterCurrent,
+  deleteSlideAtIndex,
+  reorderSlideIndex,
+  getActiveUniversalResult,
+  setActiveUniversalResult,
+  previewUniversalResult,
+  presentUniversalResult,
   getPresentationHistory,
   getSetting,
   getState,
@@ -40,16 +48,42 @@ import {
   updateStageDisplayState,
 } from './presentationState';
 import {
+  addChurchMember,
   createAnnouncement,
   createBackupSnapshot,
   createCalendarEvent,
   getChurchlyReports,
   listAnnouncements,
+  listAttendanceRecords,
   listCalendarEvents,
+  listChurchMembers,
   listPresentationTemplates,
   listServicePlansV2,
+  recordServiceAttendance,
   saveServicePlanV2,
 } from './expansionService';
+import {
+  checkBroadcastPermission,
+  getActiveLowerThird,
+  getAudioMixerState,
+  getStudioSettingJson,
+  listScenes,
+  recordStudioAudit,
+  saveAudioMixerState,
+  setStudioSettingJson,
+  updateActiveLowerThird,
+} from './studioService';
+import {
+  learnFromActionExecution,
+  listAiMemories,
+  retrieveRelevantMemories,
+  saveAiMemory,
+} from './memoryService';
+import {
+  extractHymnFromPageUrl,
+  importUniversalResultToLibrary,
+  runUniversalHymnSearch,
+} from './universalHymnFinder';
 import {
   resolveBibleQuerySmart,
   runUnifiedSmartSearch,
@@ -69,14 +103,23 @@ import {
   type AgentPermissionConfig,
   type AgentPlan,
   type AgentSessionContextPayload,
+  type AgentToolName,
   type PermissionMode,
   type ServicePlanRecord,
 } from '../src/shared/agentTypes';
 import {
   normalizeArabicRich,
   parseNaturalAgentIntent,
+  resolveRelativeBookCode,
 } from '../src/shared/arabicNlu';
-import type { BibleTranslationCode, PresentationState, ServicePlaylistItem, ThemePresetId } from '../src/shared/types';
+import type {
+  AgentRoleKey,
+  BibleTranslationCode,
+  PresentationState,
+  ServicePlaylistItem,
+  ThemePresetId,
+  UniversalHymnResult,
+} from '../src/shared/types';
 
 export const AGENT_ACTION_REGISTRY: AgentActionRegistryEntry[] = [
   { tool: 'search_bible', category: 'search_bible', titleAr: 'البحث في الكتاب المقدس', titleEn: 'Search Bible', descriptionAr: 'البحث بالشاهد أو النص أو الموضوع في الترجمات المحلية.', descriptionEn: 'Search references, fragments, and topics in local Bible SQLite.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'translation', 'bookCode', 'chapter'] },
@@ -112,7 +155,124 @@ export const AGENT_ACTION_REGISTRY: AgentActionRegistryEntry[] = [
   { tool: 'prepare_backup_snapshot', category: 'edit_service_plans', titleAr: 'إنشاء نسخة احتياطية محلية', titleEn: 'Prepare Backup Snapshot', descriptionAr: 'توليد لقطة نسخة احتياطية موثقة بـ SHA-256.', descriptionEn: 'Create SHA-256 verified local backup snapshot.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: [] },
   { tool: 'search_unified', category: 'read_documents', titleAr: 'البحث الشامل الموحد', titleEn: 'Unified Smart Search', descriptionAr: 'بحث متكامل في الكتاب والترانيم والوسائط والـ PPTX.', descriptionEn: 'Search across Bible, Hymns, Media, PPTX & History.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'translation'] },
   { tool: 'undo_last_action', category: 'change_presentation', titleAr: 'التراجع عن آخر خطوة', titleEn: 'Undo Last Agent Action', descriptionAr: 'التراجع الفوري عن آخر تغيير قام به المساعد على العرض أو القائمة.', descriptionEn: 'Revert the latest presentation/playlist state snapshot.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['undoId'] },
+  { tool: 'translate_text', category: 'read_documents', titleAr: 'ترجمة النص محلياً (عربي ⇄ إنجليزي)', titleEn: 'Local Offline Translation (AR ⇄ EN)', descriptionAr: 'ترجمة الآيات والترانيم والنصوص محلياً بدون إنترنت باستخدام SQLite ونماذج MarianMT.', descriptionEn: 'Translate scripture, hymns, or text locally offline via SQLite grounding & MarianMT.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['text', 'targetLang'] },
+  { tool: 'navigate_app_view', category: 'open_files', titleAr: 'فتح شاشة أو مكتبة في التطبيق', titleEn: 'Navigate Application View', descriptionAr: 'الانتقال مباشرة إلى مكتبة الترانيم أو الكتاب المقدس أو الوسائط أو الإعدادات.', descriptionEn: 'Switch directly to Hymns, Bible, Media, Displays, Planner, or Settings.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['section', 'subTab', 'label'] },
+  { tool: 'insert_slide_after', category: 'edit_presentation_content', titleAr: 'إدراج شريحة بعد الحالية', titleEn: 'Insert Slide After Current', descriptionAr: 'إضافة شريحة جديدة مباشرة بعد الشريحة المعروضة حالياً.', descriptionEn: 'Insert a new slide immediately after the current slide.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['title', 'body', 'subtitle', 'scope'] },
+  { tool: 'delete_slide', category: 'delete_files', titleAr: 'حذف شريحة من العرض', titleEn: 'Delete Slide (Confirmed)', descriptionAr: 'حذف شريحة محددة من العرض (يتطلب تأكيد المشغل دائماً).', descriptionEn: 'Delete a slide from active deck (always requires confirmation).', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['slideIndex', 'scope'] },
+  { tool: 'reorder_slide', category: 'edit_presentation_content', titleAr: 'إعادة ترتيب الشرائح', titleEn: 'Reorder Slide Position', descriptionAr: 'تحريك الشريحة لموضع آخر داخل العرض الحالي.', descriptionEn: 'Move a slide to a target index inside active presentation.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['fromIndex', 'toIndex', 'scope'] },
+  { tool: 'switch_studio_scene', category: 'change_presentation', titleAr: 'تبديل مشهد استوديو البث', titleEn: 'Switch Broadcast Studio Scene', descriptionAr: 'التبديل بين مشاهد الكاميرا والشرائح والصورة داخل صورة في الاستوديو.', descriptionEn: 'Switch active Live Studio broadcast scene cleanly.', riskLevel: 'high', supportsUndo: false, offline: true, payloadFields: ['sceneId', 'sceneQuery'] },
+  { tool: 'update_lower_third', category: 'change_presentation', titleAr: 'تحديث الشريط السفلي (Lower Third)', titleEn: 'Update Studio Lower Third', descriptionAr: 'تحديث نص أو ظهور الشريط التعريفي على البث المباشر.', descriptionEn: 'Update lower-third overlay text or visibility in Live Studio.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['visible', 'primaryText', 'secondaryText', 'badgeText'] },
+  { tool: 'control_studio_audio', category: 'play_audio', titleAr: 'التحكم في مكسر صوت الاستوديو', titleEn: 'Control Studio Audio Mixer', descriptionAr: 'كتم أو إلغاء كتم أو تعديل مستوى قنوات الصوت في الاستوديو.', descriptionEn: 'Mute, unmute, or adjust gain on Studio audio mixer channels.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['channelId', 'channelQuery', 'muted', 'gain'] },
+  { tool: 'search_church_members', category: 'read_documents', titleAr: 'البحث في قائمة أعضاء وخدام الكنيسة', titleEn: 'Search Church Members & Servants', descriptionAr: 'البحث عن الخدام والأعضاء حسب الاسم أو الخدمة أو الدور.', descriptionEn: 'Search registered church members and servants locally.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'role', 'ministry'] },
+  { tool: 'add_church_member', category: 'edit_service_plans', titleAr: 'إضافة عضو أو خادم جديد', titleEn: 'Add Church Member', descriptionAr: 'تسجيل عضو أو خادم جديد في قاعدة بيانات الكنيسة المحلية.', descriptionEn: 'Add a new servant or church member to SQLite.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['name', 'name_ar', 'role', 'ministry', 'phone', 'email'] },
+  { tool: 'get_attendance_report', category: 'read_documents', titleAr: 'جلب تقرير الحضور والتناول', titleEn: 'Get Attendance Report', descriptionAr: 'قراءة سجلات حضور الاجتماعات والقداسات الأخيرة من SQLite.', descriptionEn: 'Retrieve recent church attendance and communion statistics.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['limit'] },
+  { tool: 'record_attendance', category: 'edit_service_plans', titleAr: 'تسجيل حضور خدمة أو اجتماع', titleEn: 'Record Service Attendance', descriptionAr: 'حفظ عدد الحضور والتفاصيل للاجتماع أو القداس.', descriptionEn: 'Record attendance count for a church service.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['service_title', 'service_date', 'attendees_count', 'notes'] },
+  { tool: 'check_service_gaps', category: 'read_documents', titleAr: 'فحص اكتمال فقرات خطة الخدمة', titleEn: 'Audit Service Plan Gaps', descriptionAr: 'فحص القائمة الحالية واكتشاف الفقرات الناقصة (ترنيم، قراءة، عظة).', descriptionEn: 'Check active service playlist for missing worship or Scripture elements.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['planId'] },
+  { tool: 'recall_conversation_memory', category: 'read_documents', titleAr: 'استرجاع الذاكرة طويلة المدى', titleEn: 'Recall Persistent AI Memory', descriptionAr: 'استرجاع التفضيلات والترانيم والأسفار المتكررة من الذاكرة المحلية.', descriptionEn: 'Retrieve stored preferences, facts, and church habits from SQLite.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'category'] },
+  { tool: 'execute_pending_suggestion', category: 'change_presentation', titleAr: 'تنفيذ اقتراح معلق بالرقم', titleEn: 'Execute Pending Suggestion', descriptionAr: 'تشغيل أو تأكيد أحد الاقتراحات المعلقة حسب رقمه.', descriptionEn: 'Trigger a specific pending suggestion by index.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['index'] },
+  { tool: 'search_hymns_online', category: 'search_hymns', titleAr: 'البحث عن ترنيمة عبر الإنترنت', titleEn: 'Search Hymns Online', descriptionAr: 'البحث في المصادر المسيحية والعربية الموثوقة عند عدم توفر الترنيمة محلياً.', descriptionEn: 'Discover missing hymns across approved online church sources.', riskLevel: 'safe', supportsUndo: false, offline: false, payloadFields: ['query', 'language', 'allowOnline'] },
+  { tool: 'fetch_online_hymn_lyrics', category: 'read_documents', titleAr: 'جلب ومعاينة كلمات الترنيمة من المصدر', titleEn: 'Fetch Online Hymn Lyrics', descriptionAr: 'استخراج الكلمات والمقاطع ومعلومات الترخيص من صفحة المصدر الموثوقة.', descriptionEn: 'Retrieve full structured stanzas, source link, and license info.', riskLevel: 'safe', supportsUndo: false, offline: false, payloadFields: ['sourceUrl', 'providerId', 'resultItem'] },
+  { tool: 'present_online_hymn', category: 'display_hymns', titleAr: 'عرض أو معاينة ترنيمة أونلاين', titleEn: 'Present or Preview Online Hymn', descriptionAr: 'تقسيم الترنيمة إلى شرائح واضحة RTL وعرضها في المعاينة أو على الشاشة.', descriptionEn: 'Format retrieved lyrics into clean slides and present or preview.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId', 'target', 'maxLinesPerSlide'] },
+  { tool: 'import_online_hymn', category: 'edit_service_plans', titleAr: 'استيراد الترنيمة إلى المكتبة المحلية', titleEn: 'Import Hymn to Local Library', descriptionAr: 'حفظ الترنيمة المصرح بها مع المصدر والترخيص ومنع التكرار.', descriptionEn: 'Save legally permitted hymn to local SQLite library with duplicate prevention.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId'] },
 ];
+
+export interface TranslationGroundingResult {
+  grounded: boolean;
+  matched: boolean;
+  source: 'sqlite_bible' | 'sqlite_hymn' | null;
+  reference: string | null;
+  referenceLabel: string | null;
+  translatedText: string | null;
+}
+
+/**
+ * Checks local SQLite Scripture (SVD <-> WEB) and Bilingual Hymns for authoritative church translation grounding
+ * before falling back to local neural MarianMT inference in the browser worker.
+ */
+export function lookupTranslationGrounding(params: {
+  text: string;
+  targetLang?: 'ar' | 'en';
+}): TranslationGroundingResult {
+  const cleanText = (params.text || '').trim();
+  if (!cleanText) {
+    return { grounded: false, matched: false, source: null, reference: null, referenceLabel: null, translatedText: null };
+  }
+
+  const targetTr: BibleTranslationCode = params.targetLang === 'ar' ? 'SVD' : 'WEB';
+  const sourceTr: BibleTranslationCode = targetTr === 'WEB' ? 'SVD' : 'WEB';
+
+  // 1) Try Scripture reference resolution (handles Arabic/Egyptian refs e.g. "يوحنا 3:16" -> WEB or "John 3:16" -> SVD)
+  const refResolved = resolveBibleQuerySmart(cleanText, targetTr);
+  if (refResolved && refResolved.verses.length > 0 && refResolved.confidence >= 0.72) {
+    const first = refResolved.verses[0];
+    const last = refResolved.verses[refResolved.verses.length - 1];
+    const bookName = targetTr === 'WEB' ? refResolved.book.name_en : refResolved.book.name_ar;
+    const refLabel =
+      refResolved.verses.length === 1
+        ? `${bookName} ${first.chapter}:${first.verse} (${targetTr})`
+        : `${bookName} ${first.chapter}:${first.verse}-${last.verse} (${targetTr})`;
+    const joinedText = refResolved.verses.slice(0, 5).map((v) => v.text).join(' ');
+    return {
+      grounded: true,
+      matched: true,
+      source: 'sqlite_bible',
+      reference: refLabel,
+      referenceLabel: refLabel,
+      translatedText: joinedText,
+    };
+  }
+
+  // 2) Try exact/near-exact verse text match in the source translation -> fetch parallel target verse
+  const textHits = searchBibleSmart(cleanText, sourceTr, 3);
+  if (textHits.length > 0 && textHits[0].confidence >= 0.85) {
+    const srcVerse = textHits[0].verse;
+    const parallel = getVersesRange(targetTr, srcVerse.book_code, srcVerse.chapter, srcVerse.verse, srcVerse.verse);
+    if (parallel.length > 0) {
+      const targetBook = targetTr === 'WEB' ? parallel[0].book_name_en || srcVerse.book_code : parallel[0].book_name_ar || srcVerse.book_code;
+      const refLabel = `${targetBook} ${parallel[0].chapter}:${parallel[0].verse} (${targetTr})`;
+      return {
+        grounded: true,
+        matched: true,
+        source: 'sqlite_bible',
+        reference: refLabel,
+        referenceLabel: refLabel,
+        translatedText: parallel[0].text,
+      };
+    }
+  }
+
+  // 3) Try bilingual hymn grounding (if a hymn matches cleanly and carries parallel language lyrics/title)
+  const hymnHits = searchHymnsSmart(cleanText, 3);
+  if (hymnHits.length > 0 && hymnHits[0].confidence >= 0.84) {
+    const fullHymn = getHymnById(hymnHits[0].hymn.id);
+    if (fullHymn) {
+      const parallelText =
+        targetTr === 'WEB'
+          ? (fullHymn.lyrics_en || fullHymn.title_en || '').trim()
+          : (fullHymn.lyrics_ar || fullHymn.title_ar || '').trim();
+      if (parallelText) {
+        const refLabel = fullHymn.title;
+        return {
+          grounded: true,
+          matched: true,
+          source: 'sqlite_hymn',
+          reference: refLabel,
+          referenceLabel: refLabel,
+          translatedText: parallelText.slice(0, 800),
+        };
+      }
+    }
+  }
+
+  return {
+    grounded: false,
+    matched: false,
+    source: null,
+    reference: null,
+    referenceLabel: null,
+    translatedText: null,
+  };
+}
 
 export function getAgentCapabilitiesSummary() {
   const db = getDb();
@@ -332,6 +492,183 @@ export function validateExecutionPermission(params: {
     reasonAr: 'تم التحقق من الصلاحية بنجاح.',
     reasonEn: 'Permission validated.',
   };
+}
+
+const READ_ONLY_TOOLS = new Set<AgentToolName>([
+  'search_bible',
+  'search_hymns',
+  'search_hymns_online',
+  'search_media',
+  'search_unified',
+  'translate_text',
+  'get_analytics_report',
+  'get_attendance_report',
+  'check_service_gaps',
+  'recall_conversation_memory',
+  'search_church_members',
+  'fetch_online_hymn_lyrics',
+  'navigate_app_view',
+]);
+
+const GRAPHICS_BLOCKED_TOOLS = new Set<AgentToolName>([
+  'switch_studio_scene',
+  'delete_media_item',
+  'delete_slide',
+  'update_app_setting',
+  'prepare_backup_snapshot',
+]);
+
+const OPERATOR_BLOCKED_TOOLS = new Set<AgentToolName>([
+  'update_app_setting',
+]);
+
+const SQL_INJECTION_RX = /(?:;\s*(?:drop|delete|truncate|alter|insert|update)\s+(?:table|from|into)\b|\bunion\s+all\s+select\b|\bxp_cmdshell\b|'\s*or\s+'1'='1)/i;
+const PATH_TRAVERSAL_RX = /(?:^|[\\/])\.\.(?:[\\/]|$)|(?:^\/etc\/)|(?:^[a-zA-Z]:\\Windows)|\0/i;
+
+export function validateToolPayload(
+  tool: AgentToolName,
+  payload: Record<string, unknown>
+): { valid: boolean; reasonAr: string; reasonEn: string } {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { valid: false, reasonAr: 'بيانات الإجراء غير صالحة.', reasonEn: 'Tool payload must be a plain object.' };
+  }
+
+  for (const [k, val] of Object.entries(payload)) {
+    if (typeof val === 'string') {
+      if (PATH_TRAVERSAL_RX.test(val)) {
+        return {
+          valid: false,
+          reasonAr: `تم حظر المسار المشبوه في الحقل "${k}" لحماية النظام.`,
+          reasonEn: `Blocked unsafe path traversal pattern in field "${k}".`,
+        };
+      }
+      if (SQL_INJECTION_RX.test(val)) {
+        return {
+          valid: false,
+          reasonAr: `تم حظر محاولة حقن SQL مشبوهة في الحقل "${k}".`,
+          reasonEn: `Blocked unsafe SQL injection pattern in field "${k}".`,
+        };
+      }
+    }
+  }
+
+  if (tool === 'open_bible_chapter' || tool === 'display_bible') {
+    if (payload.chapter !== undefined) {
+      const ch = Number(payload.chapter);
+      if (!Number.isFinite(ch) || ch < 1 || ch > 150) {
+        return { valid: false, reasonAr: 'رقم الإصحاح خارج النطاق الصحيح (1–150).', reasonEn: 'Invalid Bible chapter number (1–150).' };
+      }
+    }
+    if (payload.verseStart !== undefined) {
+      const vs = Number(payload.verseStart);
+      if (!Number.isFinite(vs) || vs < 1 || vs > 176) {
+        return { valid: false, reasonAr: 'رقم الآية غير صالح (1–176).', reasonEn: 'Invalid verseStart number (1–176).' };
+      }
+    }
+  }
+
+  if (tool === 'delete_slide' || tool === 'edit_slide_content' || tool === 'reorder_slide') {
+    const idxFields = ['slideIndex', 'fromIndex', 'toIndex'];
+    for (const f of idxFields) {
+      if (payload[f] !== undefined) {
+        const n = Number(payload[f]);
+        if (!Number.isFinite(n) || n < 0 || n > 500) {
+          return { valid: false, reasonAr: `مؤشر الشريحة "${f}" غير صالح.`, reasonEn: `Invalid slide index in "${f}".` };
+        }
+      }
+    }
+  }
+
+  if (tool === 'control_studio_audio' && payload.gain !== undefined) {
+    const g = Number(payload.gain);
+    if (!Number.isFinite(g) || g < 0 || g > 2) {
+      return { valid: false, reasonAr: 'مستوى الصوت (gain) يجب أن يكون بين 0 و 2.', reasonEn: 'Audio gain must be between 0 and 2.' };
+    }
+  }
+
+  if (tool === 'record_attendance' && payload.attendees_count !== undefined) {
+    const c = Number(payload.attendees_count);
+    if (!Number.isFinite(c) || c < 0 || c > 100000) {
+      return { valid: false, reasonAr: 'عدد الحضور غير صالح.', reasonEn: 'Invalid attendees_count value.' };
+    }
+  }
+
+  if (tool === 'fetch_online_hymn_lyrics' && typeof payload.sourceUrl === 'string' && payload.sourceUrl.trim()) {
+    try {
+      const u = new URL(payload.sourceUrl.trim());
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+        return { valid: false, reasonAr: 'يُسمح فقط بروابط HTTP/HTTPS.', reasonEn: 'Only HTTP/HTTPS URLs are allowed.' };
+      }
+      if (/^(localhost|127\.0\.0\.1|169\.254\.|::1)/i.test(u.hostname)) {
+        return { valid: false, reasonAr: 'محظور الوصول للعناوين المحلية عبر رابط خارجي.', reasonEn: 'Blocked private/localhost URL target.' };
+      }
+    } catch {
+      return { valid: false, reasonAr: 'تنسيق الرابط غير صالح.', reasonEn: 'Invalid sourceUrl format.' };
+    }
+  }
+
+  return { valid: true, reasonAr: 'تم التحقق من المدخلات.', reasonEn: 'Payload validated.' };
+}
+
+export function checkRolePermissionForTool(
+  roleKey: AgentRoleKey | undefined,
+  tool: AgentToolName,
+  category: AgentPermissionCategory
+): { allowed: boolean; reasonAr: string; reasonEn: string } {
+  const role: AgentRoleKey = roleKey || 'director';
+  if (role === 'director') {
+    return { allowed: true, reasonAr: 'صلاحية مدير البث مسموحة.', reasonEn: 'Director role permitted.' };
+  }
+
+  if (role === 'viewer') {
+    if (READ_ONLY_TOOLS.has(tool)) {
+      return { allowed: true, reasonAr: 'مسموح للمشاهد (قراءة فقط).', reasonEn: 'Viewer read-only access permitted.' };
+    }
+    return {
+      allowed: false,
+      reasonAr: `دور "مشاهد" (Viewer) يقتصر على القراءة والبحث فقط — محظور تنفيذ "${tool}".`,
+      reasonEn: `Role "viewer" is read-only and blocked from executing "${tool}".`,
+    };
+  }
+
+  if (role === 'graphics') {
+    if (GRAPHICS_BLOCKED_TOOLS.has(tool)) {
+      return {
+        allowed: false,
+        reasonAr: `دور "الجرافيك" (Graphics) غير مصرح له بتشغيل "${tool}".`,
+        reasonEn: `Role "graphics" is not authorized for "${tool}".`,
+      };
+    }
+    if (tool === 'update_lower_third' && !checkBroadcastPermission('graphics', 'edit_graphics')) {
+      return {
+        allowed: false,
+        reasonAr: 'صلاحية edit_graphics غير مفعلة لدور الجرافيك.',
+        reasonEn: 'edit_graphics permission denied for graphics role.',
+      };
+    }
+    return { allowed: true, reasonAr: 'صلاحية الجرافيك مسموحة.', reasonEn: 'Graphics role permitted.' };
+  }
+
+  if (role === 'operator') {
+    if (OPERATOR_BLOCKED_TOOLS.has(tool)) {
+      return {
+        allowed: false,
+        reasonAr: `دور "المشغل" (Operator) لا يمكنه تعديل إعدادات النظام (${tool}).`,
+        reasonEn: `Role "operator" cannot modify system settings (${tool}).`,
+      };
+    }
+    if (tool === 'switch_studio_scene' && !checkBroadcastPermission('operator', 'switch_scenes')) {
+      return {
+        allowed: false,
+        reasonAr: 'صلاحية تبديل المشاهد غير مفعلة للمشغل.',
+        reasonEn: 'switch_scenes denied for operator.',
+      };
+    }
+    return { allowed: true, reasonAr: 'صلاحية المشغل مسموحة.', reasonEn: 'Operator role permitted.' };
+  }
+
+  void category;
+  return { allowed: true, reasonAr: 'مسموح.', reasonEn: 'Permitted.' };
 }
 
 // --- Service Plans Store (SQLite) ---
@@ -559,9 +896,10 @@ export async function executeAgentActionV2(params: {
   action: Pick<AgentAction, 'id' | 'tool' | 'category' | 'payload'> & { taskId?: string };
   trigger: 'auto' | 'manual';
   confirmedDestructive?: boolean;
+  roleKey?: AgentRoleKey;
 }): Promise<AgentExecutionResult> {
   const startedAt = Date.now();
-  const { action, trigger, confirmedDestructive } = params;
+  const { action, trigger, confirmedDestructive, roleKey } = params;
 
   if (action.taskId && cancelledTasks.has(action.taskId)) {
     return {
@@ -585,6 +923,37 @@ export async function executeAgentActionV2(params: {
       category: action.category,
       resultSummary: 'Duplicate execution prevented.',
       error: 'Action is already executing.',
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  // 1) Payload validation & injection defense
+  const payloadCheck = validateToolPayload(action.tool, action.payload || {});
+  if (!payloadCheck.valid) {
+    return {
+      success: false,
+      actionId: action.id,
+      status: 'failed',
+      category: action.category,
+      resultSummary: payloadCheck.reasonAr,
+      error: payloadCheck.reasonEn,
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  // 2) RBAC Role Check
+  const roleCheck = checkRolePermissionForTool(roleKey, action.tool, action.category);
+  if (!roleCheck.allowed) {
+    recordStudioAudit(roleKey || 'viewer', 'AI Agent', 'AGENT_ROLE_BLOCKED', `${action.tool}: ${roleCheck.reasonEn}`);
+    return {
+      success: false,
+      actionId: action.id,
+      status: 'cancelled',
+      category: action.category,
+      resultSummary: roleCheck.reasonAr,
+      error: roleCheck.reasonEn,
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt,
     };
@@ -1294,6 +1663,332 @@ export async function executeAgentActionV2(params: {
         break;
       }
 
+      case 'translate_text': {
+        const text = String(payload.text || '').trim();
+        const targetLang: 'ar' | 'en' = payload.targetLang === 'ar' ? 'ar' : 'en';
+        const grounding = lookupTranslationGrounding({ text, targetLang });
+        if (grounding.grounded && grounding.translatedText) {
+          resultSummary = `ترجمة موثقة محلياً (${grounding.referenceLabel || 'SQLite'}): ${grounding.translatedText}`;
+        } else {
+          resultSummary =
+            targetLang === 'en'
+              ? 'تم تجهيز النص للترجمة العصبية المحلية إلى الإنجليزية (MarianMT).'
+              : 'تم تجهيز النص للترجمة العصبية المحلية إلى العربية (MarianMT).';
+        }
+        data = {
+          text,
+          targetLang,
+          grounded: grounding.grounded,
+          source: grounding.source,
+          referenceLabel: grounding.referenceLabel,
+          translatedText: grounding.translatedText,
+        };
+        break;
+      }
+
+      case 'navigate_app_view': {
+        const allowedSections = new Set(['live', 'liveStudio', 'bibleHymns', 'presentations', 'mediaLibrary', 'settings']);
+        const section = allowedSections.has(String(payload.section || '')) ? String(payload.section) : 'live';
+        const subTab = payload.subTab ? String(payload.subTab) : undefined;
+        const label = String(payload.label || section);
+        resultSummary = `تم الانتقال إلى ${label}.`;
+        data = { navigate: { section, subTab }, section, subTab };
+        break;
+      }
+
+      case 'insert_slide_after': {
+        undoId = createUndoSnapshot('Insert slide after current');
+        const scope = payload.scope === 'preview' ? 'preview' : 'live';
+        const title = String(payload.title || 'شريحة جديدة').trim();
+        const body = String(payload.body || title).trim();
+        const afterState = insertSlideAfterCurrent({
+          title,
+          subtitle: payload.subtitle ? String(payload.subtitle) : undefined,
+          body,
+          scope,
+        });
+        resultSummary = `تمت إضافة الشريحة "${title}" بعد الشريحة الحالية (${afterState.currentSlideIndex + 1}/${afterState.slides.length}).`;
+        data = { currentSlideIndex: afterState.currentSlideIndex, totalSlides: afterState.slides.length };
+        break;
+      }
+
+      case 'delete_slide': {
+        if (!confirmedDestructive) {
+          throw new Error('Explicit confirmation required to delete a slide');
+        }
+        undoId = createUndoSnapshot('Delete slide');
+        const scope = payload.scope === 'preview' ? 'preview' : 'live';
+        const idx = payload.slideIndex !== undefined ? Number(payload.slideIndex) : getState().currentSlideIndex;
+        const afterState = deleteSlideAtIndex(idx, scope);
+        resultSummary = `تم حذف الشريحة #${idx + 1} (${afterState.slides.length} شرائح متبقية).`;
+        data = { currentSlideIndex: afterState.currentSlideIndex, totalSlides: afterState.slides.length };
+        break;
+      }
+
+      case 'reorder_slide': {
+        undoId = createUndoSnapshot('Reorder slide');
+        const scope = payload.scope === 'preview' ? 'preview' : 'live';
+        const fromIdx = payload.fromIndex !== undefined ? Number(payload.fromIndex) : getState().currentSlideIndex;
+        const toIdx = payload.toIndex !== undefined ? Number(payload.toIndex) : Math.max(0, fromIdx + (payload.direction === 'prev' ? -1 : 1));
+        const afterState = reorderSlideIndex(fromIdx, toIdx, scope);
+        resultSummary = `تم نقل الشريحة من #${fromIdx + 1} إلى #${afterState.currentSlideIndex + 1}.`;
+        data = { currentSlideIndex: afterState.currentSlideIndex, totalSlides: afterState.slides.length };
+        break;
+      }
+
+      case 'switch_studio_scene': {
+        const scenes = listScenes();
+        const sceneId = payload.sceneId ? Number(payload.sceneId) : undefined;
+        const queryHint = normalizeArabicRich(String(payload.sceneQuery || payload.query || ''));
+        const matched =
+          (sceneId ? scenes.find((s) => s.id === sceneId) : undefined) ||
+          scenes.find(
+            (s) =>
+              queryHint &&
+              (normalizeArabicRich(s.name_ar).includes(queryHint) || normalizeArabicRich(s.name).includes(queryHint))
+          ) ||
+          scenes[0];
+        if (!matched) throw new Error('No broadcast scene found');
+        setStudioSettingJson('active_scene_id', { sceneId: matched.id, name: matched.name, name_ar: matched.name_ar, updatedAt: new Date().toISOString() });
+        recordStudioAudit(roleKey || 'director', 'AI Agent', 'SCENE_SWITCHED', matched.name_ar || matched.name);
+        resultSummary = `تم التبديل إلى مشهد الاستوديو: "${matched.name_ar || matched.name}".`;
+        data = { scene: matched };
+        break;
+      }
+
+      case 'update_lower_third': {
+        const current = getActiveLowerThird();
+        const updated = updateActiveLowerThird({
+          visible: typeof payload.visible === 'boolean' ? payload.visible : current.visible,
+          primaryText: typeof payload.primaryText === 'string' ? payload.primaryText : current.primaryText,
+          secondaryText: typeof payload.secondaryText === 'string' ? payload.secondaryText : current.secondaryText,
+          badgeText: typeof payload.badgeText === 'string' ? payload.badgeText : current.badgeText,
+        });
+        recordStudioAudit(roleKey || 'director', 'AI Agent', 'LOWER_THIRD_UPDATED', `${updated.visible ? 'VISIBLE' : 'HIDDEN'}: ${updated.primaryText}`);
+        resultSummary = updated.visible
+          ? `تم تحديث وعرض الشريط السفلي: "${updated.primaryText}".`
+          : 'تم إخفاء الشريط السفلي (Lower Third).';
+        data = { lowerThird: updated };
+        break;
+      }
+
+      case 'control_studio_audio': {
+        const channels = getAudioMixerState();
+        const channelId = payload.channelId ? String(payload.channelId) : undefined;
+        const qHint = normalizeArabicRich(String(payload.channelQuery || ''));
+        const nextChannels = channels.map((ch, idx) => {
+          const isTarget =
+            (channelId && ch.id === channelId) ||
+            (qHint &&
+              (normalizeArabicRich(ch.labelAr).includes(qHint) ||
+                normalizeArabicRich(ch.labelEn).includes(qHint) ||
+                normalizeArabicRich(ch.id).includes(qHint))) ||
+            (!channelId && !qHint && idx === 0);
+          if (!isTarget) return ch;
+          return {
+            ...ch,
+            muted: typeof payload.muted === 'boolean' ? payload.muted : ch.muted,
+            gain: typeof payload.gain === 'number' ? Math.max(0, Math.min(2, payload.gain)) : ch.gain,
+          };
+        });
+        const saved = saveAudioMixerState(nextChannels);
+        const targetCh = saved.find((c, i) => (channelId ? c.id === channelId : i === 0)) || saved[0];
+        const chLabel = targetCh?.labelAr || targetCh?.labelEn || targetCh?.id || 'Master';
+        recordStudioAudit(roleKey || 'director', 'AI Agent', 'AUDIO_MIXER_UPDATED', `${chLabel} muted=${Boolean(targetCh?.muted)}`);
+        resultSummary = targetCh?.muted
+          ? `تم كتم قناة الصوت "${chLabel}" في الاستوديو.`
+          : `تم تحديث قناة الصوت "${chLabel}" (مستوى ${Math.round((targetCh?.gain ?? 1) * 100)}%).`;
+        data = { channels: saved };
+        break;
+      }
+
+      case 'search_church_members': {
+        const members = listChurchMembers({
+          query: payload.query ? String(payload.query) : undefined,
+          role: payload.role ? String(payload.role) : undefined,
+          ministry: payload.ministry ? String(payload.ministry) : undefined,
+        });
+        resultSummary = `تم العثور على ${members.length} عضو/خادم في سجل الكنيسة.`;
+        data = { members };
+        break;
+      }
+
+      case 'add_church_member': {
+        const name = String(payload.name || payload.name_ar || '').trim();
+        if (!name) throw new Error('Member name is required');
+        const created = addChurchMember({
+          name,
+          name_ar: payload.name_ar ? String(payload.name_ar) : name,
+          role: payload.role ? String(payload.role) : 'servant',
+          ministry: payload.ministry ? String(payload.ministry) : '',
+          phone: payload.phone ? String(payload.phone) : '',
+          email: payload.email ? String(payload.email) : '',
+          notes: payload.notes ? String(payload.notes) : '',
+        });
+        resultSummary = `تمت إضافة الخادم/العضو "${created.name_ar || created.name}" إلى سجل الكنيسة.`;
+        data = { member: created };
+        break;
+      }
+
+      case 'get_attendance_report': {
+        const limit = Math.max(1, Math.min(50, Number(payload.limit || 10)));
+        const records = listAttendanceRecords(limit);
+        const total = records.reduce((acc, r) => acc + r.attendees_count, 0);
+        const avg = records.length > 0 ? Math.round(total / records.length) : 0;
+        resultSummary = `تقرير الحضور: ${records.length} خدمات مسجلة (متوسط الحضور ${avg} فرد).`;
+        data = { records, averageAttendance: avg };
+        break;
+      }
+
+      case 'record_attendance': {
+        const count = Number(payload.attendees_count ?? 0);
+        const rec = recordServiceAttendance({
+          service_date: payload.service_date ? String(payload.service_date) : new Date().toISOString().slice(0, 10),
+          service_title: String(payload.service_title || 'اجتماع الكنيسة'),
+          attendees_count: count,
+          men_count: payload.men_count !== undefined ? Number(payload.men_count) : undefined,
+          women_count: payload.women_count !== undefined ? Number(payload.women_count) : undefined,
+          children_count: payload.children_count !== undefined ? Number(payload.children_count) : undefined,
+          communion_count: payload.communion_count !== undefined ? Number(payload.communion_count) : undefined,
+          notes: payload.notes ? String(payload.notes) : '',
+        });
+        resultSummary = `تم تسجيل حضور "${rec.service_title}" بعدد ${rec.attendees_count} فرد.`;
+        data = { record: rec };
+        break;
+      }
+
+      case 'check_service_gaps': {
+        const st = getState();
+        const items = st.servicePlaylist || [];
+        const hasBible = items.some((i) => i.itemType === 'bible');
+        const hasHymn = items.some((i) => i.itemType === 'hymn');
+        const hasMedia = items.some((i) => i.itemType === 'pptx' || i.itemType === 'image' || i.itemType === 'video');
+        const missing: string[] = [];
+        if (items.length === 0) missing.push('القائمة فارغة بالكامل (لا توجد فقرات بعد)');
+        if (!hasBible) missing.push('لا توجد قراءة كتابية مدرجة');
+        if (!hasHymn) missing.push('لا توجد ترانيم مضافة');
+        if (!hasMedia) missing.push('لا توجد شرائح عظة أو إعلانات');
+        resultSummary =
+          missing.length === 0
+            ? `خطة الخدمة مكتملة (${items.length} فقرات متوازنة: قراءة + ترانيم + شرائح).`
+            : `فحص قائمة الخدمة (${items.length} عناصر) — النواقص: ${missing.join(' · ')}.`;
+        data = { itemCount: items.length, hasBible, hasHymn, hasMedia, missing };
+        break;
+      }
+
+      case 'recall_conversation_memory': {
+        const q = String(payload.query || '');
+        const memories = q ? retrieveRelevantMemories(q, { limit: 10 }) : listAiMemories({ limit: 12 });
+        resultSummary =
+          memories.length > 0
+            ? `تم استرجاع ${memories.length} سجل من ذاكرة تشيرشلي المحلية.`
+            : 'الذاكرة المحلية فارغة حالياً — سيتم التعلم تلقائياً من تفضيلاتك.';
+        data = { memories };
+        break;
+      }
+
+      case 'execute_pending_suggestion': {
+        const idx = Math.max(1, Number(payload.index || 1));
+        const st = getState();
+        const sug = st.pendingSuggestions[idx - 1];
+        if (sug) {
+          resultSummary = `تم تحديد الاقتراح رقم #${idx}: ${sug.referenceLabel || sug.transcript}.`;
+          data = { suggestionIndex: idx, suggestion: sug };
+        } else {
+          resultSummary = `تم تجهيز تنفيذ الخطوة المقترحة رقم #${idx}.`;
+          data = { suggestionIndex: idx };
+        }
+        break;
+      }
+
+      case 'search_hymns_online': {
+        const q = String(payload.query || '').trim();
+        if (!q) throw new Error('Hymn query is required');
+        const allowOnline = payload.allowOnline !== false;
+        const lang = payload.language === 'ar' || payload.language === 'en' || payload.language === 'cop' ? payload.language : 'all';
+        const searchResp = await runUniversalHymnSearch({
+          query: q,
+          language: lang,
+          allowOnline,
+        });
+        if (!allowOnline) {
+          resultSummary = `البحث عبر الإنترنت غير مفعل (وضع Offline). النتائج المحلية فقط: ${searchResp.results.length}.`;
+        } else if (!searchResp.internetAvailable && searchResp.results.filter((r) => r.sourceOrigin === 'online').length === 0) {
+          resultSummary = `تعذر الوصول إلى مصادر الترانيم عبر الإنترنت (لا يوجد اتصال أو تم حظر المصدر). النتائج المحلية: ${searchResp.results.length}.`;
+        } else {
+          const onlineCount = searchResp.results.filter((r) => r.sourceOrigin === 'online').length;
+          resultSummary = `تم العثور على ${onlineCount} نتيجة أونلاين و ${searchResp.results.length - onlineCount} محلية لترنيمة "${q}".`;
+        }
+        data = {
+          universalSearch: searchResp,
+          onlineResults: searchResp.results.slice(0, 8),
+          internetAvailable: searchResp.internetAvailable,
+        };
+        break;
+      }
+
+      case 'fetch_online_hymn_lyrics': {
+        let item = payload.resultItem as UniversalHymnResult | undefined;
+        const srcUrl = String(payload.sourceUrl || item?.sourceUrl || '').trim();
+        const providerId = payload.providerId ? String(payload.providerId) : item?.providerId;
+        if ((!item || !item.slides || item.slides.length === 0) && srcUrl) {
+          item = await extractHymnFromPageUrl(srcUrl, providerId);
+        }
+        if (!item) throw new Error('Online hymn source URL or item is required');
+        setActiveUniversalResult(item);
+        resultSummary = `تم جلب كلمات الترنيمة "${item.title}" (${item.slides?.length || 0} مقطع) من ${item.providerName}.`;
+        data = { hymnResult: item };
+        break;
+      }
+
+      case 'present_online_hymn': {
+        undoId = createUndoSnapshot('Present online hymn');
+        let item = (payload.resultItem as UniversalHymnResult | undefined) || getActiveUniversalResult() || undefined;
+        if ((!item || !item.slides || item.slides.length === 0) && (payload.sourceUrl || item?.sourceUrl)) {
+          const url = String(payload.sourceUrl || item?.sourceUrl);
+          item = await extractHymnFromPageUrl(url, payload.providerId ? String(payload.providerId) : item?.providerId);
+        }
+        if (!item || !item.slides || item.slides.length === 0) {
+          throw new Error('No hymn lyrics available to present');
+        }
+        const maxLines = Math.max(2, Math.min(8, Number(payload.maxLinesPerSlide || 4)));
+        if (payload.target === 'preview') {
+          previewUniversalResult(item, maxLines);
+          resultSummary = `تم تنسيق الترنيمة "${item.title}" وتجهيزها في شاشة المعاينة (${maxLines} سطور لكل شريحة).`;
+        } else {
+          presentUniversalResult(item, 'agent-v2-online-hymn', maxLines);
+          resultSummary = `تم عرض الترنيمة "${item.title}" على شاشة الجمهور (${getState().slides.length} شريحة).`;
+        }
+        data = { hymnResult: item, totalSlides: getState().slides.length };
+        break;
+      }
+
+      case 'import_online_hymn': {
+        let item = (payload.resultItem as UniversalHymnResult | undefined) || getActiveUniversalResult() || undefined;
+        if (
+          item?.canImportLyrics === false ||
+          payload.providerId === 'nfgm_tongues' ||
+          item?.providerId === 'nfgm_tongues'
+        ) {
+          throw new Error('Copyright/source terms do not permit automatic lyrics import for this item');
+        }
+        if ((!item || !item.slides || item.slides.length === 0) && (payload.sourceUrl || item?.sourceUrl)) {
+          const url = String(payload.sourceUrl || item?.sourceUrl);
+          item = await extractHymnFromPageUrl(url, payload.providerId ? String(payload.providerId) : item?.providerId);
+        }
+        if (!item) throw new Error('No retrieved hymn available to import');
+        if (item.canImportLyrics === false) {
+          throw new Error('Copyright/source terms do not permit automatic lyrics import for this item');
+        }
+        const imported = importUniversalResultToLibrary(item);
+        setActiveUniversalResult({ ...item, localHymnId: imported.hymn.id });
+        resultSummary = imported.alreadyExisted
+          ? `الترنيمة "${imported.hymn.title}" موجودة مسبقاً في المكتبة المحلية (تم منع التكرار).`
+          : `تم استيراد وحفظ الترنيمة "${imported.hymn.title}" في مكتبة الترانيم المحلية بنجاح.`;
+        data = { imported };
+        break;
+      }
+
       case 'search_unified':
       default: {
         const q = String(payload.query || '');
@@ -1305,6 +2000,7 @@ export async function executeAgentActionV2(params: {
     }
 
     const updatedPerms = recordPermissionExecution(action.category, resultSummary, true);
+    learnFromActionExecution({ tool: action.tool, payload, summary: resultSummary });
     return {
       success: true,
       actionId: action.id,
@@ -1355,10 +2051,13 @@ export async function planAgentTaskV2(params: {
   query: string;
   translation?: BibleTranslationCode;
   sessionContext?: AgentSessionContextPayload;
+  roleKey?: AgentRoleKey;
+  allowOnlineHymnSearch?: boolean;
 }): Promise<AgentPlan> {
   const query = (params.query || '').trim();
   const translation: BibleTranslationCode = params.translation === 'WEB' ? 'WEB' : 'SVD';
   const sessionCtx = params.sessionContext;
+  const roleKey: AgentRoleKey = params.roleKey || sessionCtx?.roleKey || 'director';
   const taskId = `task_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
   const perms = getPermissionsV2();
   const contextUsed = getAgentContextSnapshot();
@@ -1466,6 +2165,101 @@ export async function planAgentTaskV2(params: {
       responseAr = `لا توجد نتيجة رقم ${idx + 1} في المحادثة الحالية بعد — ابحث عن آية أو ترنيمة أولاً.`;
       responseEn = `No candidate #${idx + 1} is available in recent session context yet.`;
     }
+  } else if (parsed.kind === 'translation_request') {
+    const textToTranslate = (parsed.textToTranslate || parsed.cleanSearchText || query).trim();
+    const targetLang: 'ar' | 'en' = parsed.translationTarget === 'ar' ? 'ar' : 'en';
+    const grounding = lookupTranslationGrounding({ text: textToTranslate, targetLang });
+
+    if (grounding.grounded && grounding.translatedText) {
+      candidates.push({
+        id: `tr-ground-${Date.now()}`,
+        kind: 'bible',
+        title: grounding.referenceLabel || textToTranslate,
+        subtitle: targetLang === 'en' ? 'Local SQLite Grounded Translation (WEB)' : 'ترجمة موثقة من SQLite (SVD)',
+        snippet: grounding.translatedText,
+        confidence: 0.98,
+        matchReason: grounding.source || 'sqlite_grounding',
+        refData: {},
+      });
+      responseAr = `الترجمة الموثقة (**${grounding.referenceLabel || ''}**): «${grounding.translatedText}»`;
+      responseEn = `Grounded translation (**${grounding.referenceLabel || ''}**): "${grounding.translatedText}"`;
+    } else {
+      candidates.push({
+        id: `tr-marian-${Date.now()}`,
+        kind: 'history',
+        title: targetLang === 'en' ? 'ترجمة عصبية محلية ← الإنجليزية' : 'ترجمة عصبية محلية ← العربية',
+        subtitle: 'MarianMT Offline Neural Engine',
+        snippet: textToTranslate,
+        confidence: parsed.confidence,
+        matchReason: 'marian_mt_offline',
+        refData: {},
+      });
+      responseAr = `جاري تجهيز الترجمة المحلية بدون إنترنت للنص: «${textToTranslate}»`;
+      responseEn = `Translating locally offline: "${textToTranslate}"`;
+    }
+
+    pushAction({
+      id: `${taskId}_translate`,
+      tool: 'translate_text',
+      category: 'read_documents',
+      titleAr: targetLang === 'en' ? 'ترجمة محلية إلى الإنجليزية' : 'ترجمة محلية إلى العربية',
+      titleEn: targetLang === 'en' ? 'Translate Locally to English' : 'Translate Locally to Arabic',
+      descriptionAr: grounding.grounded ? `موثق من ${grounding.referenceLabel}` : 'ترجمة عبر نموذج MarianMT المحلي على جهازك',
+      descriptionEn: grounding.grounded ? `Grounded via ${grounding.referenceLabel}` : 'Offline neural translation via local MarianMT',
+      payload: {
+        text: textToTranslate,
+        targetLang,
+        grounded: grounding.grounded,
+        translatedText: grounding.translatedText || undefined,
+        referenceLabel: grounding.referenceLabel || undefined,
+      },
+      confidence: grounding.grounded ? 0.98 : parsed.confidence,
+      candidates,
+    });
+  } else if (parsed.kind === 'app_navigation') {
+    const section = parsed.navSection || 'live';
+    const subTab = parsed.navSubTab;
+    const labelMap: Record<string, { ar: string; en: string }> = {
+      'bibleHymns:hymns': { ar: 'مكتبة الترانيم', en: 'Hymns Library' },
+      'bibleHymns:bible': { ar: 'مكتبة الكتاب المقدس', en: 'Bible Library' },
+      mediaLibrary: { ar: 'مكتبة الوسائط والعروض', en: 'Media Library' },
+      settings: { ar: 'الإعدادات', en: 'Settings' },
+      presentations: { ar: 'الخلفيات والثيمات', en: 'Themes & Backgrounds' },
+      liveStudio: { ar: 'استوديو البث المباشر', en: 'Live Studio' },
+      'live:servicePlanner': { ar: 'مخطط الخدمة', en: 'Service Planner' },
+      'live:quickService': { ar: 'وضع الخدمة السريع', en: 'Quick Service Mode' },
+      'live:displays': { ar: 'تعدد الشاشات والبروجكتور', en: 'Displays & Projector' },
+      'live:console': { ar: 'لوحة البث المباشر', en: 'Live Control Console' },
+    };
+    const key = subTab ? `${section}:${subTab}` : section;
+    const lbl = labelMap[key] || labelMap[section] || { ar: section, en: section };
+
+    candidates.push({
+      id: `nav-${section}-${subTab || 'root'}`,
+      kind: 'plan',
+      title: lbl.ar,
+      subtitle: lbl.en,
+      snippet: `Navigate -> ${section}${subTab ? ` (${subTab})` : ''}`,
+      confidence: parsed.confidence,
+      matchReason: 'app_navigation',
+      refData: {},
+    });
+
+    pushAction({
+      id: `${taskId}_nav`,
+      tool: 'navigate_app_view',
+      category: 'open_files',
+      titleAr: `الانتقال إلى ${lbl.ar}`,
+      titleEn: `Open ${lbl.en}`,
+      descriptionAr: 'تبديل شاشة التحكم الحالية بأمان دون التأثير على شاشة البروجكتور',
+      descriptionEn: 'Switch operator workspace safely without altering projector output',
+      payload: { section, subTab, label: lbl.ar },
+      confidence: parsed.confidence,
+      candidates,
+    });
+
+    responseAr = `جاهز لفتح **${lbl.ar}**.`;
+    responseEn = `Ready to open **${lbl.en}**.`;
   } else if (parsed.kind === 'followup_other_translation') {
     const activeRef = contextUsed.activeBibleContext;
     const prevTr = activeRef?.translation || sessionCtx?.lastTranslation || translation;
@@ -1655,6 +2449,554 @@ export async function planAgentTaskV2(params: {
       });
       responseAr = `جاهز للانتقال للشريحة التالية في "${contextUsed.activeTitle}".`;
       responseEn = `Ready to advance in "${contextUsed.activeTitle}".`;
+    }
+  } else if (parsed.kind === 'delete_current_slide') {
+    const idx = contextUsed.currentSlideIndex;
+    pushAction({
+      id: `${taskId}_del_slide`,
+      tool: 'delete_slide',
+      category: 'delete_files',
+      titleAr: `حذف الشريحة الحالية (#${idx + 1})`,
+      titleEn: `Delete Current Slide (#${idx + 1})`,
+      descriptionAr: 'حذف الشريحة الحالية من العرض — يتطلب تأكيداً صريحاً من المشغل',
+      descriptionEn: 'Remove active slide from deck (explicit confirmation required)',
+      payload: { slideIndex: idx, scope: 'live' },
+      requiresConfirmation: true,
+      confidence: parsed.confidence,
+    });
+    responseAr = `تحذير: حذف الشريحة الحالية (**#${idx + 1}**) يتطلب تأكيدك الصريح قبل التنفيذ.`;
+    responseEn = `Warning: deleting active slide (**#${idx + 1}**) requires your explicit confirmation.`;
+  } else if (parsed.kind === 'execute_suggestion_index') {
+    const idx = Math.max(1, parsed.candidateIndex || 1);
+    const pending = sessionCtx?.pendingSuggestions?.[idx - 1];
+    if (pending) {
+      pushAction({
+        id: `${taskId}_exec_sug`,
+        tool: pending.tool,
+        category: pending.category,
+        titleAr: `تنفيذ الاقتراح #${idx}: ${pending.titleAr}`,
+        titleEn: `Execute Suggestion #${idx}: ${pending.titleEn}`,
+        descriptionAr: pending.descriptionAr,
+        descriptionEn: pending.descriptionEn,
+        payload: pending.payload,
+        requiresConfirmation: pending.requiresConfirmation,
+        confidence: 0.94,
+      });
+      responseAr = `جاهز لتنفيذ الاقتراح رقم **#${idx}**: ${pending.titleAr}.`;
+      responseEn = `Ready to execute suggestion **#${idx}**: ${pending.titleEn}.`;
+    } else {
+      pushAction({
+        id: `${taskId}_exec_sug`,
+        tool: 'execute_pending_suggestion',
+        category: 'change_presentation',
+        titleAr: `تنفيذ الاقتراح رقم #${idx}`,
+        titleEn: `Execute Suggestion #${idx}`,
+        descriptionAr: 'تأكيد وتشغيل الاقتراح المعلق المحدد',
+        descriptionEn: 'Trigger indexed pending suggestion',
+        payload: { index: idx },
+        confidence: 0.88,
+      });
+      responseAr = `تم تحديد الاقتراح رقم **#${idx}** للتنفيذ.`;
+      responseEn = `Selected suggestion **#${idx}** for execution.`;
+    }
+  } else if (parsed.kind === 'memory_recall') {
+    const memories = retrieveRelevantMemories(query, { limit: 6 });
+    pushAction({
+      id: `${taskId}_mem_recall`,
+      tool: 'recall_conversation_memory',
+      category: 'read_documents',
+      titleAr: 'استرجاع التفضيلات والذاكرة المحلية',
+      titleEn: 'Recall Persistent AI Memory',
+      descriptionAr: `${memories.length} سجل محفوظ في الذاكرة المحلية`,
+      descriptionEn: `${memories.length} saved local memory record(s)`,
+      payload: { query },
+      confidence: 0.94,
+    });
+    if (memories.length > 0) {
+      const summaryLines = memories.slice(0, 4).map((m) => `• ${m.memoryValue}`).join('\n');
+      responseAr = `من ذاكرة تشيرشلي المحلية:\n${summaryLines}`;
+      responseEn = `From Churchly local memory (${memories.length} items):\n${memories.slice(0, 4).map((m) => `• ${m.memoryValue}`).join('\n')}`;
+    } else {
+      responseAr = 'لا توجد تفضيلات أو حقائق محفوظة في الذاكرة المحلية حتى الآن.';
+      responseEn = 'No stored local memories yet.';
+    }
+  } else if (parsed.kind === 'service_gap_check') {
+    const st = getState();
+    const items = st.servicePlaylist || [];
+    const missing: string[] = [];
+    if (!items.some((i) => i.itemType === 'bible')) missing.push('قراءة كتابية');
+    if (!items.some((i) => i.itemType === 'hymn')) missing.push('ترانيم');
+    if (items.length === 0) missing.push('قائمة الخدمة فارغة');
+    pushAction({
+      id: `${taskId}_gap_check`,
+      tool: 'check_service_gaps',
+      category: 'read_documents',
+      titleAr: 'فحص اكتمال فقرات خطة الخدمة',
+      titleEn: 'Check Service Plan Gaps',
+      descriptionAr: missing.length === 0 ? 'خطة الخدمة متوازنة' : `نواقص: ${missing.join(' · ')}`,
+      descriptionEn: missing.length === 0 ? 'Service plan is complete' : `Missing: ${missing.join(', ')}`,
+      payload: {},
+      confidence: 0.94,
+    });
+    responseAr =
+      missing.length === 0
+        ? `قائمة الخدمة الحالية تبدو متكاملة (${items.length} عناصر).`
+        : `ملاحظة حول قائمة الخدمة الحالية (${items.length} عناصر): ينقصها **${missing.join(' و ')}**.`;
+    responseEn =
+      missing.length === 0
+        ? `Current service plan looks balanced (${items.length} cues).`
+        : `Service plan audit (${items.length} cues): missing **${missing.join(', ')}**.`;
+  } else if (parsed.kind === 'relative_bible_book') {
+    const baseCode =
+      (parsed.relativeBookHint ? resolveBibleQuerySmart(`${parsed.relativeBookHint} 1`, translation)?.book.code : undefined) ||
+      contextUsed.activeBibleContext?.bookCode ||
+      'GEN';
+    const nextCode = resolveRelativeBookCode(baseCode, parsed.relativeDirection || 'next');
+    const targetBook = nextCode ? getBooks().find((b) => b.code === nextCode) : undefined;
+    if (targetBook) {
+      const verses = getChapterVerses(translation, targetBook.code, 1);
+      const bookLabel = translation === 'SVD' ? targetBook.name_ar : targetBook.name_en;
+      candidates.push({
+        id: `rel-book-${targetBook.code}`,
+        kind: 'bible',
+        title: `${bookLabel} 1`,
+        subtitle: `${targetBook.name_en} (${targetBook.code})`,
+        snippet: verses[0]?.text || '',
+        confidence: 0.95,
+        matchReason: 'canonical_relative_book',
+        refData: { bookCode: targetBook.code, chapter: 1 },
+      });
+      pushAction({
+        id: `${taskId}_rel_book`,
+        tool: parsed.wantsLiveDisplay ? 'display_bible' : 'open_bible_chapter',
+        category: parsed.wantsLiveDisplay ? 'display_bible' : 'open_files',
+        titleAr: `${parsed.wantsLiveDisplay ? 'عرض' : 'فتح'} ${bookLabel} 1`,
+        titleEn: `${parsed.wantsLiveDisplay ? 'Display' : 'Open'} ${targetBook.name_en} 1`,
+        descriptionAr: `الانتقال إلى السفر ${parsed.relativeDirection === 'prev' ? 'السابق' : 'التالي'} في الترتيب القانوني`,
+        descriptionEn: `Canonical ${parsed.relativeDirection === 'prev' ? 'previous' : 'next'} Bible book`,
+        payload: { translation, bookCode: targetBook.code, chapter: 1, fullChapter: true },
+        confidence: 0.95,
+        candidates,
+      });
+      responseAr = `تم تحديد السفر المطلوب: **${bookLabel}** (${targetBook.name_en}).`;
+      responseEn = `Resolved target Bible book: **${targetBook.name_en}**.`;
+    } else {
+      warnings.push('Reached the start or end of the 66-book Bible canon.');
+      responseAr = 'وصلت إلى أول أو آخر سفر في الكتاب المقدس.';
+      responseEn = 'Reached the boundary of the 66-book Bible canon.';
+    }
+  } else if (parsed.kind === 'insert_slide_after') {
+    pushAction({
+      id: `${taskId}_ins_slide`,
+      tool: 'insert_slide_after',
+      category: 'edit_presentation_content',
+      titleAr: `إدراج شريحة بعد الحالية: ${parsed.cleanSearchText.slice(0, 40)}`,
+      titleEn: `Insert Slide After Current`,
+      descriptionAr: 'إضافة شريحة جديدة تالية للشريحة المعروضة حالياً',
+      descriptionEn: 'Insert slide immediately after current slide',
+      payload: {
+        title: parsed.cleanSearchText.slice(0, 60) || 'شريحة جديدة',
+        body: parsed.cleanSearchText || 'شريحة جديدة',
+        scope: 'live',
+      },
+      confidence: parsed.confidence,
+    });
+    responseAr = `جاهز لإدراج شريحة جديدة بعد الشريحة الحالية (#${contextUsed.currentSlideIndex + 1}).`;
+    responseEn = `Ready to insert a new slide after slide #${contextUsed.currentSlideIndex + 1}.`;
+  } else if (parsed.kind === 'reorder_slide') {
+    const fromIndex = contextUsed.currentSlideIndex;
+    const toIndex =
+      parsed.targetSlidePosition !== undefined
+        ? Math.max(0, parsed.targetSlidePosition - 1)
+        : Math.max(0, fromIndex + (parsed.relativeDirection === 'prev' ? -1 : 1));
+    pushAction({
+      id: `${taskId}_reorder_slide`,
+      tool: 'reorder_slide',
+      category: 'edit_presentation_content',
+      titleAr: `نقل الشريحة #${fromIndex + 1} إلى الموضع #${toIndex + 1}`,
+      titleEn: `Move Slide #${fromIndex + 1} to #${toIndex + 1}`,
+      descriptionAr: 'تحديث ترتيب الشرائح في العرض النشط',
+      descriptionEn: 'Reorder slide inside active presentation',
+      payload: { fromIndex, toIndex, scope: 'live' },
+      confidence: parsed.confidence,
+    });
+    responseAr = `جاهز لنقل الشريحة الحالية إلى الموضع **#${toIndex + 1}**.`;
+    responseEn = `Ready to move active slide to position **#${toIndex + 1}**.`;
+  } else if (parsed.kind === 'studio_scene_control') {
+    if (parsed.studioAction === 'hide_lower_third' || parsed.studioAction === 'update_lower_third') {
+      const textVal = query
+        .replace(/^(?:أظهر|اظهر|اعرض|غير|حدث|أخفي|اخفي|شيل)\s+(?:ال)?(?:نص السفلي|شريط السفلي|تيتل|lower third)\s*(?:ب|إلى|الي|:)?\s*/i, '')
+        .trim();
+      pushAction({
+        id: `${taskId}_lt`,
+        tool: 'update_lower_third',
+        category: 'change_presentation',
+        titleAr: parsed.studioAction === 'hide_lower_third' ? 'إخفاء الشريط السفلي' : 'تحديث وعرض الشريط السفلي',
+        titleEn: parsed.studioAction === 'hide_lower_third' ? 'Hide Lower Third' : 'Update & Show Lower Third',
+        descriptionAr: textVal || 'تحديث شريط البث السفلي',
+        descriptionEn: textVal || 'Update Studio Lower Third overlay',
+        payload:
+          parsed.studioAction === 'hide_lower_third'
+            ? { visible: false }
+            : { visible: true, ...(textVal ? { primaryText: textVal } : {}) },
+        confidence: parsed.confidence,
+      });
+      responseAr = parsed.studioAction === 'hide_lower_third' ? 'جاهز لإخفاء الشريط السفلي.' : 'جاهز لتحديث الشريط السفلي في الاستوديو.';
+      responseEn = parsed.studioAction === 'hide_lower_third' ? 'Ready to hide Lower Third.' : 'Ready to update Studio Lower Third.';
+    } else if (parsed.studioAction === 'mute_audio' || parsed.studioAction === 'unmute_audio') {
+      const muted = parsed.studioAction === 'mute_audio';
+      pushAction({
+        id: `${taskId}_audio`,
+        tool: 'control_studio_audio',
+        category: 'play_audio',
+        titleAr: muted ? 'كتم قناة الصوت في الاستوديو' : 'فك كتم الصوت في الاستوديو',
+        titleEn: muted ? 'Mute Studio Audio Channel' : 'Unmute Studio Audio Channel',
+        descriptionAr: 'تعديل حالة مكسر الصوت في الاستوديو',
+        descriptionEn: 'Update Studio audio mixer channel state',
+        payload: { muted, channelQuery: query },
+        confidence: parsed.confidence,
+      });
+      responseAr = muted ? 'جاهز لكتم الميكروفون في استوديو البث.' : 'جاهز لفك كتم الميكروفون في الاستوديو.';
+      responseEn = muted ? 'Ready to mute Studio microphone.' : 'Ready to unmute Studio microphone.';
+    } else {
+      const scenes = listScenes();
+      const qNorm = normalizeArabicRich(query);
+      const matched = scenes.find((s) => qNorm.includes(normalizeArabicRich(s.name_ar)) || qNorm.includes(normalizeArabicRich(s.name))) || scenes[0];
+      if (matched) {
+        candidates.push({
+          id: `scene-${matched.id}`,
+          kind: 'scene',
+          title: matched.name_ar || matched.name,
+          subtitle: matched.layout_type,
+          confidence: 0.93,
+          matchReason: 'studio_scene',
+          refData: { sceneId: matched.id },
+        });
+      }
+      pushAction({
+        id: `${taskId}_scene`,
+        tool: 'switch_studio_scene',
+        category: 'change_presentation',
+        titleAr: matched ? `التبديل إلى مشهد "${matched.name_ar || matched.name}"` : 'تبديل مشهد الاستوديو',
+        titleEn: matched ? `Switch Scene to "${matched.name}"` : 'Switch Studio Scene',
+        descriptionAr: 'تغيير مشهد البث النشط في Live Studio',
+        descriptionEn: 'Switch Live Studio broadcast scene',
+        payload: { sceneId: matched?.id, sceneQuery: query },
+        confidence: parsed.confidence,
+        candidates,
+      });
+      responseAr = matched ? `جاهز للتبديل إلى مشهد **"${matched.name_ar || matched.name}"**.` : 'جاهز لتبديل مشهد الاستوديو.';
+      responseEn = matched ? `Ready to switch to scene **"${matched.name}"**.` : 'Ready to switch Studio scene.';
+    }
+  } else if (parsed.kind === 'member_attendance_control') {
+    if (parsed.memberOperation === 'attendance_report') {
+      const records = listAttendanceRecords(8);
+      pushAction({
+        id: `${taskId}_att_rep`,
+        tool: 'get_attendance_report',
+        category: 'read_documents',
+        titleAr: 'جلب تقرير الحضور الأخير',
+        titleEn: 'Get Attendance Report',
+        descriptionAr: `${records.length} سجلات حضور محفوظة`,
+        descriptionEn: `${records.length} stored attendance record(s)`,
+        payload: { limit: 10 },
+        confidence: 0.94,
+      });
+      responseAr = records[0]
+        ? `آخر حضور مسجل: **${records[0].service_title}** (${records[0].attendees_count} فرد في ${records[0].service_date}).`
+        : 'جاهز لجلب تقرير الحضور.';
+      responseEn = records[0]
+        ? `Latest attendance: **${records[0].service_title}** (${records[0].attendees_count} on ${records[0].service_date}).`
+        : 'Ready to fetch attendance report.';
+    } else if (parsed.memberOperation === 'record_attendance') {
+      const nums = query.match(/\d+/)?.[0];
+      const count = nums ? Number(nums) : 0;
+      pushAction({
+        id: `${taskId}_att_rec`,
+        tool: 'record_attendance',
+        category: 'edit_service_plans',
+        titleAr: `تسجيل حضور الخدمة (${count} فرد)`,
+        titleEn: `Record Service Attendance (${count})`,
+        descriptionAr: 'حفظ بيانات الحضور في SQLite',
+        descriptionEn: 'Save attendance record to SQLite',
+        payload: { service_title: 'اجتماع الكنيسة', attendees_count: count },
+        confidence: 0.92,
+      });
+      responseAr = `جاهز لتسجيل حضور بعدد **${count}** فرد.`;
+      responseEn = `Ready to record attendance count **${count}**.`;
+    } else if (parsed.memberOperation === 'add') {
+      const cleanName = query
+        .replace(/^(?:أضف|اضف|ضيف|add)\s+(?:خادم|عضو|member)\s*(?:جديد)?\s*(?:باسم|اسمه|:)?\s*/i, '')
+        .trim() || 'خادم جديد';
+      pushAction({
+        id: `${taskId}_mem_add`,
+        tool: 'add_church_member',
+        category: 'edit_service_plans',
+        titleAr: `إضافة الخادم "${cleanName}"`,
+        titleEn: `Add Member "${cleanName}"`,
+        descriptionAr: 'إدراج عضو/خادم جديد في قاعدة بيانات الكنيسة',
+        descriptionEn: 'Add church member record locally',
+        payload: { name: cleanName, name_ar: cleanName, role: 'servant' },
+        confidence: 0.91,
+      });
+      responseAr = `جاهز لإضافة **"${cleanName}"** إلى قائمة خدام الكنيسة.`;
+      responseEn = `Ready to add **"${cleanName}"** to church members.`;
+    } else {
+      const qTerm = query
+        .replace(/^(?:اعرض|افتح|هات|ابحث عن|دور على|search|list)\s*(?:قائمة\s+)?(?:خدام الكنيسة|الخدام|الأعضاء|members)\s*(?:في|عن|:)?\s*/i, '')
+        .trim();
+      const members = listChurchMembers({ query: qTerm || undefined });
+      for (const m of members.slice(0, 6)) {
+        candidates.push({
+          id: `mem-${m.id}`,
+          kind: 'member',
+          title: m.name_ar || m.name,
+          subtitle: `${m.role} · ${m.ministry}`,
+          snippet: m.notes,
+          confidence: 0.92,
+          matchReason: 'church_member',
+          refData: { memberId: m.id },
+        });
+      }
+      pushAction({
+        id: `${taskId}_mem_search`,
+        tool: 'search_church_members',
+        category: 'read_documents',
+        titleAr: 'عرض والبحث في قائمة خدام الكنيسة',
+        titleEn: 'Search Church Members & Servants',
+        descriptionAr: `${members.length} عضو/خادم مطابق`,
+        descriptionEn: `${members.length} matching servant(s)`,
+        payload: { query: qTerm },
+        confidence: 0.93,
+        candidates,
+      });
+      responseAr = `تم العثور على **${members.length}** من خدام وأعضاء الكنيسة.`;
+      responseEn = `Found **${members.length}** church members/servants.`;
+    }
+  } else if (parsed.kind === 'hymn_online_search') {
+    const qTerm = parsed.cleanSearchText || sessionCtx?.lastTopic || sessionCtx?.lastQuery || '';
+    const allowOnline = params.allowOnlineHymnSearch !== false;
+    if (!qTerm) {
+      warnings.push('No hymn name specified to search online.');
+      responseAr = 'اذكر اسم الترنيمة أو أول سطر فيها لكي أبحث عنها عبر الإنترنت.';
+      responseEn = 'Please provide a hymn title or opening line to search online.';
+    } else {
+      pushAction({
+        id: `${taskId}_hy_online`,
+        tool: 'search_hymns_online',
+        category: 'search_hymns',
+        titleAr: `البحث عن ترنيمة "${qTerm}" عبر الإنترنت`,
+        titleEn: `Search Online for "${qTerm}"`,
+        descriptionAr: allowOnline
+          ? 'البحث في St-Takla و Tasbeha و Hymnal و NFGM و Silk Road'
+          : 'البحث عبر الإنترنت مقيد في وضع Offline — يتطلب اتصالاً وتفعيل البحث عبر الإنترنت',
+        descriptionEn: allowOnline
+          ? 'Search St-Takla, Tasbeha, Hymnal.net, NFGM & Silk Road'
+          : 'Online search unavailable in strict offline mode',
+        payload: { query: qTerm, language: 'all', allowOnline },
+        confidence: 0.95,
+      });
+      responseAr = allowOnline
+        ? `جاري البحث عبر المصادر المعتمدة عن ترنيمة **"${qTerm}"**...`
+        : `البحث عبر الإنترنت غير مفعل حالياً في الوضع غير المتصل (Offline). يمكنك تفعيل البحث عبر الإنترنت للترانيم دون تغيير محرك الذكاء الاصطناعي.`;
+      responseEn = allowOnline
+        ? `Searching approved online hymn sources for **"${qTerm}"**...`
+        : `Online hymn discovery is currently disabled in offline mode.`;
+    }
+  } else if (parsed.kind === 'hymn_preview_lyrics') {
+    const activeOnline = sessionCtx?.activeOnlineHymn || getActiveUniversalResult();
+    if (activeOnline) {
+      const hasSlides = Boolean(activeOnline.slides && activeOnline.slides.length > 0);
+      pushAction({
+        id: `${taskId}_hy_fetch_lyrics`,
+        tool: 'fetch_online_hymn_lyrics',
+        category: 'read_documents',
+        titleAr: `عرض كلمات ترنيمة "${activeOnline.title}"`,
+        titleEn: `Preview Lyrics: "${activeOnline.title}"`,
+        descriptionAr: hasSlides
+          ? `${activeOnline.slides!.length} مقاطع جاهزة للقراءة (${activeOnline.providerName})`
+          : `جلب الكلمات والمقاطع من ${activeOnline.providerName}`,
+        descriptionEn: hasSlides
+          ? `${activeOnline.slides!.length} stanzas ready (${activeOnline.providerName})`
+          : `Retrieve lyrics from ${activeOnline.providerName}`,
+        payload: {
+          resultItem: hasSlides ? activeOnline : undefined,
+          sourceUrl: activeOnline.sourceUrl,
+          providerId: activeOnline.providerId,
+        },
+        confidence: 0.95,
+      });
+      responseAr = hasSlides
+        ? `كلمات ترنيمة **"${activeOnline.title}"** (${activeOnline.providerName}) جاهزة للمعاينة أدناه.`
+        : `جاهز لجلب الكلمات الكاملة لترنيمة **"${activeOnline.title}"** من ${activeOnline.providerName}.`;
+      responseEn = hasSlides
+        ? `Full lyrics for **"${activeOnline.title}"** are ready to preview below.`
+        : `Ready to retrieve full lyrics for **"${activeOnline.title}"** from ${activeOnline.providerName}.`;
+    } else if (contextUsed.activeHymnId) {
+      const localH = searchHymnsSmart(contextUsed.activeTitle, 1)[0]?.hymn;
+      responseAr = localH
+        ? `كلمات الترنيمة النشطة **"${localH.title}"**:\n${localH.slides?.map((s) => `[${s.label}] ${s.text_primary}`).join('\n\n') || localH.lyrics_ar}`
+        : `الترنيمة الحالية: "${contextUsed.activeTitle}".`;
+      responseEn = `Active hymn lyrics for "${contextUsed.activeTitle}" displayed.`;
+    } else {
+      warnings.push('No active online or local hymn selected to preview lyrics.');
+      responseAr = 'اختر ترنيمة من نتائج البحث أولاً لكي أعرض لك كلماتها الكاملة.';
+      responseEn = 'Select a hymn from search results first to preview its full lyrics.';
+    }
+  } else if (parsed.kind === 'hymn_split_slides') {
+    const activeOnline = sessionCtx?.activeOnlineHymn || getActiveUniversalResult();
+    if (activeOnline) {
+      pushAction({
+        id: `${taskId}_hy_split`,
+        tool: 'present_online_hymn',
+        category: 'open_files',
+        titleAr: `تقسيم كلمات "${activeOnline.title}" على شرائح منظمة (معاينة)`,
+        titleEn: `Split "${activeOnline.title}" into Balanced Slides`,
+        descriptionAr: 'تقسيم ذكي بحد أقصى 3–4 سطور للشريحة مع الحفاظ على RTL وترتيب المقاطع',
+        descriptionEn: 'Clean RTL stanza splitting (max 3-4 lines/slide) into Preview',
+        payload: {
+          resultItem: activeOnline,
+          sourceUrl: activeOnline.sourceUrl,
+          providerId: activeOnline.providerId,
+          target: 'preview',
+          maxLinesPerSlide: 3,
+        },
+        confidence: 0.94,
+      });
+      responseAr = `جاهز لتقسيم كلمات **"${activeOnline.title}"** إلى شرائح واضحة غير مزدحمة في المعاينة.`;
+      responseEn = `Ready to format **"${activeOnline.title}"** into readable balanced slides in Preview.`;
+    } else {
+      warnings.push('No retrieved hymn lyrics active to split into slides.');
+      responseAr = 'افتح كلمات الترنيمة أولاً حتى أتمكن من تقسيمها إلى شرائح.';
+      responseEn = 'Open a hymn lyrics preview first so I can format it into slides.';
+    }
+  } else if (parsed.kind === 'hymn_import_online') {
+    const activeOnline = sessionCtx?.activeOnlineHymn || getActiveUniversalResult();
+    if (activeOnline) {
+      if (activeOnline.canImportLyrics === false) {
+        warnings.push('Source terms restrict direct import for this hymn.');
+        responseAr = `المصدر (${activeOnline.providerName}) لا يسمح باستيراد الكلمات تلقائياً وفقاً لشروط النشر — يمكنك فتح الرابط الأصلي للمصدر.`;
+        responseEn = `Source terms on ${activeOnline.providerName} do not permit automatic lyrics import.`;
+      } else {
+        pushAction({
+          id: `${taskId}_hy_import`,
+          tool: 'import_online_hymn',
+          category: 'edit_service_plans',
+          titleAr: `استيراد "${activeOnline.title}" إلى المكتبة المحلية`,
+          titleEn: `Import "${activeOnline.title}" to Local Library`,
+          descriptionAr: `حفظ الكلمات والمصدر (${activeOnline.providerName}) والترخيص مع منع التكرار`,
+          descriptionEn: `Save title, lyrics, attribution & license locally (requires confirmation)`,
+          payload: {
+            resultItem: activeOnline,
+            sourceUrl: activeOnline.sourceUrl,
+            providerId: activeOnline.providerId,
+          },
+          requiresConfirmation: true,
+          confidence: 0.94,
+        });
+        responseAr = `جاهز لاستيراد ترنيمة **"${activeOnline.title}"** إلى مكتبتك المحلية مع حفظ المصدر (${activeOnline.providerName}) — اضغط تأكيد لإتمام الحفظ.`;
+        responseEn = `Ready to import **"${activeOnline.title}"** into your local hymn library with source attribution — confirm to save.`;
+      }
+    } else {
+      warnings.push('No online hymn selected to import.');
+      responseAr = 'اختر ترنيمة أونلاين وافتح كلماتها أولاً قبل حفظها في المكتبة.';
+      responseEn = 'Select an online hymn and preview its lyrics first before importing.';
+    }
+  } else if (parsed.kind === 'followup_display_active_verse') {
+    const activeOnline = sessionCtx?.activeOnlineHymn || getActiveUniversalResult();
+    const activeBible = contextUsed.activeBibleContext;
+    const firstCand = sessionCtx?.lastCandidates?.[0];
+    if (activeOnline && (activeOnline.slides?.length || activeOnline.sourceUrl)) {
+      pushAction({
+        id: `${taskId}_disp_online_hymn`,
+        tool: 'present_online_hymn',
+        category: 'display_hymns',
+        titleAr: `عرض ترنيمة "${activeOnline.title}" على شاشة الجمهور`,
+        titleEn: `Present "${activeOnline.title}" Live`,
+        descriptionAr: 'بث الشرائح المنسقة RTL فوراً على شاشة البروجكتور',
+        descriptionEn: 'Project formatted RTL hymn slides on audience screen',
+        payload: {
+          resultItem: activeOnline,
+          sourceUrl: activeOnline.sourceUrl,
+          providerId: activeOnline.providerId,
+          target: 'live',
+          maxLinesPerSlide: 4,
+        },
+        confidence: 0.95,
+      });
+      responseAr = `جاهز لعرض ترنيمة **"${activeOnline.title}"** على شاشة الجمهور الآن.`;
+      responseEn = `Ready to present **"${activeOnline.title}"** on the audience screen.`;
+    } else if (activeBible) {
+      pushAction({
+        id: `${taskId}_disp_active_bible`,
+        tool: 'display_bible',
+        category: 'display_bible',
+        titleAr: `عرض ${activeBible.bookCode} ${activeBible.chapter}:${activeBible.verseStart} للجمهور`,
+        titleEn: `Display Active Passage Live`,
+        descriptionAr: 'بث الشاهد النشط على شاشة الجمهور',
+        descriptionEn: 'Send active passage live',
+        payload: {
+          translation: activeBible.translation,
+          bookCode: activeBible.bookCode,
+          chapter: activeBible.chapter,
+          verseStart: activeBible.verseStart,
+          verseEnd: activeBible.verseEnd,
+        },
+        confidence: 0.94,
+      });
+      responseAr = `جاهز لعرض الشاهد النشط على شاشة الجمهور.`;
+      responseEn = `Ready to display the active scripture on screen.`;
+    } else if (firstCand) {
+      const ref = (firstCand.refData || {}) as Record<string, any>;
+      if (firstCand.kind === 'hymn' && ref.hymnId) {
+        pushAction({
+          id: `${taskId}_disp_cand_h`,
+          tool: 'display_hymn',
+          category: 'display_hymns',
+          titleAr: `عرض ترنيمة "${firstCand.title}" للجمهور`,
+          titleEn: `Display "${firstCand.title}" Live`,
+          descriptionAr: 'عرض آخر ترنيمة من نتائج المحادثة',
+          descriptionEn: 'Display top hymn candidate live',
+          payload: { hymnId: Number(ref.hymnId) },
+          confidence: 0.92,
+        });
+        responseAr = `جاهز لعرض ترنيمة **"${firstCand.title}"** على شاشة الجمهور.`;
+        responseEn = `Ready to display **"${firstCand.title}"** live.`;
+      } else {
+        pushAction({
+          id: `${taskId}_disp_cand_b`,
+          tool: 'display_bible',
+          category: 'display_bible',
+          titleAr: `عرض "${firstCand.title}" للجمهور`,
+          titleEn: `Display "${firstCand.title}" Live`,
+          descriptionAr: firstCand.snippet || 'عرض النتيجة الأولى للجمهور',
+          descriptionEn: firstCand.snippet || 'Display first candidate live',
+          payload: {
+            translation,
+            bookCode: String(ref.bookCode || ref.verse?.book_code || 'GEN'),
+            chapter: Number(ref.chapter || ref.verse?.chapter || 1),
+            verseStart: Number(ref.verseStart || ref.verse?.verse || ref.verse || 1),
+            verseEnd: Number(ref.verseEnd || ref.verseStart || ref.verse?.verse || ref.verse || 1),
+          },
+          confidence: 0.9,
+        });
+        responseAr = `جاهز لعرض **${firstCand.title}** على شاشة الجمهور.`;
+        responseEn = `Ready to display **${firstCand.title}** live.`;
+      }
+    } else {
+      pushAction({
+        id: `${taskId}_show_scr_fb`,
+        tool: 'control_presentation',
+        category: 'change_presentation',
+        titleAr: 'إظهار العرض على شاشة الجمهور',
+        titleEn: 'Show Presentation Screen',
+        descriptionAr: 'إظهار العرض الحالي للجمهور',
+        descriptionEn: 'Show current output on audience screen',
+        payload: { isPresenting: true, isBlackScreen: false, isBlankScreen: false },
+        confidence: 0.85,
+      });
+      responseAr = 'جاهز لإظهار العرض الحالي على الشاشة.';
+      responseEn = 'Ready to display current presentation live.';
     }
   }
 
@@ -2287,10 +3629,9 @@ export async function planAgentTaskV2(params: {
       /(?:اللي|التي|الي)\s*(?:بتقول|تقول|فيها|مطلعها|كلماتها)|that says|saying|with lyrics/i.test(query);
     const hasReliableMatch = Boolean(
       hits[0] &&
-        (!isLyricQuote ||
-          hits[0].matchType === 'exact' ||
+        (hits[0].matchType === 'exact' ||
           hits[0].matchReason === 'exact_lyric_phrase' ||
-          hits[0].confidence >= 0.75)
+          hits[0].confidence >= (isLyricQuote ? 0.75 : 0.74))
     );
 
     if (hasReliableMatch && hits[0]) {
@@ -2337,9 +3678,24 @@ export async function planAgentTaskV2(params: {
       responseAr = `تم العثور على ترنيمة **"${topHymn.title}"** (ثقة ${Math.round(hits[0].confidence * 100)}%).`;
       responseEn = `Found hymn **"${topHymn.title}"** (${Math.round(hits[0].confidence * 100)}% confidence).`;
     } else {
+      const allowOnline = params.allowOnlineHymnSearch !== false;
       warnings.push(`No hymn containing "${parsed.cleanSearchText}" exists in the local hymns SQLite database.`);
-      responseAr = `لا توجد ترنيمة في المكتبة المحلية تحتوي على "${parsed.cleanSearchText}" (لم يتم تأليف كلمات غير موجودة). يمكنك إضافة الترنيمة لمكتبة الترانيم أو البحث بعبارة أخرى.`;
-      responseEn = `No hymn containing "${parsed.cleanSearchText}" was found in your local hymn library (no lyrics fabricated).`;
+      responseAr = 'لم أجد هذه الترنيمة في مكتبة الترانيم المحلية. هل تريد البحث عنها عبر الإنترنت؟';
+      responseEn = `I couldn't find "${parsed.cleanSearchText}" in the local hymn library. Would you like to search online?`;
+      pushAction({
+        id: `${taskId}_hy_online_suggest`,
+        tool: 'search_hymns_online',
+        category: 'search_hymns',
+        titleAr: `البحث عبر الإنترنت عن "${parsed.cleanSearchText}"`,
+        titleEn: `Search Online for "${parsed.cleanSearchText}"`,
+        descriptionAr: allowOnline
+          ? 'بحث مباشر في St-Takla و Tasbeha و Hymnal والمصادر المسيحية الموثوقة'
+          : 'يتطلب تفعيل البحث عبر الإنترنت أو توفر اتصال نشط',
+        descriptionEn: 'Search trusted online Arabic & Coptic hymn sources',
+        payload: { query: parsed.cleanSearchText, language: 'all', allowOnline },
+        requiresConfirmation: true,
+        confidence: 0.85,
+      });
     }
   }
 
@@ -2891,7 +4247,9 @@ export async function planAgentTaskV2(params: {
     responseAr,
     responseEn,
     offlineOnly: true,
+    providerUsed: 'offline',
     modelUsed: 'Churchly Local NLU + Semantic SQLite Engine (v2)',
+    roleUsed: roleKey,
     contextUsed,
     candidates,
     activityFeed,
@@ -2905,6 +4263,7 @@ export async function executeAgentBatchV2(params: {
   actions: Array<Pick<AgentAction, 'id' | 'tool' | 'category' | 'payload'> & { taskId?: string }>;
   trigger: 'auto' | 'manual';
   confirmedDestructive?: boolean;
+  roleKey?: AgentRoleKey;
 }): Promise<{
   results: AgentExecutionResult[];
   state: PresentationState;
@@ -2929,6 +4288,7 @@ export async function executeAgentBatchV2(params: {
       action: act,
       trigger: params.trigger,
       confirmedDestructive: params.confirmedDestructive,
+      roleKey: params.roleKey,
     });
     results.push(res);
   }

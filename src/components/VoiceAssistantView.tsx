@@ -2,33 +2,33 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
-  AudioLines,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Cpu,
+  Database,
   Edit3,
   Eraser,
+  ExternalLink,
+  Eye,
+  Globe,
   History,
   Layers,
   Loader2,
   MessageSquarePlus,
-  Mic,
-  MicOff,
+  MonitorPlay,
   OctagonAlert,
-  Pause,
   Pencil,
   Play,
+  Plus,
+  Save,
   Search,
   Send,
   Shield,
   Sparkles,
-  Square,
   Trash2,
   Undo2,
-  Volume2,
-  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -48,32 +48,7 @@ import {
 } from '../agent/localMemoryManager';
 import { analyzeIntentInWorker } from '../agent/nluWorkerClient';
 import { inspectDeviceAiCapabilities } from '../agent/offlineModelManager';
-import { cancelActiveSttJob, transcribeBlobOffline } from '../agent/offlineSttEngine';
-import {
-  getSpeechPlaybackState,
-  getVoiceCapabilities,
-  listAudioInputDevices,
-  loadVoiceConfig,
-  pauseSpeakingResponse,
-  resumeSpeakingResponse,
-  saveVoiceConfig,
-  speakQueuedResponse,
-  startLocalMicCapture,
-  stopSpeakingResponse,
-  subscribeVoicesChanged,
-  type AudioInputDeviceInfo,
-  type MicCaptureController,
-  type SpeechPlaybackState,
-  type VoiceCapabilities,
-  type VoiceSynthesisConfig,
-} from '../agent/voiceEngine';
-import {
-  getSttStatusDescriptor,
-  inspectWhisperCacheForModel,
-  loadVoiceSttSettings,
-  shouldAutoSendTranscript,
-  WHISPER_MULTILINGUAL_MODELS,
-} from '../agent/voiceSttConfig';
+import { translateTextLocally } from '../agent/offlineTranslationEngine';
 import type {
   AgentAction,
   AgentContextSnapshot,
@@ -84,23 +59,25 @@ import type {
   AgentSessionContextPayload,
   DeviceAiCapabilities,
   PermissionMode,
-  SttEngineStatus,
   UnifiedSearchResponse,
-  VoicePipelinePhase,
-  VoiceSttSettings,
 } from '../shared/agentTypes';
 import type {
   AIMode,
+  AgentRoleKey,
+  AiMemoryRecord,
+  AiProviderDescriptor,
   AiRequestStatus,
   BibleTranslationCode,
+  PresentationSlide,
   PresentationState,
   UILanguage,
+  UniversalHymnResult,
+  UniversalSearchResponse,
 } from '../shared/types';
 import {
   AgentCapabilitiesPanel,
   type CapabilitiesSummary,
 } from './agent/AgentCapabilitiesPanel';
-import { AgentModelsVoicePanel } from './agent/AgentModelsVoicePanel';
 import { AgentPermissionsPanel } from './agent/AgentPermissionsPanel';
 import { useToast } from './ui/ToastProvider';
 
@@ -109,14 +86,25 @@ interface VoiceAssistantViewProps {
   state: PresentationState;
   defaultTranslation: BibleTranslationCode;
   aiMode: AIMode;
+  aiModel?: string;
+  userRole?: AgentRoleKey;
+  allowOnlineHymnDiscovery?: boolean;
+  autoOnlineHymnFallback?: boolean;
   aiStatus?: AiRequestStatus | null;
   onUpdateControls: (updates: Record<string, unknown>) => void;
   onConfirmSuggestion: (id: string) => void;
   onDismissSuggestion: (id: string) => void;
   onChangeAIMode: (mode: AIMode) => void;
+  onChangeAIModel?: (model: string) => void;
+  onChangeUserRole?: (role: AgentRoleKey) => void;
+  onToggleOnlineHymnDiscovery?: (val: boolean) => void;
+  onNavigateAppView?: (
+    section: 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings',
+    subTab?: string
+  ) => void;
 }
 
-type CompanionDrawerTab = 'threads' | 'activity' | 'permissions' | 'models' | 'tools';
+type CompanionDrawerTab = 'threads' | 'memory' | 'activity' | 'permissions' | 'tools';
 
 const PRIMARY_STARTER_PROMPTS = [
   {
@@ -129,16 +117,9 @@ const PRIMARY_STARTER_PROMPTS = [
   {
     titleAr: 'دور على ترنيمة عن القيامة',
     titleEn: 'Find a Resurrection hymn',
-    hintAr: 'بحث في مكتبة الترانيم المحلية',
-    hintEn: 'Search local hymn library',
+    hintAr: 'بحث ذكي في مكتبة الترانيم',
+    hintEn: 'Search hymn library',
     query: 'دورلي على ترنيمة عن القيامة',
-  },
-  {
-    titleAr: 'هات آية بتتكلم عن المحبة',
-    titleEn: 'Find a verse about Love',
-    hintAr: 'اقتراح آيات مناسبة للاجتماع',
-    hintEn: 'Match verses by topic',
-    query: 'هات الآية اللي بتتكلم عن المحبة',
   },
   {
     titleAr: 'جهز عظة عن المحبة',
@@ -146,6 +127,13 @@ const PRIMARY_STARTER_PROMPTS = [
     hintAr: 'شرائح + نقاط للمتحدث',
     hintEn: 'Slides + speaker notes',
     query: 'جهز عظة عن المحبة',
+  },
+  {
+    titleAr: 'هات آية بتتكلم عن المحبة',
+    titleEn: 'Find a verse about Love',
+    hintAr: 'اقتراح آيات مناسبة للاجتماع',
+    hintEn: 'Match verses by topic',
+    query: 'هات الآية اللي بتتكلم عن المحبة',
   },
   {
     titleAr: 'اعمل عرض 4 شرائح عن الصليب',
@@ -166,10 +154,10 @@ const PRIMARY_STARTER_PROMPTS = [
 const FOLLOWUP_TIPS = [
   { labelAr: 'افتح التاني', labelEn: 'Open #2', query: 'افتح التاني' },
   { labelAr: 'اعرضها بالإنجليزي', labelEn: 'Show in English', query: 'اعرضها بالإنجليزي' },
-  { labelAr: 'حطها في خطة الاجتماع', labelEn: 'Add to service plan', query: 'حطها في خطة الاجتماع' },
-  { labelAr: 'هات الآية اللي بعدها', labelEn: 'Next verse', query: 'هات الآية اللي بعدها' },
+  { labelAr: 'افحص نواقص خطة الخدمة', labelEn: 'Audit service gaps', query: 'افحص نواقص خطة الخدمة' },
+  { labelAr: 'هات الإصحاح اللي بعده', labelEn: 'Next chapter', query: 'هات الإصحاح اللي بعده' },
   { labelAr: 'رجّع الترنيمة اللي قبلها', labelEn: 'Restore previous', query: 'رجّع الترنيمة اللي قبلها' },
-  { labelAr: 'مرااث ارميه 5', labelEn: 'Fuzzy: Lam 5', query: 'مرااث ارميه 5' },
+  { labelAr: 'ابحث عن ترنيمة بارك يا نفسي الرب أونلاين', labelEn: 'Online Hymn Search', query: 'دور على ترنيمة بارك يا نفسي الرب أونلاين' },
 ];
 
 function renderFormattedText(text: string): React.ReactNode {
@@ -186,55 +174,27 @@ function renderFormattedText(text: string): React.ReactNode {
   );
 }
 
-function getFriendlyPhaseCopy(
-  phase: VoicePipelinePhase,
-  sttStatus: SttEngineStatus,
-  speechState: SpeechPlaybackState,
-  isAr: boolean
-): string {
-  if (speechState === 'speaking') return isAr ? 'المساعد بيتكلم دلوقتي...' : 'Speaking reply...';
-  if (speechState === 'paused') return isAr ? 'القراءة متوقفة مؤقتاً' : 'Speech paused';
-
-  switch (phase) {
-    case 'recording':
-      return isAr ? 'أنا سامعك... اتكلم براحتك' : 'Listening... speak naturally';
-    case 'recording_completed':
-      return isAr ? 'تم استلام صوتك، جاري تجهيزه...' : 'Audio captured, preparing...';
-    case 'loading_model':
-      return isAr ? 'بنجهز أداة الاستماع على جهازك...' : 'Preparing local speech engine...';
-    case 'transcribing':
-      return isAr ? 'جاري تحويل كلامك لنص محلياً...' : 'Converting speech to text locally...';
-    case 'understanding':
-      return isAr ? 'جاري فهم طلبك...' : 'Understanding your request...';
-    case 'ai_processing':
-      return isAr ? 'بجهزلك الاقتراح المناسب...' : 'Preparing a helpful plan...';
-    case 'failed':
-      return isAr ? 'ماقدرتش أسمع بوضوح — تقدر تكتب أو تجرب تاني' : 'Could not hear clearly — type or try again';
-    default:
-      if (sttStatus === 'unsupported') {
-        return isAr ? 'الكتابة متاحة بالكامل (الاستماع الصوتي غير مدعوم هنا)' : 'Typing ready (voice capture unsupported here)';
-      }
-      if (sttStatus === 'ready') {
-        return isAr ? 'جاهز للاستماع أو الكتابة بدون إنترنت' : 'Ready to listen or type offline';
-      }
-      return isAr ? 'جاهز للمساعدة بدون إنترنت' : 'Ready to help offline';
-  }
-}
-
 export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   lang,
   state,
   defaultTranslation,
   aiMode,
-  onUpdateControls,
+  aiModel = '',
+  userRole = 'director',
+  allowOnlineHymnDiscovery = false,
+  autoOnlineHymnFallback = false,
+  onUpdateControls: _onUpdateControls,
   onConfirmSuggestion,
   onDismissSuggestion,
   onChangeAIMode,
+  onNavigateAppView,
 }) => {
   const isAr = lang === 'ar';
   const { pushToast } = useToast();
 
-  // Command input & Agent V2 planning state
+  const normalizedMode = aiMode === 'hybrid' ? 'offline' : aiMode;
+
+  // Command input & orchestration state
   const [commandInput, setCommandInput] = useState('');
   const [planning, setPlanning] = useState(false);
   const [executing, setExecuting] = useState(false);
@@ -244,14 +204,31 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   const [lastUndoId, setLastUndoId] = useState<string | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [serverOfflineNotice, setServerOfflineNotice] = useState(false);
-  const [showMoreTips, setShowMoreTips] = useState(false);
+  const [showMoreStarters, setShowMoreStarters] = useState(false);
+  const [streamingTranslation, setStreamingTranslation] = useState<string | null>(null);
+  const [streamingAssistantText, setStreamingAssistantText] = useState<string>('');
+  const [streamingStatusLabel, setStreamingStatusLabel] = useState<string>('');
+  const [providersCatalog, setProvidersCatalog] = useState<AiProviderDescriptor[]>([]);
 
-  // Session context for natural Egyptian follow-ups
+  // Intelligent Hymn Discovery state
+  const [missingHymnOfferQuery, setMissingHymnOfferQuery] = useState<string | null>(null);
+  const [onlineDiscoveryResponse, setOnlineDiscoveryResponse] = useState<UniversalSearchResponse | null>(null);
+  const [searchingHymnsOnline, setSearchingHymnsOnline] = useState(false);
+  const [showAllOnlineResults, setShowAllOnlineResults] = useState(false);
+  const [lyricsPreviewItem, setLyricsPreviewItem] = useState<UniversalHymnResult | null>(null);
+  const [lyricsPreviewLoading, setLyricsPreviewLoading] = useState(false);
+  const [lyricsPreviewTab, setLyricsPreviewTab] = useState<'lyrics' | 'slides'>('lyrics');
+  const [lyricsMaxLines, setLyricsMaxLines] = useState<number>(4);
+  const [formattedPreviewSlides, setFormattedPreviewSlides] = useState<PresentationSlide[]>([]);
+  const [importingHymn, setImportingHymn] = useState(false);
+
+  // Session context for natural Egyptian follow-ups & multi-turn hymns
   const [sessionContext, setSessionContext] = useState<AgentSessionContextPayload>({
     recentQueries: [],
+    roleKey: userRole,
   });
 
-  // Persistent local memory + multi-conversation threads
+  // Persistent local thread memory
   const [memory, setMemory] = useState<AgentLocalMemoryState>({
     enabled: true,
     activeThreadId: 'initial',
@@ -267,6 +244,13 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   const [confirmDeleteThreadId, setConfirmDeleteThreadId] = useState<string | null>(null);
   const [confirmClearAllMemory, setConfirmClearAllMemory] = useState(false);
 
+  // SQLite Long-Term AI Memory Inspector
+  const [sqliteMemories, setSqliteMemories] = useState<AiMemoryRecord[]>([]);
+  const [sqliteMemorySearch, setSqliteMemorySearch] = useState('');
+  const [newMemKey, setNewMemKey] = useState('');
+  const [newMemVal, setNewMemVal] = useState('');
+  const [providerUsage, setProviderUsage] = useState<Array<{ providerId: string; calls: number; totalTokens: number; avgLatencyMs: number }>>([]);
+
   // Companion panel / drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<CompanionDrawerTab>('activity');
@@ -277,64 +261,46 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   const [unifiedSearchQ, setUnifiedSearchQ] = useState('');
   const [unifiedSearchRes, setUnifiedSearchRes] = useState<UnifiedSearchResponse | null>(null);
   const [searchingUnified, setSearchingUnified] = useState(false);
+  const [_deviceCaps, setDeviceCaps] = useState<DeviceAiCapabilities | null>(null);
 
-  // Offline Whisper STT & OS Voice Synthesis state
-  const [sttSettings, setSttSettings] = useState<VoiceSttSettings>(() => loadVoiceSttSettings());
-  const [sttStatus, setSttStatus] = useState<SttEngineStatus>('model_not_installed');
-  const [voicePhase, setVoicePhase] = useState<VoicePipelinePhase>('idle');
-  const [micLevel, setMicLevel] = useState(0);
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [deviceCaps, setDeviceCaps] = useState<DeviceAiCapabilities | null>(null);
-  const [whisperCacheMap, setWhisperCacheMap] = useState<
-    Record<string, { installed: boolean; bundledLocally?: boolean; filesCount: number; approxBytes: number }>
-  >({});
-  const [voiceCfg, setVoiceCfg] = useState<VoiceSynthesisConfig>(() => loadVoiceConfig());
-  const [voiceCaps, setVoiceCaps] = useState<VoiceCapabilities>(() => getVoiceCapabilities());
-  const [speechState, setSpeechState] = useState<SpeechPlaybackState>('idle');
-  const [audioDevices, setAudioDevices] = useState<AudioInputDeviceInfo[]>([]);
-  const [selectedMicId, setSelectedMicId] = useState<string>('');
-
-  const micCtrlRef = useRef<MicCaptureController | null>(null);
-  const sttCancelledRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const refreshModelsAndCaps = useCallback(async () => {
-    const caps = await inspectDeviceAiCapabilities();
-    setDeviceCaps(caps);
-    setVoiceCaps(getVoiceCapabilities());
-
-    const cacheEntries: Record<
-      string,
-      { installed: boolean; bundledLocally?: boolean; filesCount: number; approxBytes: number }
-    > = {};
-    for (const m of WHISPER_MULTILINGUAL_MODELS) {
-      cacheEntries[m.id] = await inspectWhisperCacheForModel(m.id);
+    try {
+      const caps = await inspectDeviceAiCapabilities();
+      setDeviceCaps(caps);
+    } catch {
+      // ignore
     }
-    setWhisperCacheMap(cacheEntries);
+  }, []);
 
-    const activeModelId = loadVoiceSttSettings().modelId;
-    const activeCache = cacheEntries[activeModelId];
-    if (!caps.wasmSupported || !caps.webWorkerSupported) {
-      setSttStatus('unsupported');
-    } else if (activeCache?.installed) {
-      setSttStatus('ready');
-    } else {
-      setSttStatus('model_not_installed');
+  const refreshSqliteMemories = useCallback(async (q?: string) => {
+    try {
+      const url = q ? `/api/ai/memory?q=${encodeURIComponent(q)}` : '/api/ai/memory';
+      const [memRes, useRes] = await Promise.all([fetch(url), fetch('/api/ai/usage')]);
+      if (memRes.ok) setSqliteMemories(await memRes.json());
+      if (useRes.ok) setProviderUsage(await useRes.json());
+    } catch {
+      // ignore if offline
     }
   }, []);
 
   const refreshAgentServerData = useCallback(async () => {
     try {
-      const [permRes, ctxRes, capRes] = await Promise.all([
+      const [permRes, ctxRes, capRes, provRes] = await Promise.all([
         fetch('/api/agent/v2/permissions'),
         fetch('/api/agent/v2/context'),
         fetch('/api/agent/v2/capabilities'),
+        fetch('/api/ai/providers/status'),
       ]);
       if (permRes.ok) setPermissions(await permRes.json());
       if (ctxRes.ok) setContextSnapshot(await ctxRes.json());
       if (capRes.ok) setCapabilities(await capRes.json());
+      if (provRes.ok) {
+        const pData = await provRes.json();
+        if (Array.isArray(pData.providers)) setProvidersCatalog(pData.providers);
+      }
       setServerOfflineNotice(false);
     } catch {
       setServerOfflineNotice(true);
@@ -345,58 +311,35 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     loadAgentMemory().then((loaded) => setMemory(loaded));
     refreshModelsAndCaps();
     refreshAgentServerData();
-    listAudioInputDevices().then(setAudioDevices);
-
-    const onDeviceChange = () => {
-      listAudioInputDevices().then(setAudioDevices);
-    };
-    navigator.mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
-
-    const unsubVoices = subscribeVoicesChanged(() => {
-      setVoiceCaps(getVoiceCapabilities());
-      inspectDeviceAiCapabilities().then(setDeviceCaps);
-    });
+    refreshSqliteMemories();
 
     const onOnlineStatus = () => refreshModelsAndCaps();
     window.addEventListener('online', onOnlineStatus);
     window.addEventListener('offline', onOnlineStatus);
-
     return () => {
-      unsubVoices();
-      navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
       window.removeEventListener('online', onOnlineStatus);
       window.removeEventListener('offline', onOnlineStatus);
-      micCtrlRef.current?.cancel();
     };
-  }, [refreshModelsAndCaps, refreshAgentServerData]);
+  }, [refreshModelsAndCaps, refreshAgentServerData, refreshSqliteMemories]);
 
   useEffect(() => {
     refreshAgentServerData();
   }, [state.activeTitle, state.currentSlideIndex, state.servicePlaylist.length, refreshAgentServerData]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [memory.messages.length, activePlan?.taskId]);
+    setSessionContext((prev) => ({ ...prev, roleKey: userRole }));
+  }, [userRole]);
 
-  // Auto-resize composer textarea comfortably
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [memory.messages.length, activePlan?.taskId, streamingAssistantText, onlineDiscoveryResponse?.timestamp]);
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(160, Math.max(46, el.scrollHeight))}px`;
   }, [commandInput]);
-
-  // Recording elapsed timer
-  useEffect(() => {
-    if (!isRecording) {
-      setRecordingSeconds(0);
-      return;
-    }
-    const timer = setInterval(() => {
-      setRecordingSeconds((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [isRecording]);
 
   const appendMemoryUpdate = useCallback(
     async (updater: (prev: AgentLocalMemoryState) => AgentLocalMemoryState) => {
@@ -409,18 +352,202 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     []
   );
 
-  const speakSummary = useCallback(
-    (textAr: string, textEn: string) => {
-      if (!voiceCfg.enabled || voiceCfg.muted) return;
-      const text = isAr ? textAr : textEn;
-      speakQueuedResponse(text, lang, voiceCfg, {
-        interrupt: true,
-        onStart: () => setSpeechState('speaking'),
-        onEnd: () => setSpeechState('idle'),
-        onError: () => setSpeechState('idle'),
-      });
+  // --- Intelligent Hymn Discovery Handlers (Strict Separation from AI Mode) ---
+  const handleDiscoverOnlineHymns = useCallback(
+    async (query: string) => {
+      const cleanQ = query.trim();
+      if (!cleanQ) return;
+      setSearchingHymnsOnline(true);
+      setShowAllOnlineResults(false);
+      try {
+        const res = await fetch('/api/hymns/discover', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: cleanQ, language: 'all', allowOnline: true }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || `HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as UniversalSearchResponse;
+        setOnlineDiscoveryResponse(data);
+        setMissingHymnOfferQuery(null);
+        setSessionContext((prev) => ({
+          ...prev,
+          onlineSearchResults: data.results,
+          activeOnlineHymn: data.results[0] || prev.activeOnlineHymn,
+        }));
+
+        const onlineCount = data.results.filter((r) => r.sourceOrigin === 'online').length;
+        const localCount = data.results.length - onlineCount;
+        const noteText =
+          data.results.length > 0
+            ? isAr
+              ? `تم البحث عن "${cleanQ}" — وُجدت ${onlineCount} نتيجة عبر الإنترنت و ${localCount} محلياً. اختر الترنيمة لمعاينة كلماتها.`
+              : `Discovered ${onlineCount} online and ${localCount} local results for "${cleanQ}". Choose a hymn to preview lyrics.`
+            : isAr
+            ? `لم يتم العثور على "${cleanQ}" في المصادر الموثوقة حالياً${!data.internetAvailable ? ' (تحقق من اتصال الإنترنت)' : ''}.`
+            : `No results found for "${cleanQ}"${!data.internetAvailable ? ' (check internet connection)' : ''}.`;
+
+        await appendMemoryUpdate((prev) =>
+          appendMessagesToActiveThread(prev, [
+            {
+              id: `hd_${Date.now()}`,
+              role: 'agent',
+              text: noteText,
+              intent: 'hymn_online_search',
+              confidence: 0.9,
+              timestamp: new Date().toISOString(),
+            },
+          ])
+        );
+      } catch (err) {
+        pushToast((err as Error).message || (isAr ? 'تعذر البحث عبر الإنترنت' : 'Online search failed'), 'error');
+      } finally {
+        setSearchingHymnsOnline(false);
+      }
     },
-    [isAr, lang, voiceCfg]
+    [appendMemoryUpdate, isAr, pushToast]
+  );
+
+  const handleOpenLyricsPreview = useCallback(
+    async (item: UniversalHymnResult) => {
+      setLyricsPreviewLoading(true);
+      setLyricsPreviewTab('lyrics');
+      try {
+        let hydrated = item;
+        if ((!hydrated.slides || hydrated.slides.length === 0) && hydrated.sourceUrl && hydrated.canImportLyrics) {
+          const res = await fetch('/api/universal-search/retrieve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: hydrated.sourceUrl, providerId: hydrated.providerId }),
+          });
+          if (res.ok) {
+            hydrated = (await res.json()) as UniversalHymnResult;
+          }
+        }
+        const prevRes = await fetch('/api/hymns/discover/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            item: hydrated,
+            maxLinesPerSlide: lyricsMaxLines,
+            loadIntoPreview: false,
+          }),
+        });
+        if (prevRes.ok) {
+          const prevData = (await prevRes.json()) as { item: UniversalHymnResult; formattedSlides: PresentationSlide[] };
+          setLyricsPreviewItem(prevData.item);
+          setFormattedPreviewSlides(prevData.formattedSlides || []);
+          setSessionContext((prev) => ({ ...prev, activeOnlineHymn: prevData.item }));
+        } else {
+          setLyricsPreviewItem(hydrated);
+          setSessionContext((prev) => ({ ...prev, activeOnlineHymn: hydrated }));
+        }
+      } catch (err) {
+        pushToast((err as Error).message || (isAr ? 'تعذر جلب كلمات الترنيمة' : 'Could not fetch hymn lyrics'), 'error');
+      } finally {
+        setLyricsPreviewLoading(false);
+      }
+    },
+    [isAr, lyricsMaxLines, pushToast]
+  );
+
+  const handleRefreshPreviewSlidesDensity = useCallback(
+    async (item: UniversalHymnResult, maxLines: number, sendToOperatorPreview = false) => {
+      setLyricsMaxLines(maxLines);
+      try {
+        const res = await fetch('/api/hymns/discover/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            item,
+            maxLinesPerSlide: maxLines,
+            loadIntoPreview: sendToOperatorPreview,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { formattedSlides: PresentationSlide[] };
+          setFormattedPreviewSlides(data.formattedSlides || []);
+          if (sendToOperatorPreview) {
+            pushToast(
+              isAr ? `تم إرسال "${item.title}" إلى شاشة المعاينة` : `Sent "${item.title}" to Preview`,
+              'success'
+            );
+            refreshAgentServerData();
+          }
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [isAr, pushToast, refreshAgentServerData]
+  );
+
+  const handlePresentDiscoveredHymn = useCallback(
+    async (item: UniversalHymnResult) => {
+      try {
+        const res = await fetch('/api/universal-search/present', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ item }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || `HTTP ${res.status}`);
+        }
+        setSessionContext((prev) => ({ ...prev, activeOnlineHymn: item }));
+        pushToast(
+          isAr ? `تم عرض "${item.title}" على شاشة الجمهور` : `Now presenting "${item.title}"`,
+          'success'
+        );
+        refreshAgentServerData();
+      } catch (err) {
+        pushToast((err as Error).message || (isAr ? 'تعذر عرض الترنيمة' : 'Present failed'), 'error');
+      }
+    },
+    [isAr, pushToast, refreshAgentServerData]
+  );
+
+  const handleImportDiscoveredHymn = useCallback(
+    async (item: UniversalHymnResult) => {
+      if (item.canImportLyrics === false) {
+        pushToast(
+          isAr
+            ? 'حقوق النشر لهذا المصدر لا تسمح باستيراد الكلمات تلقائياً.'
+            : 'Copyright/licensing terms forbid importing full lyrics from this source.',
+          'error'
+        );
+        return;
+      }
+      setImportingHymn(true);
+      try {
+        const res = await fetch('/api/universal-search/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ item }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        pushToast(
+          data.alreadyExisted
+            ? isAr
+              ? `الترنيمة "${data.hymn.title}" موجودة بالفعل في المكتبة (تم منع التكرار)`
+              : `"${data.hymn.title}" already exists in local library`
+            : isAr
+            ? `تم حفظ "${data.hymn.title}" في مكتبة الترانيم المحلية`
+            : `Saved "${data.hymn.title}" to local hymn library`,
+          'success'
+        );
+        setLyricsPreviewItem((prev) => (prev ? { ...prev, localHymnId: data.hymn.id } : prev));
+        refreshAgentServerData();
+      } catch (err) {
+        pushToast((err as Error).message || (isAr ? 'تعذر حفظ الترنيمة' : 'Import failed'), 'error');
+      } finally {
+        setImportingHymn(false);
+      }
+    },
+    [isAr, pushToast, refreshAgentServerData]
   );
 
   const executeSingleAction = useCallback(
@@ -429,16 +556,54 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
       trigger: 'auto' | 'manual',
       confirmedDestructive = false
     ): Promise<AgentExecutionResult | null> => {
+      // If user approved search_hymns_online on an offer card, trigger Hymn Discovery UI flow cleanly
+      if (action.tool === 'search_hymns_online' && trigger === 'manual') {
+        const q = String(action.payload?.query || missingHymnOfferQuery || '');
+        if (q) {
+          await handleDiscoverOnlineHymns(q);
+          setActivePlan((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  actions: prev.actions.map((a) =>
+                    a.id === action.id ? { ...a, status: 'completed', resultSummary: `Searched online for "${q}"` } : a
+                  ),
+                }
+              : null
+          );
+          return null;
+        }
+      }
+
       setExecuting(true);
       try {
         const res = await fetch('/api/agent/v2/execute', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, trigger, confirmedDestructive }),
+          body: JSON.stringify({ action, trigger, confirmedDestructive, roleKey: userRole }),
         });
         const result = (await res.json()) as AgentExecutionResult;
         if (result.permissions) setPermissions(result.permissions);
         if (result.undoId) setLastUndoId(result.undoId);
+
+        // Capture online hymn search or retrieved hymn data returned from backend tool execution
+        if (result.data && (result.data as any).universalSearch) {
+          const searchResp = (result.data as any).universalSearch as UniversalSearchResponse;
+          setOnlineDiscoveryResponse(searchResp);
+          setMissingHymnOfferQuery(null);
+          setSessionContext((prev) => ({
+            ...prev,
+            onlineSearchResults: searchResp.results,
+            activeOnlineHymn: searchResp.results[0] || prev.activeOnlineHymn,
+          }));
+        }
+        if (result.data && (result.data as any).hymnResult) {
+          const item = (result.data as any).hymnResult as UniversalHymnResult;
+          setSessionContext((prev) => ({ ...prev, activeOnlineHymn: item }));
+          if (action.tool === 'fetch_online_hymn_lyrics') {
+            setLyricsPreviewItem(item);
+          }
+        }
 
         setActivePlan((prev) => {
           if (!prev) return prev;
@@ -482,8 +647,46 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
         }));
 
         if (result.success) {
+          if (action.tool === 'navigate_app_view' && result.data?.navigate && onNavigateAppView) {
+            const nav = result.data.navigate as { section: string; subTab?: string };
+            onNavigateAppView(
+              nav.section as 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings',
+              nav.subTab
+            );
+          } else if (action.tool === 'translate_text' && !result.data?.grounded && action.payload?.text) {
+            const txt = String(action.payload.text || '');
+            const tLang: 'ar' | 'en' = action.payload.targetLang === 'ar' ? 'ar' : 'en';
+            try {
+              const trRes = await translateTextLocally({
+                text: txt,
+                targetLang: tLang,
+                allowGrounding: false,
+                onPartialResult: (partial) => setStreamingTranslation(partial),
+              });
+              setStreamingTranslation(null);
+              if (trRes.translatedText) {
+                const label = `${tLang === 'en' ? 'الترجمة المحلية' : 'Local Translation'} (${trRes.groundedSource || trRes.modelId}): ${trRes.translatedText}`;
+                result.resultSummary = label;
+                await appendMemoryUpdate((prev) =>
+                  appendMessagesToActiveThread(prev, [
+                    {
+                      id: `tr_${Date.now()}`,
+                      role: 'agent',
+                      text: label,
+                      intent: 'translation_request',
+                      confidence: 0.94,
+                      timestamp: new Date().toISOString(),
+                    },
+                  ])
+                );
+              }
+            } catch {
+              setStreamingTranslation(null);
+            }
+          }
           pushToast(result.resultSummary, 'success');
           refreshAgentServerData();
+          refreshSqliteMemories();
         } else if (result.error) {
           pushToast(result.error, 'error');
         }
@@ -495,7 +698,17 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
         setExecuting(false);
       }
     },
-    [appendMemoryUpdate, isAr, pushToast, refreshAgentServerData]
+    [
+      appendMemoryUpdate,
+      handleDiscoverOnlineHymns,
+      isAr,
+      missingHymnOfferQuery,
+      onNavigateAppView,
+      pushToast,
+      refreshAgentServerData,
+      refreshSqliteMemories,
+      userRole,
+    ]
   );
 
   const submitCommand = useCallback(
@@ -507,8 +720,10 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
       setPlanError(null);
       setEditingActionId(null);
       setConfirmDestructiveChecked(false);
+      setStreamingAssistantText('');
+      setStreamingStatusLabel('');
+      setMissingHymnOfferQuery(null);
       setPlanning(true);
-      setVoicePhase('understanding');
 
       const userMsg: AgentChatMessage = {
         id: `u_${Date.now()}`,
@@ -524,44 +739,162 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
         })
       );
 
-      // 1) Run client Web Worker NLU immediately (100% offline inside browser worker)
+      // Run client Web Worker NLU in parallel (100% offline inside browser worker)
       const workerResult = await analyzeIntentInWorker(trimmed);
 
-      setVoicePhase('ai_processing');
       try {
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          throw new Error('BROWSER_OFFLINE');
+        if (typeof navigator !== 'undefined' && navigator.onLine === false && normalizedMode !== 'offline') {
+          throw new Error(
+            isAr
+              ? `تم تحديد المزود السحابي (${normalizedMode}) ولا يوجد اتصال بالإنترنت. لن يتم التحويل التلقائي.`
+              : `Cloud provider (${normalizedMode}) requires internet. No silent fallback.`
+          );
         }
-        const res = await fetch('/api/agent/v2/plan', {
+
+        const effectiveOnlineHymns = allowOnlineHymnDiscovery || autoOnlineHymnFallback;
+        const res = await fetch('/api/ai/orchestrate/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             query: trimmed,
+            providerId: normalizedMode,
+            modelId: aiModel || undefined,
+            roleKey: userRole,
             translation: defaultTranslation,
+            allowOnlineHymnSearch: effectiveOnlineHymns,
+            autoExecuteSafeActions: true,
+            sessionId: memory.activeThreadId,
             sessionContext: {
               ...sessionContext,
+              roleKey: userRole,
               lastUndoId: lastUndoId || undefined,
             },
           }),
         });
-        if (!res.ok) {
+
+        if (!res.ok || !res.body) {
           const errJson = await res.json().catch(() => ({}));
-          throw new Error(errJson.error || `HTTP ${res.status}`);
+          throw new Error(isAr ? errJson.errorAr || errJson.error || `HTTP ${res.status}` : errJson.error || `HTTP ${res.status}`);
         }
 
-        const plan = (await res.json()) as AgentPlan;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let resolvedPlan = null as AgentPlan | null;
+        let streamErrorMsg: string | null = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+          for (const frame of frames) {
+            const line = frame
+              .split('\n')
+              .find((l) => l.startsWith('data:'));
+            if (!line) continue;
+            try {
+              const ev = JSON.parse(line.slice(5).trim());
+              if (ev.type === 'status') {
+                setStreamingStatusLabel(isAr ? ev.messageAr || '' : ev.messageEn || '');
+              } else if (ev.type === 'token' && typeof ev.chunk === 'string') {
+                setStreamingAssistantText((prev) => prev + ev.chunk);
+              } else if (ev.type === 'plan' && ev.plan) {
+                resolvedPlan = ev.plan as AgentPlan;
+              } else if (ev.type === 'execution' && Array.isArray(ev.results) && resolvedPlan !== null) {
+                const rMap = new Map((ev.results as AgentExecutionResult[]).map((r) => [r.actionId, r]));
+                const basePlan: AgentPlan = resolvedPlan;
+                resolvedPlan = {
+                  ...basePlan,
+                  actions: basePlan.actions.map((a) => {
+                    const hit = rMap.get(a.id);
+                    return hit
+                      ? {
+                          ...a,
+                          status: hit.status,
+                          resultSummary: hit.resultSummary,
+                          error: hit.error,
+                          undoId: hit.undoId,
+                          executedAt: hit.executedAt,
+                          durationMs: hit.durationMs,
+                        }
+                      : a;
+                  }),
+                };
+              } else if (ev.type === 'error') {
+                streamErrorMsg = isAr ? ev.errorAr || ev.error : ev.error;
+              }
+            } catch {
+              // ignore malformed SSE chunk
+            }
+          }
+        }
+
+        setStreamingAssistantText('');
+        setStreamingStatusLabel('');
+
+        if (streamErrorMsg) {
+          throw new Error(streamErrorMsg);
+        }
+
+        if (!resolvedPlan) {
+          throw new Error(isAr ? 'لم يتم استلام استجابة صالحة من المحرك' : 'Empty response from AI engine');
+        }
+
+        const plan = resolvedPlan;
         setServerOfflineNotice(false);
         setActivePlan(plan);
-        setVoicePhase('completed');
 
-        // Update conversation context for Egyptian Arabic follow-ups
+        // Handle Missing Hymn Discovery Offer or Online Search Results transparently
+        if (plan.intent === 'hymn_missing_offer') {
+          const searchAct = plan.actions.find((a) => a.tool === 'search_hymns_online');
+          const missingQ = String(searchAct?.payload?.query || trimmed);
+          if (autoOnlineHymnFallback) {
+            await handleDiscoverOnlineHymns(missingQ);
+          } else {
+            setMissingHymnOfferQuery(missingQ);
+          }
+        } else if (plan.intent === 'hymn_online_search') {
+          const searchAct = plan.actions.find((a) => a.tool === 'search_hymns_online');
+          if (searchAct?.status === 'completed') {
+            // Re-fetch recent online results if executed automatically server-side
+            const q = String(searchAct.payload?.query || trimmed);
+            const discRes = await fetch('/api/hymns/discover', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query: q, language: 'all', allowOnline: true }),
+            }).catch(() => null);
+            if (discRes && discRes.ok) {
+              const discData = (await discRes.json()) as UniversalSearchResponse;
+              setOnlineDiscoveryResponse(discData);
+              setSessionContext((prev) => ({
+                ...prev,
+                onlineSearchResults: discData.results,
+                activeOnlineHymn: discData.results[0] || prev.activeOnlineHymn,
+              }));
+            }
+          } else {
+            setMissingHymnOfferQuery(String(searchAct?.payload?.query || trimmed));
+          }
+        } else if (plan.intent === 'hymn_preview_lyrics' && sessionContext.activeOnlineHymn) {
+          await handleOpenLyricsPreview(sessionContext.activeOnlineHymn);
+        } else if (plan.intent === 'hymn_split_slides' && sessionContext.activeOnlineHymn) {
+          setLyricsPreviewItem(sessionContext.activeOnlineHymn);
+          setLyricsPreviewTab('slides');
+          await handleRefreshPreviewSlidesDensity(sessionContext.activeOnlineHymn, lyricsMaxLines, true);
+        }
+
+        // Update session context for follow-ups
         setSessionContext((prev) => ({
+          ...prev,
           lastQuery: trimmed,
           lastTopic: workerResult.parsed.extractedTopic || prev.lastTopic,
           lastIntent: plan.intent,
           lastTranslation: defaultTranslation,
           lastCandidates: plan.candidates.length > 0 ? plan.candidates : prev.lastCandidates,
           recentQueries: [trimmed, ...(prev.recentQueries || [])].slice(0, 8),
+          pendingSuggestions: plan.actions.filter((a) => a.status === 'awaiting_approval' || a.status === 'suggested'),
         }));
 
         const agentMsg: AgentChatMessage = {
@@ -580,29 +913,82 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           })
         );
 
-        // Speak response offline when enabled
-        speakSummary(plan.responseAr, plan.responseEn);
-
-        // Execute any automatic actions resolved by the permission engine
+        // Execute any 'executing' actions returned
         const autoActions = plan.actions.filter((a) => a.status === 'executing');
         for (const act of autoActions) {
           await executeSingleAction(act, 'auto', false);
         }
-      } catch {
-        // Browser is strictly offline or local server stopped -> show honest local fallback
-        setServerOfflineNotice(true);
-        setVoicePhase('completed');
-        const fallbackSummaryAr =
-          'تم فهم طلبك محلياً على الجهاز بنجاح، لكن الاتصال بالخادم المحلي غير متاح حالياً لتنفيذ تعديلات المكتبة أو الشاشة.';
-        const fallbackSummaryEn =
-          'Understood locally on your device, though the local Churchly server is currently unreachable to update the library or screen.';
-        setPlanError(isAr ? fallbackSummaryAr : fallbackSummaryEn);
+
+        // Ungrounded free-text local MarianMT fallback
+        const translateAct = plan.actions.find((a) => a.tool === 'translate_text');
+        if (plan.intent === 'translation_request' && translateAct && !translateAct.payload?.grounded && translateAct.payload?.text) {
+          try {
+            const tLang: 'ar' | 'en' = translateAct.payload.targetLang === 'ar' ? 'ar' : 'en';
+            const trRes = await translateTextLocally({
+              text: String(translateAct.payload.text),
+              targetLang: tLang,
+              allowGrounding: false,
+              onPartialResult: (partial) => setStreamingTranslation(partial),
+            });
+            setStreamingTranslation(null);
+            if (trRes.translatedText) {
+              const finalLineAr = `الترجمة المحلية (${trRes.modelId}): «${trRes.translatedText}»`;
+              const finalLineEn = `Local Translation (${trRes.modelId}): "${trRes.translatedText}"`;
+              setActivePlan((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      summaryAr: finalLineAr,
+                      summaryEn: finalLineEn,
+                      responseAr: finalLineAr,
+                      responseEn: finalLineEn,
+                      actions: prev.actions.map((a) =>
+                        a.id === translateAct.id
+                          ? { ...a, status: 'completed', resultSummary: isAr ? finalLineAr : finalLineEn }
+                          : a
+                      ),
+                    }
+                  : prev
+              );
+              await appendMemoryUpdate((prev) =>
+                appendMessagesToActiveThread(prev, [
+                  {
+                    id: `tr_msg_${Date.now()}`,
+                    role: 'agent',
+                    text: isAr ? finalLineAr : finalLineEn,
+                    taskId: plan.taskId,
+                    intent: 'translation_request',
+                    confidence: 0.95,
+                    timestamp: new Date().toISOString(),
+                  },
+                ])
+              );
+            }
+          } catch {
+            setStreamingTranslation(null);
+          }
+        }
+
+        refreshAgentServerData();
+        refreshSqliteMemories();
+      } catch (err) {
+        setStreamingAssistantText('');
+        setStreamingStatusLabel('');
+        const msg = (err as Error)?.message || '';
+        const isReachabilityError = /Failed to fetch|NetworkError|ECONNREFUSED/i.test(msg);
+        if (isReachabilityError) setServerOfflineNotice(true);
+        const errorText = isReachabilityError
+          ? isAr
+            ? 'تعذر الوصول إلى خادم تشيرشلي المحلي لتنفيذ الطلب، مع استمرار عمل الفهم والذاكرة محلياً.'
+            : 'Local Churchly server is currently unreachable while local browser understanding remains active.'
+          : msg;
+        setPlanError(errorText);
         await appendMemoryUpdate((prev) =>
           appendMessagesToActiveThread(prev, [
             {
               id: `sys_${Date.now()}`,
               role: 'system',
-              text: isAr ? fallbackSummaryAr : fallbackSummaryEn,
+              text: errorText,
               intent: workerResult.parsed.kind,
               confidence: workerResult.parsed.confidence,
               timestamp: new Date().toISOString(),
@@ -614,113 +1000,26 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
       }
     },
     [
+      aiModel,
+      allowOnlineHymnDiscovery,
       appendMemoryUpdate,
+      autoOnlineHymnFallback,
       defaultTranslation,
       executeSingleAction,
+      handleDiscoverOnlineHymns,
+      handleOpenLyricsPreview,
+      handleRefreshPreviewSlidesDensity,
       isAr,
       lastUndoId,
+      lyricsMaxLines,
+      memory.activeThreadId,
+      normalizedMode,
+      refreshAgentServerData,
+      refreshSqliteMemories,
       sessionContext,
-      speakSummary,
+      userRole,
     ]
   );
-
-  const handleToggleMic = async () => {
-    if (isRecording) {
-      micCtrlRef.current?.stop();
-      micCtrlRef.current = null;
-      setIsRecording(false);
-      onUpdateControls({ isMicListening: false });
-      return;
-    }
-
-    sttCancelledRef.current = false;
-    setPlanError(null);
-    setVoicePhase('recording');
-    const ctrl = await startLocalMicCapture({
-      deviceId: selectedMicId || undefined,
-      onLevel: (lvl) => setMicLevel(lvl),
-      onCancelled: () => {
-        setIsRecording(false);
-        setVoicePhase('idle');
-        onUpdateControls({ isMicListening: false });
-      },
-      onError: (msgAr, msgEn) => {
-        setIsRecording(false);
-        setVoicePhase('failed');
-        onUpdateControls({ isMicListening: false });
-        setPlanError(isAr ? msgAr : msgEn);
-      },
-      onRecordedBlob: async (blob) => {
-        setIsRecording(false);
-        onUpdateControls({ isMicListening: false });
-        listAudioInputDevices().then(setAudioDevices);
-        if (sttCancelledRef.current) return;
-
-        setVoicePhase('loading_model');
-        setSttStatus('transcribing');
-        try {
-          const sttRes = await transcribeBlobOffline({
-            blob,
-            modelId: sttSettings.modelId,
-            language: sttSettings.language,
-            onPhase: (ph) => {
-              if (ph === 'decoding') setVoicePhase('recording_completed');
-              else if (ph === 'loading_model') setVoicePhase('loading_model');
-              else setVoicePhase('transcribing');
-            },
-          });
-          setSttStatus('completed');
-          const transcript = sttRes.rawText.trim();
-          setCommandInput(transcript);
-
-          if (!transcript) {
-            setVoicePhase('preparing');
-            setPlanError(
-              isAr
-                ? 'ماسمعتش كلام واضح في التسجيل — قرّب شوية من الميكروفون أو اكتب طلبك هنا.'
-                : 'No clear speech was detected — try speaking closer to the mic or type your request.'
-            );
-            return;
-          }
-          if (sttRes.warnings.length > 0) {
-            pushToast(sttRes.warnings[0], 'info');
-          }
-
-          if (
-            shouldAutoSendTranscript(sttSettings, transcript, {
-              cancelled: sttCancelledRef.current,
-              isAlreadySubmitting: planning,
-            })
-          ) {
-            await submitCommand(transcript);
-          } else {
-            setVoicePhase('preparing');
-            textareaRef.current?.focus();
-          }
-        } catch (err: any) {
-          setSttStatus('failed');
-          setVoicePhase('failed');
-          setPlanError(err?.message || (isAr ? 'تعذر تحويل الصوت لنص' : 'Could not transcribe audio locally'));
-        }
-      },
-    });
-
-    if (ctrl) {
-      micCtrlRef.current = ctrl;
-      setIsRecording(true);
-      onUpdateControls({ isMicListening: true });
-    }
-  };
-
-  const handleCancelStt = () => {
-    sttCancelledRef.current = true;
-    micCtrlRef.current?.cancel();
-    micCtrlRef.current = null;
-    cancelActiveSttJob();
-    setIsRecording(false);
-    setVoicePhase('idle');
-    onUpdateControls({ isMicListening: false });
-  };
 
   const handleExecuteSelected = async () => {
     if (!activePlan) return;
@@ -747,6 +1046,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           actions: selected,
           trigger: 'manual',
           confirmedDestructive: confirmDestructiveChecked,
+          roleKey: userRole,
         }),
       });
       const data = (await res.json()) as { results: AgentExecutionResult[] };
@@ -774,7 +1074,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   executedAt: r.executedAt,
                   durationMs: r.durationMs,
                   payload:
-                    r.data && Array.isArray((resultPayloadSlides(r.data)))
+                    r.data && Array.isArray(resultPayloadSlides(r.data))
                       ? { ...a.payload, slides: resultPayloadSlides(r.data) }
                       : a.payload,
                 }
@@ -790,6 +1090,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           'success'
         );
         refreshAgentServerData();
+        refreshSqliteMemories();
       }
     } finally {
       setExecuting(false);
@@ -818,9 +1119,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   };
 
   const handleEmergencyStop = async () => {
-    handleCancelStt();
-    stopSpeakingResponse();
-    setSpeechState('idle');
     try {
       await fetch('/api/agent/v2/emergency-stop', { method: 'POST' });
     } catch {
@@ -874,10 +1172,33 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     }
   };
 
+  const handleSaveManualMemory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMemKey.trim() || !newMemVal.trim()) return;
+    const res = await fetch('/api/ai/memory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: 'fact',
+        memoryKey: newMemKey.trim(),
+        memoryValue: newMemVal.trim(),
+        shareWithCloud: false,
+      }),
+    });
+    if (res.ok) {
+      setNewMemKey('');
+      setNewMemVal('');
+      refreshSqliteMemories(sqliteMemorySearch);
+      pushToast(isAr ? 'تم حفظ المعلومة في الذاكرة المحلية' : 'Saved memory locally', 'success');
+    }
+  };
+
   const handleNewConversation = async () => {
     setActivePlan(null);
     setPlanError(null);
-    setSessionContext({ recentQueries: [] });
+    setMissingHymnOfferQuery(null);
+    setOnlineDiscoveryResponse(null);
+    setSessionContext({ recentQueries: [], roleKey: userRole });
     await appendMemoryUpdate((prev) =>
       createThreadInMemory(prev, isAr ? 'محادثة جديدة' : 'New Conversation')
     );
@@ -886,7 +1207,9 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   const handleClearVisibleOnly = async () => {
     setActivePlan(null);
     setPlanError(null);
-    setSessionContext({ recentQueries: [] });
+    setMissingHymnOfferQuery(null);
+    setOnlineDiscoveryResponse(null);
+    setSessionContext({ recentQueries: [], roleKey: userRole });
     await appendMemoryUpdate((prev) =>
       clearVisibleChatInMemory(prev, isAr ? 'محادثة جديدة' : 'New Conversation')
     );
@@ -910,8 +1233,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     });
   };
 
-  const sttDescriptor = getSttStatusDescriptor(sttStatus, isAr);
-  const friendlyStatusText = getFriendlyPhaseCopy(voicePhase, sttStatus, speechState, isAr);
   const filteredThreads = useMemo(
     () => filterThreadsInMemory(memory.threads, threadSearch),
     [memory.threads, threadSearch]
@@ -923,12 +1244,30 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     } else {
       setDrawerTab(tab);
       setDrawerOpen(true);
+      if (tab === 'memory') refreshSqliteMemories(sqliteMemorySearch);
     }
   };
 
   const activeThreadTitle =
     memory.threads.find((t) => t.id === memory.activeThreadId)?.title ||
     (isAr ? 'محادثة جديدة' : 'New Conversation');
+
+  const activeProviderDesc = providersCatalog.find((p) => p.id === normalizedMode);
+  const activeEngineLabel =
+    normalizedMode === 'offline'
+      ? isAr
+        ? 'محرك تشيرشلي المحلي · 100% أوفلاين'
+        : 'Churchly Offline AI · 100% Local'
+      : `${activeProviderDesc?.nameEn.split('(')[0].trim() || normalizedMode} · ${aiModel || activeProviderDesc?.defaultModel || ''}`;
+
+  const starterCardsToDisplay = showMoreStarters
+    ? PRIMARY_STARTER_PROMPTS
+    : PRIMARY_STARTER_PROMPTS.slice(0, 3);
+
+  const onlineResultsList = onlineDiscoveryResponse?.results || [];
+  const visibleOnlineResults = showAllOnlineResults
+    ? onlineResultsList
+    : onlineResultsList.slice(0, 3);
 
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-4">
@@ -943,19 +1282,10 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               </h2>
             </div>
             <p className="text-xs text-[var(--text-secondary)] truncate">
-              {isAr
-                ? `${friendlyStatusText} · الشاشة: ${
-                    contextSnapshot?.activeTitle || state.activeTitle || 'جاهزة'
-                  } (${(contextSnapshot?.currentSlideIndex ?? state.currentSlideIndex) + 1}/${Math.max(
-                    1,
-                    contextSnapshot?.totalSlides ?? state.slides.length
-                  )})`
-                : `${friendlyStatusText} · Screen: ${
-                    contextSnapshot?.activeTitle || state.activeTitle || 'Standby'
-                  } (${(contextSnapshot?.currentSlideIndex ?? state.currentSlideIndex) + 1}/${Math.max(
-                    1,
-                    contextSnapshot?.totalSlides ?? state.slides.length
-                  )})`}
+              {activeEngineLabel} · {isAr ? `الدور: ${userRole}` : `Role: ${userRole}`} ·{' '}
+              {isAr ? 'الشاشة' : 'Screen'}: {contextSnapshot?.activeTitle || state.activeTitle || (isAr ? 'جاهزة' : 'Standby')} (
+              {(contextSnapshot?.currentSlideIndex ?? state.currentSlideIndex) + 1}/
+              {Math.max(1, contextSnapshot?.totalSlides ?? state.slides.length)})
             </p>
           </div>
 
@@ -969,69 +1299,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               <MessageSquarePlus className="w-4 h-4 text-[var(--accent-ink)]" />
               <span>{isAr ? 'محادثة جديدة' : 'New Chat'}</span>
             </button>
-
-            {/* Speech Output Control (Pause / Resume / Stop / Mute) */}
-            {speechState !== 'idle' ? (
-              <div className="inline-flex items-center gap-1 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl p-1">
-                {speechState === 'speaking' ? (
-                  <button
-                    type="button"
-                    data-testid="agent-tts-pause-btn"
-                    onClick={() => {
-                      if (pauseSpeakingResponse()) setSpeechState('paused');
-                    }}
-                    className="px-2.5 py-1 text-xs font-medium rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
-                  >
-                    <Pause className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'إيقاف مؤقت' : 'Pause'}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="agent-tts-resume-btn"
-                    onClick={() => {
-                      if (resumeSpeakingResponse()) setSpeechState('speaking');
-                    }}
-                    className="px-2.5 py-1 text-xs font-medium rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--accent-ink)] inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'متابعة' : 'Resume'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  data-testid="agent-tts-stop-btn"
-                  onClick={() => {
-                    stopSpeakingResponse();
-                    setSpeechState('idle');
-                  }}
-                  className="px-2.5 py-1 text-xs font-medium rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--semantic-danger)] inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
-                >
-                  <Square className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إيقاف' : 'Stop'}</span>
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = { ...voiceCfg, muted: !voiceCfg.muted };
-                  saveVoiceConfig(next);
-                  setVoiceCfg(next);
-                }}
-                className="studio-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium rounded-xl cursor-pointer min-h-[38px]"
-                title={isAr ? 'تشغيل أو كتم الرد الصوتي' : 'Mute or unmute spoken replies'}
-              >
-                {voiceCfg.muted ? (
-                  <VolumeX className="w-4 h-4 text-[var(--text-muted)]" />
-                ) : (
-                  <Volume2 className="w-4 h-4 text-[var(--accent-ink)]" />
-                )}
-                <span className="hidden sm:inline">
-                  {voiceCfg.muted ? (isAr ? 'الرد الصوتي مكتوم' : 'Voice Muted') : isAr ? 'يرد بالصوت' : 'Voice On'}
-                </span>
-              </button>
-            )}
 
             {lastUndoId && (
               <button
@@ -1057,14 +1324,14 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           </div>
         </div>
 
-        {/* Clean Companion Tools Strip (Single-row scroll on mobile; full row on desktop) */}
-        <div className="mt-2.5 pt-2.5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
+        {/* Clean Companion Tools Strip & Explicit Isolated Engine Picker */}
+        <div className="mt-2.5 pt-2.5 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0">
             {[
               { id: 'threads' as const, icon: History, labelAr: 'المحادثات', labelEn: 'Chats' },
+              { id: 'memory' as const, icon: Database, labelAr: 'الذاكرة', labelEn: 'Memory' },
               { id: 'activity' as const, icon: Search, labelAr: 'المكتبة', labelEn: 'Library' },
               { id: 'permissions' as const, icon: Shield, labelAr: 'الأمان', labelEn: 'Safety' },
-              { id: 'models' as const, icon: Cpu, labelAr: 'الصوت واللغة', labelEn: 'Voice' },
               { id: 'tools' as const, icon: Layers, labelAr: 'القدرات', labelEn: 'Skills' },
             ].map((item) => {
               const Icon = item.icon;
@@ -1090,14 +1357,17 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
 
           <div className="shrink-0">
             <select
-              value={aiMode}
+              data-testid="assistant-ai-mode-select"
+              value={normalizedMode}
               onChange={(e) => onChangeAIMode(e.target.value as AIMode)}
-              aria-label={isAr ? 'طريقة عمل الذكاء الاصطناعي' : 'Assistant Mode'}
-              className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl px-2 sm:px-2.5 py-1.5 text-xs text-[var(--text-primary)] cursor-pointer min-h-[36px] max-w-[130px] sm:max-w-none"
+              aria-label={isAr ? 'محرك الذكاء الاصطناعي' : 'AI Provider Engine'}
+              className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl px-2 sm:px-2.5 py-1.5 text-xs text-[var(--text-primary)] cursor-pointer min-h-[36px] max-w-[210px]"
             >
-              <option value="offline">{isAr ? 'محلي بالكامل' : 'Offline'}</option>
-              <option value="hybrid">{isAr ? 'هجين (محلي + احتياطي)' : 'Hybrid'}</option>
-              <option value="gemini">{isAr ? 'سحابي عند التوفر' : 'Cloud'}</option>
+              <option value="offline">{isAr ? 'تشيرشلي المحلي (100% أوفلاين)' : 'Churchly Offline AI (Default)'}</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI GPT</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="copilot">Microsoft Copilot (Azure)</option>
             </select>
           </div>
         </div>
@@ -1114,8 +1384,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               <WifiOff className="w-4 h-4 text-[var(--semantic-warning)] shrink-0" />
               <span>
                 {isAr
-                  ? 'وضع عدم الاتصال نشط: المحادثة، الفهم العربي، والاستماع الصوتي مستمرون محلياً على جهازك.'
-                  : 'Offline mode active: chat memory, understanding, and local speech continue working on your device.'}
+                  ? 'وضع عدم الاتصال نشط: المحادثة، الفهم العربي، والاسترجاع مستمرون محلياً على جهازك.'
+                  : 'Offline mode active: chat memory, understanding, and retrieval continue working on your device.'}
               </span>
             </div>
           )}
@@ -1170,11 +1440,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     data-testid="agent-clear-visible-btn"
                     onClick={handleClearVisibleOnly}
                     className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer py-1 px-2 rounded-lg hover:bg-[var(--bg-surface-subtle)]"
-                    title={
-                      isAr
-                        ? 'تفريغ الشاشة فقط مع الإبقاء على السجل محفوظاً'
-                        : 'Clear visible screen without deleting saved history'
-                    }
                   >
                     <Eraser className="w-3.5 h-3.5" />
                     <span>{isAr ? 'مسح الشاشة' : 'Clear View'}</span>
@@ -1185,7 +1450,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
 
             {/* Conversation Messages OR Warm Empty Welcome */}
             <div className="p-4 sm:p-5 flex-1 space-y-4 overflow-y-auto max-h-[540px]">
-              {memory.messages.length === 0 && !activePlan ? (
+              {memory.messages.length === 0 && !activePlan && !streamingAssistantText ? (
                 <div className="py-4 space-y-5">
                   <div className="text-center max-w-xl mx-auto space-y-2">
                     <h3 className="text-lg font-bold text-[var(--text-primary)]">
@@ -1195,19 +1460,19 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     </h3>
                     <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
                       {isAr
-                        ? 'اتكلم بالعامية المصرية أو اكتب طلبك عادي — هبحث في الكتاب المقدس والترانيم، أجهز عظات وعروض، ومش هغيّر أي حاجة على الشاشة إلا بموافقتك.'
-                        : 'Speak or type naturally — I’ll search Bible passages and hymns, draft sermons and slides, and always ask before changing the live screen.'}
+                        ? 'اكتب طلبك بالعامية المصرية أو العربية — هبحث في الكتاب المقدس والترانيم، أجهز عظات وعروض، ومش هغيّر أي حاجة على الشاشة إلا بموافقتك.'
+                        : 'Type your request naturally — I’ll search Bible passages and hymns, draft sermons and slides, and always ask before changing the live screen.'}
                     </p>
                   </div>
 
-                  {/* 6 Curated Approachable Starter Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {PRIMARY_STARTER_PROMPTS.map((item) => (
+                  {/* Max 3 Primary Starter Cards Initially + Expandable Toggle */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {starterCardsToDisplay.map((item) => (
                       <button
                         key={item.query}
                         type="button"
                         onClick={() => submitCommand(item.query)}
-                        className="p-3.5 rounded-2xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-start transition-colors cursor-pointer space-y-1 min-h-[60px]"
+                        className="p-3.5 rounded-2xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-start transition-colors cursor-pointer space-y-1 min-h-[64px]"
                       >
                         <div className="text-sm font-semibold text-[var(--text-primary)]">
                           {isAr ? item.titleAr : item.titleEn}
@@ -1219,24 +1484,25 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     ))}
                   </div>
 
-                  {/* Expandable Follow-up Tips */}
                   <div className="text-center">
                     <button
                       type="button"
-                      onClick={() => setShowMoreTips((v) => !v)}
+                      onClick={() => setShowMoreStarters((v) => !v)}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-ink)] hover:underline cursor-pointer py-1.5 px-3"
                     >
                       <span>
-                        {isAr ? 'جرّب أوامر المتابعة الذكية' : 'See natural follow-up examples'}
+                        {showMoreStarters
+                          ? isAr
+                            ? 'إخفاء الأمثلة الإضافية'
+                            : 'Show fewer suggestions'
+                          : isAr
+                          ? 'عرض المزيد من الأمثلة والأوامر الذكية'
+                          : 'Show more examples & follow-ups'}
                       </span>
-                      {showMoreTips ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
+                      {showMoreStarters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
 
-                    {showMoreTips && (
+                    {showMoreStarters && (
                       <div className="mt-2 flex flex-wrap justify-center gap-2">
                         {FOLLOWUP_TIPS.map((tip) => (
                           <button
@@ -1279,8 +1545,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                   : 'You'
                                 : isSystem
                                 ? isAr
-                                  ? 'تنبيه محلي'
-                                  : 'Local Note'
+                                  ? 'تنبيه'
+                                  : 'Notice'
                                 : isAr
                                 ? 'مساعد تشيرشلي'
                                 : 'Churchly'}
@@ -1300,6 +1566,215 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     );
                   })}
 
+                  {/* Live SSE Streaming Bubble */}
+                  {(streamingAssistantText || streamingStatusLabel) && (
+                    <div className="flex justify-start" data-testid="agent-sse-stream-bubble">
+                      <div className="max-w-[86%] rounded-2xl px-4 py-3 text-sm studio-well space-y-1.5 border border-[var(--accent-primary)]/35">
+                        <div className="text-[11px] text-[var(--accent-ink)] flex items-center gap-1.5">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>{streamingStatusLabel || (isAr ? 'جاري الكتابة...' : 'Responding...')}</span>
+                        </div>
+                        {streamingAssistantText && (
+                          <p className="leading-relaxed whitespace-pre-wrap text-[var(--text-primary)]">
+                            {renderFormattedText(streamingAssistantText)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Live Local Neural Translation Stream Banner */}
+                  {streamingTranslation && (
+                    <div
+                      data-testid="agent-streaming-translation"
+                      className="p-3.5 rounded-2xl bg-[color-mix(in_srgb,var(--accent-primary)_10%,var(--bg-surface-subtle))] border border-[var(--accent-primary)]/40 text-xs space-y-1"
+                    >
+                      <div className="font-semibold text-[var(--accent-ink)] flex items-center gap-1.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{isAr ? 'جاري الترجمة محلياً...' : 'Translating locally...'}</span>
+                      </div>
+                      <p dir="auto" className="text-sm text-[var(--text-primary)] leading-relaxed">
+                        {streamingTranslation}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Missing Hymn Interactive Discovery Offer Card */}
+                  {missingHymnOfferQuery && (
+                    <section
+                      data-testid="hymn-missing-offer-card"
+                      className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--accent-primary)]/45 space-y-3"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <Globe className="w-4 h-4 text-[var(--accent-ink)] shrink-0 mt-0.5" />
+                        <div className="space-y-1 text-xs">
+                          <div className="font-semibold text-sm text-[var(--text-primary)]">
+                            {isAr
+                              ? `لم أجد ترنيمة «${missingHymnOfferQuery}» في المكتبة المحلية. هل تريد البحث عنها عبر الإنترنت؟`
+                              : `Could not find "${missingHymnOfferQuery}" in local hymns. Search Christian sources online?`}
+                          </div>
+                          <p className="text-[var(--text-secondary)]">
+                            {isAr
+                              ? 'يبحث في المصادر الموثوقة فقط دون تغيير محرك الذكاء الاصطناعي المحلي.'
+                              : 'Searches trusted sources only without changing your active AI mode.'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="hymn-discover-online-btn"
+                          disabled={searchingHymnsOnline}
+                          onClick={() => handleDiscoverOnlineHymns(missingHymnOfferQuery)}
+                          className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl cursor-pointer min-h-[38px]"
+                        >
+                          {searchingHymnsOnline ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Globe className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isAr ? 'البحث عبر الإنترنت' : 'Search Online'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const q = missingHymnOfferQuery;
+                            setMissingHymnOfferQuery(null);
+                            submitCommand(isAr ? `ابحث في الترانيم المحلية عن ${q}` : `Search local hymns for ${q}`);
+                          }}
+                          className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl cursor-pointer min-h-[38px]"
+                        >
+                          <Search className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'إعادة البحث محلياً' : 'Search Local Again'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMissingHymnOfferQuery(null)}
+                          className="studio-btn-secondary px-3 py-2 text-xs font-medium rounded-xl cursor-pointer min-h-[38px]"
+                        >
+                          {isAr ? 'إلغاء' : 'Cancel'}
+                        </button>
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Discovered Online Hymns Results (Top 3 + Expandable) */}
+                  {onlineResultsList.length > 0 && (
+                    <section
+                      data-testid="hymn-online-results-section"
+                      className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-hairline)]">
+                        <div className="space-y-0.5">
+                          <h4 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                            <span>
+                              {isAr
+                                ? `نتائج اكتشاف الترنيمة «${onlineDiscoveryResponse?.query}»`
+                                : `Discovered Results for "${onlineDiscoveryResponse?.query}"`}
+                            </span>
+                          </h4>
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            {onlineDiscoveryResponse?.internetAvailable
+                              ? isAr
+                                ? `${onlineResultsList.length} نتيجة من مصادر الكنيسة الموثوقة والمحلية`
+                                : `${onlineResultsList.length} results from verified church sources & local library`
+                              : isAr
+                              ? 'غير متصل بالإنترنت حالياً — تم عرض أقرب النتائج المحلية المتاحة'
+                              : 'Internet unavailable — showing closest local matches'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setOnlineDiscoveryResponse(null)}
+                          className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg cursor-pointer"
+                          aria-label="Close discovered hymns"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {visibleOnlineResults.map((resItem, rIdx) => (
+                          <div
+                            key={`${resItem.id}_${rIdx}`}
+                            data-testid={`discovered-hymn-card-${rIdx}`}
+                            className="p-3 rounded-xl studio-well border border-[var(--border-hairline)] space-y-2"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                                  {resItem.title}
+                                </div>
+                                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-1.5">
+                                  <span>{resItem.providerName}</span>
+                                  <span>·</span>
+                                  <span>{resItem.sourceOrigin === 'local' ? (isAr ? 'محلي' : 'Local') : (isAr ? 'أونلاين' : 'Online')}</span>
+                                  <span>·</span>
+                                  <span>{resItem.license || resItem.copyrightStatus}</span>
+                                </div>
+                              </div>
+                              {resItem.sourceUrl && (
+                                <a
+                                  href={resItem.sourceUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-ink)] hover:underline shrink-0"
+                                >
+                                  <span>{isAr ? 'المصدر' : 'Source'}</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+
+                            {resItem.snippet && (
+                              <p dir="auto" className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
+                                {resItem.snippet}
+                              </p>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                data-testid={`preview-hymn-lyrics-btn-${rIdx}`}
+                                disabled={lyricsPreviewLoading}
+                                onClick={() => handleOpenLyricsPreview(resItem)}
+                                className="studio-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl cursor-pointer min-h-[34px]"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>{isAr ? 'معاينة الكلمات' : 'Preview Lyrics'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePresentDiscoveredHymn(resItem)}
+                                className="studio-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-xl cursor-pointer min-h-[34px]"
+                              >
+                                <MonitorPlay className="w-3.5 h-3.5" />
+                                <span>{isAr ? 'عرض على الشاشة' : 'Present'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {onlineResultsList.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllOnlineResults((v) => !v)}
+                          className="text-xs font-medium text-[var(--accent-ink)] hover:underline cursor-pointer"
+                        >
+                          {showAllOnlineResults
+                            ? isAr
+                              ? 'عرض أول ٣ نتائج فقط'
+                              : 'Show top 3 only'
+                            : isAr
+                            ? `عرض المزيد (${onlineResultsList.length - 3} إضافية)`
+                            : `Show ${onlineResultsList.length - 3} more results`}
+                        </button>
+                      )}
+                    </section>
+                  )}
+
                   {/* Active Plan & Approval Card Inline inside Conversation */}
                   {activePlan && (
                     <section
@@ -1318,6 +1793,13 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                               {renderFormattedText(isAr ? activePlan.responseAr : activePlan.responseEn)}
                             </p>
                           )}
+                          <div className="text-[11px] text-[var(--text-muted)] font-mono-tabular">
+                            {activePlan.providerUsed || 'offline'} · {activePlan.modelUsed}
+                            {activePlan.latencyMs ? ` · ${activePlan.latencyMs}ms` : ''}
+                            {activePlan.tokenUsage?.totalTokens
+                              ? ` · ${activePlan.tokenUsage.totalTokens} tokens`
+                              : ''}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -1355,7 +1837,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                         </div>
                       )}
 
-                      {/* Proposed Actions with Approve, Edit Plan, and Cancel */}
+                      {/* Proposed Actions with Distinct Statuses & Approval */}
                       {activePlan.actions.length > 0 && (
                         <div className="space-y-2.5">
                           {activePlan.actions.map((act) => {
@@ -1368,6 +1850,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                               : null;
                             const done = act.status === 'completed';
                             const cancelled = act.status === 'cancelled';
+                            const failed = act.status === 'failed';
                             const isEditing = editingActionId === act.id;
 
                             return (
@@ -1403,6 +1886,31 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                       <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                                         {isAr ? act.descriptionAr : act.descriptionEn}
                                       </p>
+                                      <div className="text-[11px] text-[var(--text-muted)]">
+                                        {act.status === 'completed'
+                                          ? isAr
+                                            ? 'الحالة: مكتمل'
+                                            : 'Status: Completed'
+                                          : act.status === 'awaiting_approval'
+                                          ? isAr
+                                            ? 'الحالة: بانتظار موافقتك'
+                                            : 'Status: Awaiting approval'
+                                          : act.status === 'suggested'
+                                          ? isAr
+                                            ? 'الحالة: اقتراح مقترح'
+                                            : 'Status: Suggested'
+                                          : failed
+                                          ? isAr
+                                            ? 'الحالة: تعذر التنفيذ'
+                                            : 'Status: Failed'
+                                          : cancelled
+                                          ? isAr
+                                            ? 'الحالة: ملغي'
+                                            : 'Status: Cancelled'
+                                          : isAr
+                                          ? 'الحالة: جاهز للتنفيذ'
+                                          : 'Status: Ready'}
+                                      </div>
                                       {act.resultSummary && (
                                         <p className="text-xs font-medium text-[var(--semantic-success)] flex items-center gap-1.5 pt-1">
                                           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1538,48 +2046,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                         />
                                       </label>
                                     )}
-                                    {'slideCount' in act.payload && (
-                                      <label className="space-y-1">
-                                        <span className="text-[11px] text-[var(--text-muted)]">
-                                          {isAr ? 'عدد الشرائح' : 'Slide Count'}
-                                        </span>
-                                        <input
-                                          type="number"
-                                          min={2}
-                                          max={12}
-                                          value={Number(act.payload.slideCount || 4)}
-                                          onChange={(e) =>
-                                            updateActionPayloadField(
-                                              act.id,
-                                              'slideCount',
-                                              Math.max(2, Math.min(12, Number(e.target.value) || 4))
-                                            )
-                                          }
-                                          className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-                                        />
-                                      </label>
-                                    )}
-                                    {'translation' in act.payload && (
-                                      <label className="space-y-1">
-                                        <span className="text-[11px] text-[var(--text-muted)]">
-                                          {isAr ? 'الترجمة' : 'Translation'}
-                                        </span>
-                                        <select
-                                          value={String(act.payload.translation || defaultTranslation)}
-                                          onChange={(e) =>
-                                            updateActionPayloadField(
-                                              act.id,
-                                              'translation',
-                                              e.target.value
-                                            )
-                                          }
-                                          className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-                                        >
-                                          <option value="SVD">فان دايك (SVD)</option>
-                                          <option value="WEB">English (WEB)</option>
-                                        </select>
-                                      </label>
-                                    )}
                                     {'body' in act.payload && (
                                       <label className="space-y-1 sm:col-span-2">
                                         <span className="text-[11px] text-[var(--text-muted)]">
@@ -1594,22 +2060,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                           className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
                                         />
                                       </label>
-                                    )}
-                                    {!(
-                                      'title' in act.payload ||
-                                      'topic' in act.payload ||
-                                      'query' in act.payload ||
-                                      'verseStart' in act.payload ||
-                                      'verseEnd' in act.payload ||
-                                      'slideCount' in act.payload ||
-                                      'translation' in act.payload ||
-                                      'body' in act.payload
-                                    ) && (
-                                      <p className="sm:col-span-2 text-xs text-[var(--text-muted)]">
-                                        {isAr
-                                          ? 'هذه الخطوة جاهزة كما هي — يمكنك إلغاء تحديدها إذا لم ترغب في تنفيذها.'
-                                          : 'This step is ready as planned — uncheck it if you wish to skip it.'}
-                                      </p>
                                     )}
                                   </div>
                                 )}
@@ -1679,7 +2129,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     </section>
                   )}
 
-                  {/* Legacy Live Mic Suggestions Awaiting Approval */}
+                  {/* Pending Live Suggestions */}
                   {state.pendingSuggestions.length > 0 && (
                     <section className="p-4 studio-well rounded-2xl space-y-2.5">
                       <h4 className="text-xs font-bold text-[var(--text-primary)]">
@@ -1723,44 +2173,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               <div ref={chatEndRef} />
             </div>
 
-            {/* Bottom Voice & Multiline Composer Dock */}
-            <div className="p-3.5 sm:p-4 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-b-2xl space-y-2.5">
-              {/* Live Voice Meter / Pipeline Feedback */}
-              {(isRecording ||
-                voicePhase === 'loading_model' ||
-                voicePhase === 'transcribing' ||
-                voicePhase === 'recording_completed') && (
-                <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs">
-                  <div className="flex items-center gap-2 text-[var(--text-primary)] font-medium">
-                    <AudioLines className="w-4 h-4 text-[var(--accent-ink)]" />
-                    <span>{friendlyStatusText}</span>
-                    {isRecording && (
-                      <span className="font-mono-tabular text-[var(--semantic-danger)]">
-                        {Math.floor(recordingSeconds / 60)}:
-                        {String(recordingSeconds % 60).padStart(2, '0')}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    {isRecording && (
-                      <div className="w-32 sm:w-40 h-2 bg-[var(--bg-surface)] rounded-full overflow-hidden border border-[var(--border-hairline)]">
-                        <div
-                          className="h-full bg-[var(--accent-primary)] transition-all duration-75"
-                          style={{ width: `${Math.max(8, Math.round(micLevel * 100))}%` }}
-                        />
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleCancelStt}
-                      className="text-xs font-medium text-[var(--semantic-danger)] hover:underline cursor-pointer px-2 py-1"
-                    >
-                      {isAr ? 'إلغاء' : 'Cancel'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
+            {/* Bottom Multiline Composer Dock */}
+            <div className="p-3.5 sm:p-4 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-b-2xl">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -1768,30 +2182,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                 }}
                 className="flex items-end gap-2"
               >
-                <button
-                  type="button"
-                  data-testid="agent-mic-btn"
-                  onClick={handleToggleMic}
-                  aria-label={isRecording ? (isAr ? 'إيقاف التسجيل' : 'Stop recording') : isAr ? 'تحدث بالميكروفون' : 'Speak'}
-                  className={`inline-flex items-center justify-center gap-2 px-3.5 rounded-2xl text-xs font-semibold transition-colors shrink-0 cursor-pointer min-h-[48px] ${
-                    isRecording
-                      ? 'bg-[color-mix(in_srgb,var(--semantic-danger)_16%,transparent)] border border-[var(--semantic-danger)] text-[var(--semantic-danger)]'
-                      : 'studio-btn-secondary min-w-[48px]'
-                  }`}
-                >
-                  {isRecording ? (
-                    <>
-                      <MicOff className="w-5 h-5" />
-                      <span>{isAr ? 'إيقاف' : 'Stop'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="w-5 h-5 text-[var(--accent-ink)]" />
-                      <span className="hidden sm:inline">{isAr ? 'تحدث' : 'Speak'}</span>
-                    </>
-                  )}
-                </button>
-
                 <textarea
                   ref={textareaRef}
                   rows={1}
@@ -1809,8 +2199,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   }}
                   placeholder={
                     isAr
-                      ? 'اكتب أو اتكلم بطبيعتك... مثلاً "افتح مزمور ٢٣" أو "جهز عظة عن المحبة"'
-                      : 'Type or speak naturally... e.g. "Open Psalm 23" or "جهز عظة عن المحبة"'
+                      ? 'اكتب طلبك للخدمة... مثلاً "افتح مزمور ٢٣" أو "دور على ترنيمة ..."'
+                      : 'Type a service request... e.g. "Open Psalm 23" or "Find a hymn..."'
                   }
                   className="flex-1 min-w-0 resize-none bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none rounded-2xl px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] leading-relaxed"
                 />
@@ -1840,6 +2230,10 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   ? isAr
                     ? 'المحادثات المحفوظة'
                     : 'Saved Conversations'
+                  : drawerTab === 'memory'
+                  ? isAr
+                    ? 'الذاكرة الذكية المحلية (SQLite)'
+                    : 'Persistent SQLite AI Memory'
                   : drawerTab === 'activity'
                   ? isAr
                     ? 'البحث في المكتبة والخطوات'
@@ -1848,10 +2242,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   ? isAr
                     ? 'الأمان والتحكم بالموافقة'
                     : 'Safety & Approvals'
-                  : drawerTab === 'models'
-                  ? isAr
-                    ? 'إعدادات الصوت واللغة'
-                    : 'Voice, Language & Offline Setup'
                   : isAr
                   ? 'الحاجات اللي أقدر أساعدك فيها'
                   : 'Things I Can Help With'}
@@ -1866,7 +2256,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               </button>
             </div>
 
-            {/* Tab 1: Conversations & Memory */}
+            {/* Tab 1: Conversations */}
             {drawerTab === 'threads' && (
               <div className="space-y-3.5">
                 <div className="flex items-center gap-2">
@@ -1926,17 +2316,10 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                 className="flex-1 bg-[var(--bg-surface)] border border-[var(--accent-primary)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
                                 autoFocus
                               />
-                              <button
-                                type="submit"
-                                className="studio-btn-primary px-2.5 py-1.5 text-xs rounded-lg cursor-pointer"
-                              >
+                              <button type="submit" className="studio-btn-primary px-2.5 py-1.5 text-xs rounded-lg cursor-pointer">
                                 {isAr ? 'حفظ' : 'Save'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setRenamingThreadId(null)}
-                                className="studio-btn-secondary px-2.5 py-1.5 text-xs rounded-lg cursor-pointer"
-                              >
+                              <button type="button" onClick={() => setRenamingThreadId(null)} className="studio-btn-secondary px-2.5 py-1.5 text-xs rounded-lg cursor-pointer">
                                 {isAr ? 'إلغاء' : 'Cancel'}
                               </button>
                             </form>
@@ -1954,8 +2337,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                   {thr.title}
                                 </div>
                                 <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                                  {thr.messages.length} {isAr ? 'رسائل' : 'messages'} ·{' '}
-                                  {new Date(thr.updatedAt).toLocaleDateString()}
+                                  {thr.messages.length} {isAr ? 'رسائل' : 'messages'} · {new Date(thr.updatedAt).toLocaleDateString()}
                                 </div>
                               </button>
                               <div className="flex items-center gap-1 shrink-0">
@@ -1972,9 +2354,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setConfirmDeleteThreadId(isConfirmDelete ? null : thr.id)
-                                  }
+                                  onClick={() => setConfirmDeleteThreadId(isConfirmDelete ? null : thr.id)}
                                   className="p-1.5 text-[var(--semantic-danger)] hover:bg-[var(--bg-surface-hover)] rounded-lg cursor-pointer"
                                   aria-label="Delete conversation"
                                 >
@@ -1994,11 +2374,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                   type="button"
                                   onClick={async () => {
                                     await appendMemoryUpdate((prev) =>
-                                      deleteThreadInMemory(
-                                        prev,
-                                        thr.id,
-                                        isAr ? 'محادثة جديدة' : 'New Conversation'
-                                      )
+                                      deleteThreadInMemory(prev, thr.id, isAr ? 'محادثة جديدة' : 'New Conversation')
                                     );
                                     setConfirmDeleteThreadId(null);
                                   }}
@@ -2022,7 +2398,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   )}
                 </div>
 
-                {/* Clear Entire Memory with Safe Explicit Confirmation */}
                 <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 text-xs">
                   {!confirmClearAllMemory ? (
                     <button
@@ -2043,7 +2418,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                           onClick={async () => {
                             const next = await clearAllAgentMemory(true);
                             setMemory(next);
-                            setSessionContext({ recentQueries: [] });
+                            setSessionContext({ recentQueries: [], roleKey: userRole });
                             setConfirmClearAllMemory(false);
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[var(--semantic-danger)] text-white text-xs cursor-pointer"
@@ -2064,7 +2439,115 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               </div>
             )}
 
-            {/* Tab 2: Unified Library Search & Activity */}
+            {/* Tab 2: Persistent SQLite AI Memory & Usage */}
+            {drawerTab === 'memory' && (
+              <div className="space-y-3.5" data-testid="ai-memory-inspector">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[var(--text-muted)] absolute top-3 start-3" />
+                  <input
+                    type="text"
+                    value={sqliteMemorySearch}
+                    onChange={(e) => {
+                      setSqliteMemorySearch(e.target.value);
+                      refreshSqliteMemories(e.target.value);
+                    }}
+                    placeholder={isAr ? 'ابحث في ذاكرة تشيرشلي...' : 'Search long-term memory...'}
+                    className="w-full min-h-[38px] bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl ps-9 pe-3 py-1.5 text-xs text-[var(--text-primary)]"
+                  />
+                </div>
+
+                <form onSubmit={handleSaveManualMemory} className="p-3 rounded-xl studio-well space-y-2 text-xs">
+                  <div className="font-semibold text-[var(--text-primary)]">
+                    {isAr ? 'إضافة تفضيل أو معلومة كنسية' : 'Add Church Preference / Fact'}
+                  </div>
+                  <input
+                    type="text"
+                    value={newMemKey}
+                    onChange={(e) => setNewMemKey(e.target.value)}
+                    placeholder={isAr ? 'العنوان (مثلاً: موعد اجتماع الشباب)' : 'Key (e.g. Youth Meeting Time)'}
+                    className="w-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newMemVal}
+                      onChange={(e) => setNewMemVal(e.target.value)}
+                      placeholder={isAr ? 'المحتوى (مثلاً: الجمعة الساعة ٧ مساءً)' : 'Value (e.g. Fridays at 7 PM)'}
+                      className="flex-1 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                    />
+                    <button type="submit" className="studio-btn-primary px-3 py-1.5 rounded-lg text-xs cursor-pointer shrink-0">
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </form>
+
+                <div className="space-y-2 max-h-[300px] overflow-y-auto pe-1">
+                  {sqliteMemories.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] text-center py-4">
+                      {isAr ? 'لا توجد سجلات ذاكرة محفوظة بعد.' : 'No persistent memories saved yet.'}
+                    </p>
+                  ) : (
+                    sqliteMemories.map((mem) => (
+                      <div key={mem.id} className="p-2.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[var(--text-primary)] truncate">
+                              {mem.memoryKey}
+                            </div>
+                            <div className="text-[var(--text-secondary)]">{mem.memoryValue}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {mem.category} · {isAr ? `استخدام: ${mem.usageCount}` : `Uses: ${mem.usageCount}`}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await fetch(`/api/ai/memory/${mem.id}`, { method: 'DELETE' });
+                              refreshSqliteMemories(sqliteMemorySearch);
+                            }}
+                            className="p-1 text-[var(--semantic-danger)] hover:bg-[var(--bg-surface)] rounded-lg cursor-pointer"
+                            aria-label="Delete memory"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={mem.shareWithCloud}
+                            onChange={async (e) => {
+                              await fetch(`/api/ai/memory/${mem.id}`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ shareWithCloud: e.target.checked }),
+                              });
+                              refreshSqliteMemories(sqliteMemorySearch);
+                            }}
+                            className="w-3.5 h-3.5 accent-[var(--accent-primary)]"
+                          />
+                          <span>{isAr ? 'مسموح بمشاركتها مع المزود السحابي عند تفعيله' : 'Allow sharing with Cloud AI when selected'}</span>
+                        </label>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {providerUsage.length > 0 && (
+                  <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1 text-[11px] text-[var(--text-muted)]">
+                    <div className="font-semibold text-[var(--text-secondary)]">
+                      {isAr ? 'إحصائيات استخدام المحركات' : 'Engine Usage Metrics'}
+                    </div>
+                    {providerUsage.map((u) => (
+                      <div key={u.providerId} className="font-mono-tabular">
+                        {u.providerId}: {u.calls} calls · {u.totalTokens} tokens · {u.avgLatencyMs}ms avg
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tab 3: Unified Library Search & Activity */}
             {drawerTab === 'activity' && (
               <div className="space-y-4">
                 <form onSubmit={handleUnifiedSearch} className="flex gap-2">
@@ -2075,9 +2558,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                       value={unifiedSearchQ}
                       onChange={(e) => setUnifiedSearchQ(e.target.value)}
                       placeholder={
-                        isAr
-                          ? 'دور في الآيات، الترانيم، الوسائط، والعروض...'
-                          : 'Search Bible, Hymns, Media, Decks...'
+                        isAr ? 'دور في الآيات، الترانيم، الوسائط، والعروض...' : 'Search Bible, Hymns, Media, Decks...'
                       }
                       className="w-full min-h-[40px] bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl ps-9 pe-3 py-2 text-xs text-[var(--text-primary)]"
                     />
@@ -2094,10 +2575,10 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                 {unifiedSearchRes && (
                   <div className="p-3.5 studio-well rounded-2xl space-y-2.5 max-h-64 overflow-y-auto">
                     <div className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                      {unifiedSearchRes.totalHits} {isAr ? 'نتيجة' : 'results'} ·{' '}
-                      {isAr ? 'الكتاب' : 'Bible'}: {unifiedSearchRes.bySource.bible} ·{' '}
-                      {isAr ? 'ترانيم' : 'Hymns'}: {unifiedSearchRes.bySource.hymns} ·{' '}
-                      {isAr ? 'وسائط' : 'Media'}: {unifiedSearchRes.bySource.media}
+                      {unifiedSearchRes.totalHits} {isAr ? 'نتيجة' : 'results'} · {isAr ? 'الكتاب' : 'Bible'}:{' '}
+                      {unifiedSearchRes.bySource.bible} · {isAr ? 'ترانيم' : 'Hymns'}:{' '}
+                      {unifiedSearchRes.bySource.hymns} · {isAr ? 'وسائط' : 'Media'}:{' '}
+                      {unifiedSearchRes.bySource.media}
                     </div>
                     {unifiedSearchRes.hits.slice(0, 6).map((h) => (
                       <button
@@ -2106,12 +2587,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                         onClick={() => submitCommand(isAr ? `افتح ${h.title}` : `Open ${h.title}`)}
                         className="w-full text-start p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-xs space-y-0.5 cursor-pointer"
                       >
-                        <div className="font-semibold text-[var(--accent-ink)]">
-                          {h.title}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] line-clamp-2">
-                          {h.snippet}
-                        </div>
+                        <div className="font-semibold text-[var(--accent-ink)]">{h.title}</div>
+                        <div className="text-[11px] text-[var(--text-secondary)] line-clamp-2">{h.snippet}</div>
                       </button>
                     ))}
                   </div>
@@ -2151,7 +2628,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
               </div>
             )}
 
-            {/* Tab 3: Safety & Permissions */}
+            {/* Tab 4: Safety & Permissions */}
             {drawerTab === 'permissions' && (
               <div className="max-h-[560px] overflow-y-auto pe-1">
                 <AgentPermissionsPanel
@@ -2159,31 +2636,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   permissions={permissions}
                   saving={savingPermissions}
                   onUpdatePermissions={handleUpdatePermissions}
-                />
-              </div>
-            )}
-
-            {/* Tab 4: Voice, Language & Offline Setup */}
-            {drawerTab === 'models' && (
-              <div className="space-y-3 max-h-[560px] overflow-y-auto pe-1">
-                <div className="p-3 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">
-                  {isAr ? 'حالة الاستماع:' : 'Voice Engine:'}{' '}
-                  <strong className="text-[var(--text-primary)]">{sttDescriptor.label}</strong>
-                </div>
-                <AgentModelsVoicePanel
-                  lang={lang}
-                  caps={deviceCaps}
-                  sttSettings={sttSettings}
-                  whisperCacheMap={whisperCacheMap}
-                  voiceCfg={voiceCfg}
-                  voiceCaps={voiceCaps}
-                  audioDevices={audioDevices}
-                  selectedMicId={selectedMicId}
-                  onSelectMic={setSelectedMicId}
-                  onChangeSttSettings={setSttSettings}
-                  onChangeVoiceCfg={setVoiceCfg}
-                  onRefreshModels={refreshModelsAndCaps}
-                  onNotify={(msg, tone) => pushToast(msg, tone || 'info')}
                 />
               </div>
             )}
@@ -2204,6 +2656,196 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
           </aside>
         )}
       </div>
+
+      {/* Full RTL Lyrics Preview & Slide Splitting Modal */}
+      {lyricsPreviewItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lyricsPreviewItem.title}
+          data-testid="hymn-lyrics-preview-modal"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            dir={isAr ? 'rtl' : 'ltr'}
+            className="w-full max-w-2xl studio-surface rounded-2xl border border-[var(--border-hairline)] overflow-hidden flex flex-col max-h-[88vh]"
+          >
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 border-b border-[var(--border-hairline)] flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] truncate">
+                  {lyricsPreviewItem.title}
+                </h3>
+                <div className="text-xs text-[var(--text-secondary)] flex flex-wrap items-center gap-1.5">
+                  <span>{lyricsPreviewItem.providerName}</span>
+                  <span>·</span>
+                  <span>{lyricsPreviewItem.license || lyricsPreviewItem.copyrightStatus}</span>
+                  {lyricsPreviewItem.sourceUrl && (
+                    <>
+                      <span>·</span>
+                      <a
+                        href={lyricsPreviewItem.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[var(--accent-ink)] hover:underline"
+                      >
+                        <span>{isAr ? 'صفحة المصدر' : 'Source Page'}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLyricsPreviewItem(null)}
+                className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-xl cursor-pointer"
+                aria-label="Close preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Copyright / Excerpt Notice */}
+            {lyricsPreviewItem.canImportLyrics === false && (
+              <div className="px-5 py-2.5 bg-[color-mix(in_srgb,var(--semantic-warning)_12%,transparent)] border-b border-[var(--border-hairline)] text-xs text-[var(--text-primary)]">
+                {isAr
+                  ? 'هذا المصدر محمي بحقوق النشر — يتم عرض المقتطف مع رابط المصدر الأصلي فقط دون حفظ الكلمات تلقائياً.'
+                  : 'Copyrighted source — showing respectful excerpt with source attribution link only.'}
+              </div>
+            )}
+
+            {/* View Toggle & Slide Density */}
+            <div className="px-5 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setLyricsPreviewTab('lyrics')}
+                  className={`px-3 py-1.5 rounded-xl font-medium cursor-pointer ${
+                    lyricsPreviewTab === 'lyrics' ? 'studio-btn-primary' : 'studio-btn-secondary'
+                  }`}
+                >
+                  {isAr ? 'الكلمات الكاملة (RTL)' : 'Full Lyrics'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLyricsPreviewTab('slides')}
+                  className={`px-3 py-1.5 rounded-xl font-medium cursor-pointer ${
+                    lyricsPreviewTab === 'slides' ? 'studio-btn-primary' : 'studio-btn-secondary'
+                  }`}
+                >
+                  {isAr ? `معاينة الشرائح (${formattedPreviewSlides.length})` : `Slide Preview (${formattedPreviewSlides.length})`}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+                <span>{isAr ? 'سطور/شريحة:' : 'Lines/slide:'}</span>
+                {[2, 4, 6].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => handleRefreshPreviewSlidesDensity(lyricsPreviewItem, n, false)}
+                    className={`px-2 py-1 rounded-lg text-xs cursor-pointer ${
+                      lyricsMaxLines === n
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
+                        : 'bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Lyrics / Formatted Slides Body */}
+            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+              {lyricsPreviewTab === 'lyrics' ? (
+                lyricsPreviewItem.slides && lyricsPreviewItem.slides.length > 0 ? (
+                  <div className="space-y-3">
+                    {lyricsPreviewItem.slides.map((st, sIdx) => (
+                      <div key={sIdx} className="p-3.5 rounded-xl studio-well border border-[var(--border-hairline)] space-y-1.5">
+                        <div className="text-[11px] font-semibold text-[var(--accent-ink)]">
+                          {st.label || `${isAr ? 'مقطع' : 'Stanza'} ${sIdx + 1}`}
+                        </div>
+                        <p dir="auto" className="text-base leading-relaxed whitespace-pre-line font-amiri text-[var(--text-primary)]">
+                          {st.text_primary}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p dir="auto" className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                    {lyricsPreviewItem.snippet}
+                  </p>
+                )
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {formattedPreviewSlides.map((sl, idx) => (
+                    <div key={sl.id || idx} className="p-3.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1.5">
+                      <div className="text-[11px] font-semibold text-[var(--accent-ink)]">
+                        {isAr ? `شريحة ${idx + 1}` : `Slide ${idx + 1}`} · {sl.label}
+                      </div>
+                      <p dir={sl.direction} className="text-sm leading-relaxed whitespace-pre-line font-amiri text-[var(--text-primary)]">
+                        {sl.body}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer Action Bar */}
+            <div className="p-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)]">
+              <button
+                type="button"
+                onClick={() => setLyricsPreviewItem(null)}
+                className="studio-btn-secondary px-3.5 py-2 text-xs font-medium rounded-xl cursor-pointer"
+              >
+                {isAr ? 'العودة للنتائج' : 'Back to Results'}
+              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="hymn-modal-preview-slides-btn"
+                  onClick={() => handleRefreshPreviewSlidesDensity(lyricsPreviewItem, lyricsMaxLines, true)}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'تجهيز في المعاينة' : 'Send to Preview'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="hymn-modal-import-btn"
+                  disabled={importingHymn || lyricsPreviewItem.canImportLyrics === false}
+                  onClick={() => handleImportDiscoveredHymn(lyricsPreviewItem)}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {importingHymn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>
+                    {lyricsPreviewItem.localHymnId
+                      ? isAr
+                        ? 'محفوظة بالمكتبة'
+                        : 'Saved in Library'
+                      : isAr
+                      ? 'استيراد للمكتبة'
+                      : 'Save to Library'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="hymn-modal-present-btn"
+                  onClick={() => handlePresentDiscoveredHymn(lyricsPreviewItem)}
+                  className="studio-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'عرض على شاشة الجمهور' : 'Present Live'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { getDb, computeHymnContentHash } from './db';
+import { getDb } from './db';
 import { normalizeArabic } from './bibleService';
-import { createHymn, listHymns } from './hymnService';
+import { computeHymnInputContentHash, createHymn, listHymns } from './hymnService';
 import {
   getAudioTracksForHymnIds,
   getSimilarHymns,
@@ -104,11 +104,11 @@ function stripTags(html: string): string {
 export function cleanSearchQuery(raw: string): string {
   return (raw || '')
     .replace(
-      /^(هات\s+ترنيمة\s+عن|هات\s+ترنيمة|هات\s+الترنيمة\s+اللي\s+فيها|هات\s+الترنيمة|دور\s+علي\s+ترنيمة|دور\s+على\s+ترنيمة|ابحث\s+عن\s+ترنيمة\s+فيها\s+كلمة|ابحث\s+عن\s+ترنيمة|ابحث\s+بكلمات|ترنيمة\s+عن|find\s+the\s+hymn\s+that\s+starts\s+with|find\s+a\s+hymn\s+about|search\s+for\s+a\s+hymn\s+about|search\s+for\s+a\s+hymn|find\s+hymn)\s*/i,
+      /^(شغل\s+ترنيمة|شغل\s+ترنيمه|شغل\s+الترنيمة|هات\s+ترنيمة\s+عن|هات\s+ترنيمة|هات\s+الترنيمة\s+اللي\s+فيها|هات\s+الترنيمة|دور\s+علي\s+ترنيمة|دور\s+على\s+ترنيمة|دور\s+على\s+ترنيمه|ابحث\s+عن\s+ترنيمة\s+فيها\s+كلمة|ابحث\s+عن\s+ترنيمة|ابحث\s+عن\s+ترنيمه|ابحث\s+بكلمات|ترنيمة\s+عن|find\s+the\s+hymn\s+that\s+starts\s+with|find\s+a\s+hymn\s+about|search\s+for\s+a\s+hymn\s+about|search\s+for\s+a\s+hymn|find\s+hymn|play\s+hymn)\s*/i,
       ''
     )
     .replace(/^(عن|about)\s+/i, '')
-    .replace(/(باللغة القبطية|بالقبطي|بالعربي|بالإنجليزية|in coptic|in arabic|in english)$/i, '')
+    .replace(/(باللغة القبطية|بالقبطي|بالعربي|بالإنجليزية|أونلاين|اونلاين|in coptic|in arabic|in english|online)$/i, '')
     .replace(/[؟?!."«»']/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -128,13 +128,17 @@ export function buildSearchVariants(rawQuery: string): {
 
   if (normalized && normalized !== cleaned) variants.add(normalized);
 
-  // Common Egyptian Arabic spelling variants
+  // Common Egyptian Arabic & worship hymn spelling variants
   if (cleaned.includes('ليك')) variants.add(cleaned.replace(/ليك/g, 'لك'));
   if (cleaned.includes('لك ')) variants.add(cleaned.replace(/لك /g, 'ليك '));
   if (cleaned.includes('اللي ')) variants.add(cleaned.replace(/اللي /g, 'الذي '));
   if (cleaned.includes('علشان')) variants.add(cleaned.replace(/علشان/g, 'لأجل'));
   if (cleaned.includes('يا رب')) variants.add(cleaned.replace(/يا رب/g, 'يارب'));
   if (cleaned.includes('يارب')) variants.add(cleaned.replace(/يارب/g, 'يا رب'));
+  if (/(?:^|\s)نفس(?=\s|$)/.test(cleaned)) variants.add(cleaned.replace(/(^|\s)نفس(?=\s|$)/g, '$1نفسي'));
+  if (/نفسي/.test(cleaned)) variants.add(cleaned.replace(/نفسي/g, 'نفس'));
+  if (/^بارك(?=\s|$)/.test(cleaned)) variants.add(cleaned.replace(/^بارك(?=\s|$)/, 'باركي'));
+  if (/^باركي(?=\s|$)/.test(cleaned)) variants.add(cleaned.replace(/^باركي(?=\s|$)/, 'بارك'));
 
   // Phonetic Latin -> Arabic hints
   for (const [re, ar] of PHONETIC_HINTS) {
@@ -1003,10 +1007,11 @@ export async function extractHymnFromPageUrl(
     throw new Error('No readable lyrics could be extracted from the provided URL');
   }
   const isAr = /[\u0600-\u06FF]/.test(bodyText);
+  const isNfgm = host.includes('nfgm.org') || providerHint === 'nfgm_tongues';
   return {
     id: `url-${crypto.createHash('md5').update(urlStr).digest('hex').slice(0, 10)}`,
-    providerId: 'user_url',
-    providerName: host,
+    providerId: isNfgm ? 'nfgm_tongues' : 'user_url',
+    providerName: isNfgm ? 'NFGM Tongues of Songs' : host,
     title,
     title_ar: isAr ? title : '',
     title_en: !isAr ? title : '',
@@ -1014,9 +1019,11 @@ export async function extractHymnFromPageUrl(
     snippet: slides[0].text_primary.slice(0, 180),
     sourceUrl: urlStr,
     translationsAvailable: [isAr ? 'Arabic' : 'English'],
-    copyrightStatus: `Extracted from ${host} (verify permissions before redistribution)`,
-    license: 'User-Provided URL',
-    canImportLyrics: true,
+    copyrightStatus: isNfgm
+      ? 'NFGM Tongues of Songs (downloadable PDF/PPTX resources on official site)'
+      : `Extracted from ${host} (verify permissions before redistribution)`,
+    license: isNfgm ? 'NFGM Resource Catalog' : 'User-Provided URL',
+    canImportLyrics: !isNfgm,
     slides,
     matchScore: 1,
   };
@@ -1212,8 +1219,18 @@ export async function runUniversalHymnSearch(params: {
   const deduped: UniversalHymnResult[] = [];
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
+  const isArabicQuery = /[\u0600-\u06FF]/.test(cleaned);
+  const arabicPriorityScore = (r: UniversalHymnResult) => {
+    if (!isArabicQuery) return 0;
+    if (r.providerId === 'st_takla') return 0.08;
+    if (r.providerId === 'tasbeha_org' || r.providerId === 'nfgm_tongues') return 0.05;
+    if (/[\u0600-\u06FF]/.test(r.title)) return 0.03;
+    return 0;
+  };
   const sortedAll = allResults.sort((a, b) => {
-    if (Math.abs(b.matchScore - a.matchScore) > 0.04) return b.matchScore - a.matchScore;
+    const scoreA = a.matchScore + arabicPriorityScore(a);
+    const scoreB = b.matchScore + arabicPriorityScore(b);
+    if (Math.abs(scoreB - scoreA) > 0.04) return scoreB - scoreA;
     if (a.sourceOrigin === 'local' && b.sourceOrigin !== 'local') return -1;
     if (b.sourceOrigin === 'local' && a.sourceOrigin !== 'local') return 1;
     return 0;
@@ -1281,23 +1298,14 @@ export function importUniversalResultToLibrary(item: UniversalHymnResult): { hym
   }
   const db = getDb();
   const joined = item.slides.map((s) => s.text_primary).join('\n\n');
-  const hash = computeHymnContentHash(joined);
-  const existingExact = db.prepare('SELECT id FROM hymns WHERE content_hash = ?').get(hash) as
-    | { id: number }
-    | undefined;
-
-  if (existingExact) {
-    const found = listHymns().find((h) => h.id === existingExact.id);
-    if (found) return { hymn: found, alreadyExisted: true };
-  }
+  const isAr = /[\u0600-\u06FF]/.test(joined);
 
   const normTitle = normalizeArabic(item.title_ar || item.title);
   const existingVariant = db.prepare('SELECT id FROM hymns WHERE title_normalized = ?').get(normTitle) as
     | { id: number }
     | undefined;
 
-  const isAr = /[\u0600-\u06FF]/.test(joined);
-  const created = createHymn({
+  const hymnInput = {
     title: item.title,
     title_ar: item.title_ar || (isAr ? item.title : ''),
     title_en: item.title_en || (!isAr ? item.title : ''),
@@ -1313,7 +1321,19 @@ export function importUniversalResultToLibrary(item: UniversalHymnResult): { hym
     attribution: `${item.author || item.providerName}${item.sourceUrl ? ` · ${item.sourceUrl}` : ''}`,
     duplicate_of_id: existingVariant?.id || null,
     slides: item.slides,
-  });
+  };
+
+  const hash = computeHymnInputContentHash(hymnInput);
+  const existingExact = db.prepare('SELECT id FROM hymns WHERE content_hash = ?').get(hash) as
+    | { id: number }
+    | undefined;
+
+  if (existingExact) {
+    const found = listHymns().find((h) => h.id === existingExact.id);
+    if (found) return { hymn: found, alreadyExisted: true };
+  }
+
+  const created = createHymn(hymnInput);
 
   return { hymn: created, alreadyExisted: false };
 }

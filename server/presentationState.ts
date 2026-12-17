@@ -697,9 +697,89 @@ export function refreshLiveHymnIfActive(updatedHymn: Hymn): boolean {
   return changed;
 }
 
+export function splitUniversalSlidesBalanced(
+  item: UniversalHymnResult,
+  maxLinesPerSlide = 4
+): PresentationSlide[] {
+  const dir = item.language === 'en' ? 'ltr' : 'rtl';
+  const out: PresentationSlide[] = [];
+  const srcSlides = item.slides || [];
+  let outIdx = 0;
+
+  for (const s of srcSlides) {
+    const rawLines = (s.text_primary || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (rawLines.length <= maxLinesPerSlide) {
+      out.push({
+        id: `univ-${item.id}-${outIdx}`,
+        itemType: 'hymn',
+        title: item.title,
+        subtitle: `${s.label || `Slide ${outIdx + 1}`} · ${item.providerName}`,
+        body: rawLines.join('\n') || s.text_primary,
+        secondaryBody: s.text_secondary || undefined,
+        direction: dir,
+        reference: `${item.title} · ${item.providerName}`,
+        label: s.label || `Slide ${outIdx + 1}`,
+      });
+      outIdx += 1;
+      continue;
+    }
+
+    const totalParts = Math.ceil(rawLines.length / maxLinesPerSlide);
+    for (let p = 0; p < totalParts; p++) {
+      const slice = rawLines.slice(p * maxLinesPerSlide, (p + 1) * maxLinesPerSlide);
+      const partLabel = totalParts > 1 ? `${s.label || 'المقطع'} (${p + 1}/${totalParts})` : s.label;
+      out.push({
+        id: `univ-${item.id}-${outIdx}`,
+        itemType: 'hymn',
+        title: item.title,
+        subtitle: `${partLabel} · ${item.providerName}`,
+        body: slice.join('\n'),
+        secondaryBody: p === 0 ? s.text_secondary || undefined : undefined,
+        direction: dir,
+        reference: `${item.title} · ${item.providerName}`,
+        label: partLabel,
+      });
+      outIdx += 1;
+    }
+  }
+
+  return out;
+}
+
+export function previewUniversalResult(
+  item: UniversalHymnResult,
+  maxLinesPerSlide = 4
+) {
+  if (item.localHymnId) {
+    const localHymn = getHymnById(item.localHymnId);
+    if (localHymn) {
+      activeUniversalResult = item;
+      return previewHymn(localHymn, 0);
+    }
+  }
+  const slides = splitUniversalSlidesBalanced(item, maxLinesPerSlide);
+  if (slides.length === 0) {
+    throw new Error('Selected online result has no retrieved lyrics slides yet');
+  }
+  activeUniversalResult = item;
+  state.preview = {
+    activeTitle: item.title,
+    activeItemType: 'hymn',
+    slides,
+    currentSlideIndex: 0,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
 export function presentUniversalResult(
   item: UniversalHymnResult,
-  sourceTrigger = 'universal-search'
+  sourceTrigger = 'universal-search',
+  maxLinesPerSlide = 4
 ) {
   if (item.localHymnId) {
     const localHymn = getHymnById(item.localHymnId);
@@ -708,22 +788,10 @@ export function presentUniversalResult(
       return presentHymn(localHymn, 0, sourceTrigger);
     }
   }
-  const slidesSrc = item.slides || [];
-  if (slidesSrc.length === 0) {
+  const slides = splitUniversalSlidesBalanced(item, maxLinesPerSlide);
+  if (slides.length === 0) {
     throw new Error('Selected online result has no retrieved lyrics slides yet');
   }
-  const dir = item.language === 'en' ? 'ltr' : 'rtl';
-  const slides: PresentationSlide[] = slidesSrc.map((s, idx) => ({
-    id: `univ-${item.id}-${idx}`,
-    itemType: 'hymn',
-    title: item.title,
-    subtitle: `${s.label} · ${item.providerName}`,
-    body: s.text_primary,
-    secondaryBody: s.text_secondary || undefined,
-    direction: dir,
-    reference: `${item.title} · ${item.providerName}`,
-    label: s.label,
-  }));
 
   state.slides = slides;
   state.currentSlideIndex = 0;
@@ -1214,6 +1282,130 @@ export function editPreviewSlideText(
     activeTitle: index === state.preview.currentSlideIndex ? updated.title : state.preview.activeTitle,
     updatedAt: new Date().toISOString(),
   };
+  broadcastState();
+  return getState();
+}
+
+export function insertSlideAfterCurrent(input: {
+  title: string;
+  subtitle?: string;
+  body: string;
+  secondaryBody?: string;
+  scope?: 'live' | 'preview';
+}) {
+  const title = (input.title || 'شريحة جديدة').trim();
+  const body = (input.body || title).trim();
+  const dir: 'rtl' | 'ltr' = /[\u0600-\u06FF]/.test(`${title} ${body}`) ? 'rtl' : 'ltr';
+  const newSlide: PresentationSlide = {
+    id: `custom-ins-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    itemType: 'custom',
+    title,
+    subtitle: input.subtitle?.trim(),
+    body,
+    secondaryBody: input.secondaryBody?.trim(),
+    direction: dir,
+    reference: title,
+  };
+
+  if (input.scope === 'preview') {
+    if (!state.preview || state.preview.slides.length === 0) {
+      return previewCustomSlide({ title, subtitle: input.subtitle, body, secondaryBody: input.secondaryBody, direction: dir });
+    }
+    const insertAt = Math.min(state.preview.slides.length, Math.max(0, state.preview.currentSlideIndex + 1));
+    const nextSlides = [...state.preview.slides];
+    nextSlides.splice(insertAt, 0, newSlide);
+    state.preview = {
+      ...state.preview,
+      slides: nextSlides,
+      currentSlideIndex: insertAt,
+      activeTitle: newSlide.title,
+      updatedAt: new Date().toISOString(),
+    };
+    broadcastState();
+    return getState();
+  }
+
+  if (state.slides.length === 0) {
+    return presentCustomSlide({ title, subtitle: input.subtitle, body, secondaryBody: input.secondaryBody, direction: dir, sourceTrigger: 'agent-v2-insert' });
+  }
+  const insertAt = Math.min(state.slides.length, Math.max(0, state.currentSlideIndex + 1));
+  const nextSlides = [...state.slides];
+  nextSlides.splice(insertAt, 0, newSlide);
+  state.slides = nextSlides;
+  state.currentSlideIndex = insertAt;
+  state.activeTitle = newSlide.title;
+  broadcastState();
+  return getState();
+}
+
+export function deleteSlideAtIndex(index: number, scope: 'live' | 'preview' = 'live') {
+  if (scope === 'preview') {
+    if (!state.preview || state.preview.slides.length <= 1) {
+      throw new Error('Cannot delete the only remaining slide in preview');
+    }
+    if (index < 0 || index >= state.preview.slides.length) {
+      throw new Error(`Slide index ${index} is out of bounds`);
+    }
+    const nextSlides = state.preview.slides.filter((_, idx) => idx !== index);
+    const nextIdx = Math.max(0, Math.min(nextSlides.length - 1, state.preview.currentSlideIndex >= index ? state.preview.currentSlideIndex - 1 : state.preview.currentSlideIndex));
+    state.preview = {
+      ...state.preview,
+      slides: nextSlides,
+      currentSlideIndex: nextIdx,
+      activeTitle: nextSlides[nextIdx]?.title || state.preview.activeTitle,
+      updatedAt: new Date().toISOString(),
+    };
+    broadcastState();
+    return getState();
+  }
+
+  if (state.slides.length <= 1) {
+    throw new Error('Cannot delete the only remaining active slide');
+  }
+  if (index < 0 || index >= state.slides.length) {
+    throw new Error(`Slide index ${index} is out of bounds`);
+  }
+  const nextSlides = state.slides.filter((_, idx) => idx !== index);
+  const nextIdx = Math.max(0, Math.min(nextSlides.length - 1, state.currentSlideIndex >= index ? state.currentSlideIndex - 1 : state.currentSlideIndex));
+  state.slides = nextSlides;
+  state.currentSlideIndex = nextIdx;
+  state.activeTitle = nextSlides[nextIdx]?.title || state.activeTitle;
+  broadcastState();
+  return getState();
+}
+
+export function reorderSlideIndex(fromIndex: number, toIndex: number, scope: 'live' | 'preview' = 'live') {
+  if (scope === 'preview') {
+    if (!state.preview || state.preview.slides.length < 2) return getState();
+    const len = state.preview.slides.length;
+    const from = Math.max(0, Math.min(len - 1, fromIndex));
+    const to = Math.max(0, Math.min(len - 1, toIndex));
+    if (from === to) return getState();
+    const nextSlides = [...state.preview.slides];
+    const [moved] = nextSlides.splice(from, 1);
+    nextSlides.splice(to, 0, moved);
+    state.preview = {
+      ...state.preview,
+      slides: nextSlides,
+      currentSlideIndex: to,
+      activeTitle: moved.title,
+      updatedAt: new Date().toISOString(),
+    };
+    broadcastState();
+    return getState();
+  }
+
+  if (state.slides.length < 2) return getState();
+  const len = state.slides.length;
+  const from = Math.max(0, Math.min(len - 1, fromIndex));
+  const to = Math.max(0, Math.min(len - 1, toIndex));
+  if (from === to) return getState();
+  const nextSlides = [...state.slides];
+  const [moved] = nextSlides.splice(from, 1);
+  nextSlides.splice(to, 0, moved);
+  state.slides = nextSlides;
+  state.currentSlideIndex = to;
+  state.activeTitle = moved.title;
   broadcastState();
   return getState();
 }

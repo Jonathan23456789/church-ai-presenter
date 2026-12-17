@@ -62,6 +62,7 @@ import { StageDisplayPage } from './pages/StageDisplayPage';
 import { formatDurationClock } from './shared/mediaUtils';
 import type {
   AIMode,
+  AgentRoleKey,
   BibleTranslationCode,
   BibleVerse,
   DisplayConfig,
@@ -140,7 +141,11 @@ function OperatorConsole() {
   const { theme: uiTheme, toggleTheme } = useUITheme();
   const [lang, setLang] = useState<UILanguage>('ar');
   const [defaultTranslation, setDefaultTranslation] = useState<BibleTranslationCode>('SVD');
-  const [aiMode, setAiMode] = useState<AIMode>('hybrid');
+  const [aiMode, setAiMode] = useState<AIMode>('offline');
+  const [aiModel, setAiModel] = useState<string>('');
+  const [userRole, setUserRole] = useState<AgentRoleKey>('director');
+  const [allowOnlineHymnDiscovery, setAllowOnlineHymnDiscovery] = useState(false);
+  const [autoOnlineHymnFallback, setAutoOnlineHymnFallback] = useState(false);
   const [storeTranscripts, setStoreTranscripts] = useState(false);
 
   // Persistent background audio playback state across sections
@@ -218,9 +223,28 @@ function OperatorConsole() {
         if (s.default_translation === 'WEB' || s.default_translation === 'SVD') {
           setDefaultTranslation(s.default_translation);
         }
-        if (s.ai_mode === 'hybrid' || s.ai_mode === 'gemini' || s.ai_mode === 'offline') {
+        if (
+          s.ai_mode === 'offline' ||
+          s.ai_mode === 'gemini' ||
+          s.ai_mode === 'openai' ||
+          s.ai_mode === 'anthropic' ||
+          s.ai_mode === 'copilot'
+        ) {
           setAiMode(s.ai_mode);
+        } else {
+          setAiMode('offline');
         }
+        if (typeof s.ai_model === 'string') setAiModel(s.ai_model);
+        if (
+          s.user_role === 'director' ||
+          s.user_role === 'operator' ||
+          s.user_role === 'graphics' ||
+          s.user_role === 'viewer'
+        ) {
+          setUserRole(s.user_role);
+        }
+        setAllowOnlineHymnDiscovery(s.allow_online_hymn_discovery === 'true');
+        setAutoOnlineHymnFallback(s.auto_online_hymn_fallback === 'true');
         setStoreTranscripts(s.privacy_store_transcripts === 'true');
       })
       .catch(() => {});
@@ -906,10 +930,26 @@ function OperatorConsole() {
               onChangeSubTab={setLiveSubTab}
               defaultTranslation={defaultTranslation}
               aiMode={aiMode}
+              aiModel={aiModel}
+              userRole={userRole}
+              allowOnlineHymnDiscovery={allowOnlineHymnDiscovery}
+              autoOnlineHymnFallback={autoOnlineHymnFallback}
               aiStatus={aiStatus}
               onChangeAIMode={(mode) => {
                 setAiMode(mode);
                 persistSetting({ ai_mode: mode });
+              }}
+              onChangeAIModel={(model) => {
+                setAiModel(model);
+                persistSetting({ ai_model: model });
+              }}
+              onChangeUserRole={(role) => {
+                setUserRole(role);
+                persistSetting({ user_role: role });
+              }}
+              onToggleOnlineHymnDiscovery={(val) => {
+                setAllowOnlineHymnDiscovery(val);
+                persistSetting({ allow_online_hymn_discovery: val });
               }}
               onNext={() => sendWs('slide:next')}
               onPrev={() => sendWs('slide:prev')}
@@ -953,6 +993,23 @@ function OperatorConsole() {
               onJumpToThemes={() => {
                 setPresentationsSubTab('stage');
                 setActiveSection('presentations');
+              }}
+              onNavigateAppView={(section, subTab) => {
+                setActiveSection(section);
+                if (section === 'live' && subTab) {
+                  setLiveSubTab(subTab as LiveSubTab);
+                } else if (section === 'bibleHymns' && (subTab === 'bible' || subTab === 'hymns')) {
+                  setBibleHymnsSubTab(subTab);
+                } else if (
+                  section === 'presentations' &&
+                  (subTab === 'stage' ||
+                    subTab === 'announcements' ||
+                    subTab === 'templatesStudio' ||
+                    subTab === 'transitions' ||
+                    subTab === 'decksMedia')
+                ) {
+                  setPresentationsSubTab(subTab);
+                }
               }}
               onRefreshPresentation={refresh}
             />
@@ -1106,6 +1163,10 @@ function OperatorConsole() {
               state={state}
               defaultTranslation={defaultTranslation}
               aiMode={aiMode}
+              aiModel={aiModel}
+              userRole={userRole}
+              allowOnlineHymnDiscovery={allowOnlineHymnDiscovery}
+              autoOnlineHymnFallback={autoOnlineHymnFallback}
               storeTranscripts={storeTranscripts}
               onChangeLang={(next) => {
                 setLang(next);
@@ -1118,6 +1179,22 @@ function OperatorConsole() {
               onChangeAIMode={(mode) => {
                 setAiMode(mode);
                 persistSetting({ ai_mode: mode });
+              }}
+              onChangeAIModel={(model) => {
+                setAiModel(model);
+                persistSetting({ ai_model: model });
+              }}
+              onChangeUserRole={(role) => {
+                setUserRole(role);
+                persistSetting({ user_role: role });
+              }}
+              onToggleOnlineHymnDiscovery={(val) => {
+                setAllowOnlineHymnDiscovery(val);
+                persistSetting({ allow_online_hymn_discovery: val });
+              }}
+              onToggleAutoOnlineHymnFallback={(val) => {
+                setAutoOnlineHymnFallback(val);
+                persistSetting({ auto_online_hymn_fallback: val });
               }}
               onToggleAutoDisplay={(val) => handleUpdateControls({ autoDisplayAI: val })}
               onToggleStoreTranscripts={(val) => {

@@ -76,6 +76,10 @@ function hydrateSlideLanguages(input: HymnInput) {
   };
 }
 
+export function computeHymnInputContentHash(input: HymnInput): string {
+  return hydrateSlideLanguages(input).content_hash;
+}
+
 export function listHymns(filters?: {
   q?: string;
   language?: string;

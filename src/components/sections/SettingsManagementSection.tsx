@@ -12,6 +12,7 @@ import { formatBytes } from '../../shared/mediaUtils';
 import type { DetectedDisplayInfo } from '../../hooks/usePresentationSync';
 import type {
   AIMode,
+  AgentRoleKey,
   BibleTranslationCode,
   DisplayConfig,
   MediaStorageStats,
@@ -26,10 +27,18 @@ interface SettingsManagementSectionProps {
   state: PresentationState;
   defaultTranslation: BibleTranslationCode;
   aiMode: AIMode;
+  aiModel?: string;
+  userRole?: AgentRoleKey;
+  allowOnlineHymnDiscovery?: boolean;
+  autoOnlineHymnFallback?: boolean;
   storeTranscripts: boolean;
   onChangeLang: (lang: UILanguage) => void;
   onChangeTranslation: (tr: BibleTranslationCode) => void;
   onChangeAIMode: (mode: AIMode) => void;
+  onChangeAIModel?: (model: string) => void;
+  onChangeUserRole?: (role: AgentRoleKey) => void;
+  onToggleOnlineHymnDiscovery?: (val: boolean) => void;
+  onToggleAutoOnlineHymnFallback?: (val: boolean) => void;
   onToggleAutoDisplay: (val: boolean) => void;
   onToggleStoreTranscripts: (val: boolean) => void;
   onOpenProjector: (channel?: 'primary' | 'secondary', display?: DetectedDisplayInfo | null) => void;
@@ -46,10 +55,18 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
   state,
   defaultTranslation,
   aiMode,
+  aiModel,
+  userRole,
+  allowOnlineHymnDiscovery,
+  autoOnlineHymnFallback,
   storeTranscripts,
   onChangeLang,
   onChangeTranslation,
   onChangeAIMode,
+  onChangeAIModel,
+  onChangeUserRole,
+  onToggleOnlineHymnDiscovery,
+  onToggleAutoOnlineHymnFallback,
   onToggleAutoDisplay,
   onToggleStoreTranscripts,
   onOpenProjector,
@@ -125,11 +142,19 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
             lang={lang}
             defaultTranslation={defaultTranslation}
             aiMode={aiMode}
+            aiModel={aiModel}
+            userRole={userRole}
+            allowOnlineHymnDiscovery={allowOnlineHymnDiscovery}
+            autoOnlineHymnFallback={autoOnlineHymnFallback}
             autoDisplayAI={state.autoDisplayAI}
             storeTranscripts={storeTranscripts}
             onChangeLang={onChangeLang}
             onChangeTranslation={onChangeTranslation}
             onChangeAIMode={onChangeAIMode}
+            onChangeAIModel={onChangeAIModel}
+            onChangeUserRole={onChangeUserRole}
+            onToggleOnlineHymnDiscovery={onToggleOnlineHymnDiscovery}
+            onToggleAutoOnlineHymnFallback={onToggleAutoOnlineHymnFallback}
             onToggleAutoDisplay={onToggleAutoDisplay}
             onToggleStoreTranscripts={onToggleStoreTranscripts}
           />
