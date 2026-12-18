@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { XMLParser } from 'fast-xml-parser';
+import { sanitizeSvgContent } from '../src/shared/mediaUtils';
 import type {
   PptxDeck,
   PptxParagraph,
@@ -12,6 +13,9 @@ import type {
 } from '../src/shared/types';
 
 const EMU_PER_PT = 12700;
+const MAX_PPTX_ZIP_ENTRIES = 500;
+const MAX_PPTX_ENTRY_BYTES = 25 * 1024 * 1024;
+const MAX_PPTX_TOTAL_UNPACKED_BYTES = 150 * 1024 * 1024;
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -346,11 +350,31 @@ function saveEmbeddedMediaAsset(
   if (cache.has(zipEntryPath)) return cache.get(zipEntryPath);
   const entry = zip.getEntry(zipEntryPath);
   if (!entry) return undefined;
+  if (Number(entry.header?.size || 0) > MAX_PPTX_ENTRY_BYTES) {
+    return undefined;
+  }
 
   fs.mkdirSync(assetsDir, { recursive: true });
   const baseName = path.posix.basename(zipEntryPath).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const destPath = path.join(assetsDir, baseName);
-  fs.writeFileSync(destPath, entry.getData());
+  if (!baseName || baseName === '.' || baseName === '..') return undefined;
+  const resolvedRoot = path.resolve(assetsDir);
+  const destPath = path.resolve(resolvedRoot, baseName);
+  if (!destPath.startsWith(resolvedRoot + path.sep)) {
+    return undefined;
+  }
+
+  let data = entry.getData();
+  if (data.length > MAX_PPTX_ENTRY_BYTES) {
+    return undefined;
+  }
+  if (path.extname(baseName).toLowerCase() === '.svg') {
+    try {
+      data = Buffer.from(sanitizeSvgContent(data.toString('utf8')), 'utf8');
+    } catch {
+      return undefined;
+    }
+  }
+  fs.writeFileSync(destPath, data);
   const url = `${assetUrlPrefix}/${encodeURIComponent(baseName)}`;
   cache.set(zipEntryPath, url);
   return url;
@@ -382,6 +406,21 @@ export function parsePptxOrPptFile(params: {
     zip = new AdmZip(buf);
   } catch {
     throw new Error('Corrupted or invalid PowerPoint presentation archive.');
+  }
+  const entries = zip.getEntries();
+  if (entries.length > MAX_PPTX_ZIP_ENTRIES) {
+    throw new Error(`PPTX archive exceeds maximum allowed entry count (${MAX_PPTX_ZIP_ENTRIES}).`);
+  }
+  let declaredTotal = 0;
+  for (const e of entries) {
+    const size = Number(e.header?.size || 0);
+    if (size > MAX_PPTX_ENTRY_BYTES) {
+      throw new Error(`PPTX entry "${e.entryName}" exceeds uncompressed size limit.`);
+    }
+    declaredTotal += Math.max(0, size);
+    if (declaredTotal > MAX_PPTX_TOTAL_UNPACKED_BYTES) {
+      throw new Error('PPTX archive exceeds maximum uncompressed total size limit.');
+    }
   }
   const presEntry = zip.getEntry('ppt/presentation.xml');
   if (!presEntry) {

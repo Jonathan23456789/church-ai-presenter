@@ -317,6 +317,11 @@ export function registerStudioRoutes(app: express.Application): void {
       res.status(404).json({ error: 'Logo file not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (path.extname(safePath).toLowerCase() === '.svg') {
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    }
     res.sendFile(safePath);
   });
 
@@ -530,7 +535,12 @@ export function registerStudioRoutes(app: express.Application): void {
 
   app.post('/api/studio/recording/upload', recordingUpload.single('recording'), async (req, res) => {
     const actor = requireStudioPermission(req, res, 'manage_recordings');
-    if (!actor) return;
+    if (!actor) {
+      if (req.file?.path && fs.existsSync(req.file.path)) {
+        try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+      }
+      return;
+    }
     try {
       if (!req.file?.path) {
         res.status(400).json({ error: 'Recording file is required' });
@@ -574,6 +584,7 @@ export function registerStudioRoutes(app: express.Application): void {
       res.status(404).json({ error: 'Recording file not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.download(info.absPath, info.recording.filename);
   });
 

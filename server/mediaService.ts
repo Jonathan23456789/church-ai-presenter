@@ -40,6 +40,25 @@ export function ensureMediaDirs(): void {
   }
 }
 
+function hasValidRasterImageSignature(buf: Buffer, ext: string): boolean {
+  const lower = ext.toLowerCase();
+  if (!buf || buf.length < 4) return false;
+  if (lower === '.png') {
+    return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (lower === '.jpg' || lower === '.jpeg') {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (lower === '.gif') {
+    const sig = buf.subarray(0, 6).toString('ascii');
+    return sig === 'GIF87a' || sig === 'GIF89a';
+  }
+  if (lower === '.webp') {
+    return buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  return true;
+}
+
 function readImageDimensionsFromBuffer(buf: Buffer, ext: string): { width: number; height: number } {
   try {
     const lower = ext.toLowerCase();
@@ -319,6 +338,9 @@ export async function ingestUploadedMediaFile(params: {
 
     if (validation.mediaType === 'image') {
       const headBuf = fs.readFileSync(absFilePath);
+      if (['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(validation.ext) && !hasValidRasterImageSignature(headBuf, validation.ext)) {
+        throw new Error(`Invalid or corrupted ${validation.ext} image file header.`);
+      }
       const dims = readImageDimensionsFromBuffer(headBuf, validation.ext);
       width = dims.width;
       height = dims.height;
@@ -578,6 +600,9 @@ export function saveMediaThumbnail(id: number, dataUrlOrBuffer: string | Buffer)
     buf = dataUrlOrBuffer;
   }
 
+  if (!hasValidRasterImageSignature(buf, ext)) {
+    throw new Error(`Invalid ${ext} thumbnail binary header.`);
+  }
   const outPath = path.join(THUMBNAILS_DIR, `thumb_${id}${ext}`);
   fs.writeFileSync(outPath, buf);
   db.prepare('UPDATE media_items SET thumbnail_path = ? WHERE id = ?').run(path.relative(process.cwd(), outPath), id);
@@ -593,6 +618,9 @@ export function saveMediaCover(id: number, buffer: Buffer, originalFilename: str
   const ext = getExtensionLower(originalFilename) || '.jpg';
   if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
     throw new Error('Cover artwork must be JPG, PNG, or WEBP.');
+  }
+  if (!hasValidRasterImageSignature(buffer, ext)) {
+    throw new Error('Cover artwork file signature does not match extension.');
   }
   const outPath = path.join(COVERS_DIR, `cover_${id}_${Date.now()}${ext}`);
   fs.writeFileSync(outPath, buffer);

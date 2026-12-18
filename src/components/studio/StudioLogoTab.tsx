@@ -90,12 +90,14 @@ export const StudioLogoTab: React.FC<StudioLogoTabProps> = ({
                 className="hidden"
                 disabled={!canManageLogo || uploading}
                 onChange={async (e) => {
-                  const f = e.target.files?.[0];
+                  const input = e.target;
+                  const f = input.files?.[0];
                   if (!f) return;
                   setUploading(true);
                   try {
                     await onUploadLogoFile(f);
                   } finally {
+                    input.value = '';
                     setUploading(false);
                   }
                 }}

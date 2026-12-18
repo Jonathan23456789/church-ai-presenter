@@ -16,6 +16,7 @@ import {
   sanitizeRecordingFilenamePrefix,
   validateRtmpUrl,
 } from '../src/shared/studioUtils';
+import { sanitizeSvgContent } from '../src/shared/mediaUtils';
 import type {
   AudioChannelState,
   BroadcastAudioPreset,
@@ -504,10 +505,36 @@ export function saveUploadedLogoFile(buffer: Buffer, originalName: string): { im
   if (!allowed.has(ext)) {
     throw new Error('Logo must be PNG, JPG, WEBP, or SVG');
   }
+  if (!buffer || buffer.length === 0) {
+    throw new Error('Uploaded logo file is empty');
+  }
+
+  let payload: Buffer = buffer;
+  if (ext === '.svg') {
+    const cleanSvg = sanitizeSvgContent(buffer.toString('utf8'));
+    payload = Buffer.from(cleanSvg, 'utf8');
+  } else if (ext === '.png') {
+    if (buffer.length < 8 || buffer.subarray(1, 4).toString('ascii') !== 'PNG') {
+      throw new Error('Invalid PNG logo header');
+    }
+  } else if (ext === '.jpg' || ext === '.jpeg') {
+    if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
+      throw new Error('Invalid JPEG logo header');
+    }
+  } else if (ext === '.webp') {
+    if (
+      buffer.length < 12 ||
+      buffer.subarray(0, 4).toString('ascii') !== 'RIFF' ||
+      buffer.subarray(8, 12).toString('ascii') !== 'WEBP'
+    ) {
+      throw new Error('Invalid WEBP logo header');
+    }
+  }
+
   const filename = `logo_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
   const target = resolveSafeStudioPath(LOGOS_DIR, filename);
   if (!target) throw new Error('Invalid logo filename');
-  fs.writeFileSync(target, buffer);
+  fs.writeFileSync(target, payload);
   return {
     filename,
     imageUrl: `/api/studio/logos/file/${encodeURIComponent(filename)}`,

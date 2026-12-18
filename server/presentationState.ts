@@ -2302,6 +2302,7 @@ export function presentBilingualBiblePassage(params: {
 
 export function updateStageDisplayState(patch: {
   operatorNotes?: string;
+  stageNote?: string;
   currentSectionIndex?: number;
   activeServiceTitle?: string;
 }): PresentationState {
@@ -2322,7 +2323,11 @@ export function updateStageDisplayState(patch: {
   };
 
   const next: StageDisplayState = { ...current };
-  if (typeof patch.operatorNotes === 'string') next.operatorNotes = patch.operatorNotes;
+  if (typeof patch.operatorNotes === 'string') {
+    next.operatorNotes = patch.operatorNotes;
+  } else if (typeof patch.stageNote === 'string') {
+    next.operatorNotes = patch.stageNote;
+  }
   if (typeof patch.activeServiceTitle === 'string') next.activeServiceTitle = patch.activeServiceTitle;
   if (typeof patch.currentSectionIndex === 'number') {
     const maxIdx = Math.max(0, next.sectionsSummary.length - 1);

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getDb, getDbPath, reopenDb } from './db';
+import { getDb, getDbPath, replaceDatabaseFile } from './db';
 import {
   calculateTotalDurationSec,
   convertSectionsToPlaylistCues,
@@ -1150,16 +1150,15 @@ export function restoreValidatedBackupBuffer(params: {
     // proceed even if snapshot log failed, also backup raw file below
   }
 
+  if (check.kind === 'sqlite_db') {
+    replaceDatabaseFile(params.buffer);
+    return { ok: true, kind: 'sqlite_db', restoredCounts: check.counts || {} };
+  }
+
   const dbPath = getDbPath();
   const preRestoreBak = `${dbPath}.pre-restore.bak`;
   if (fs.existsSync(dbPath)) {
     fs.copyFileSync(dbPath, preRestoreBak);
-  }
-
-  if (check.kind === 'sqlite_db') {
-    fs.writeFileSync(dbPath, params.buffer);
-    reopenDb();
-    return { ok: true, kind: 'sqlite_db', restoredCounts: check.counts || {} };
   }
 
   const bundle = JSON.parse(params.buffer.toString('utf8')) as ChurchlyBackupBundle;

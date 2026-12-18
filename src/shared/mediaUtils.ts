@@ -120,7 +120,7 @@ export function validateMediaUploadCandidate(input: {
 }
 
 /**
- * Strip active scripts, foreignObject, and inline event handlers from uploaded SVGs
+ * Strip active scripts, doctype/entity declarations, foreignObject, and inline event handlers from uploaded SVGs
  * so SVG graphics display safely without XSS risks.
  */
 export function sanitizeSvgContent(svgRaw: string): string {
@@ -128,12 +128,24 @@ export function sanitizeSvgContent(svgRaw: string): string {
     throw new Error('Invalid SVG document: missing <svg> root element.');
   }
   return svgRaw
+    .replace(/<!DOCTYPE[\s\S]*?>/gi, '')
+    .replace(/<!ENTITY[\s\S]*?>/gi, '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<script\b[^>]*\/?>/gi, '')
     .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/<(iframe|object|embed|applet|meta)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(iframe|object|embed|applet|meta)[^>]*\/?>/gi, '')
+    .replace(/<foreignObject\b[^>]*\/?>/gi, '')
+    .replace(/<(iframe|object|embed|applet|meta|base)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(iframe|object|embed|applet|meta|base)[^>]*\/?>/gi, '')
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|xlink:href)\s*=\s*(['"])\s*javascript:[^'"]*\2/gi, '$1="#"');
+    .replace(
+      /\b(href|xlink:href|src|to|from|values)\s*=\s*(['"])\s*(?:[\u0000-\u0020]*)(?:javascript:|vbscript:|data:text\/html)[^'"]*\2/gi,
+      '$1="#"'
+    )
+    .replace(
+      /\b(href|xlink:href|src)\s*=\s*(?:javascript:|vbscript:|data:text\/html)[^\s>]*/gi,
+      '$1="#"'
+    )
+    .replace(/expression\s*\(/gi, 'invalid(');
 }
 
 export function formatBytes(bytes: number): string {

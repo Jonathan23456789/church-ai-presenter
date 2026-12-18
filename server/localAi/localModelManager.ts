@@ -173,8 +173,9 @@ export function computeFileSha256(filePath: string): Promise<string> {
 }
 
 function probeBinary(bin: string): Promise<boolean> {
+  const probeCmd = process.platform === 'win32' ? 'where.exe' : 'which';
   return new Promise((resolve) => {
-    execFile('which', [bin], { timeout: 1500 }, (err, stdout) => {
+    execFile(probeCmd, [bin], { timeout: 1500 }, (err, stdout) => {
       resolve(!err && Boolean(String(stdout || '').trim()));
     });
   });

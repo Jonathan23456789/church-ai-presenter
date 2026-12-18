@@ -182,8 +182,9 @@ function parseSqliteBuffer(buffer: Buffer, filename: string): ParseResult {
       };
     }
 
+    const safeIdent = `"${songTable.replace(/"/g, '""')}"`;
     const cols = (
-      extDb.prepare(`PRAGMA table_info("${songTable}")`).all() as Array<{ name: string }>
+      extDb.prepare(`PRAGMA table_info(${safeIdent})`).all() as Array<{ name: string }>
     ).map((c) => c.name);
     const colLowerMap = new Map<string, string>();
     cols.forEach((c) => colLowerMap.set(c.toLowerCase(), c));
@@ -198,7 +199,7 @@ function parseSqliteBuffer(buffer: Buffer, filename: string): ParseResult {
       return '';
     };
 
-    const rows = extDb.prepare(`SELECT * FROM "${songTable}"`).all() as Array<Record<string, unknown>>;
+    const rows = extDb.prepare(`SELECT * FROM ${safeIdent}`).all() as Array<Record<string, unknown>>;
     rows.forEach((row, idx) => {
       try {
         const rawTitle = pick(row, ['name', 'title', 'title_ar', 'song_title', 'arabic_title']);
@@ -576,17 +577,38 @@ function parseTxtContent(content: string, filename: string): ParseResult {
   return { format: 'txt', candidates, errors };
 }
 
-export function parseUploadedBuffer(buffer: Buffer, filename: string): ParseResult {
+const MAX_ZIP_DEPTH = 2;
+const MAX_ZIP_ENTRIES = 60;
+const MAX_ZIP_ENTRY_BYTES = 25 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES = 80 * 1024 * 1024;
+
+export function parseUploadedBuffer(buffer: Buffer, filename: string, depth = 0): ParseResult {
   const ext = path.extname(filename).toLowerCase();
   const sqliteMagic = buffer.subarray(0, 16).toString('utf8').startsWith('SQLite format 3');
 
   if (ext === '.zip') {
+    if (depth >= MAX_ZIP_DEPTH) {
+      return {
+        format: 'zip(rejected)',
+        candidates: [],
+        errors: [{ recordIndex: 0, title: filename, reason: 'Nested ZIP depth exceeds maximum limit' }],
+      };
+    }
     const zip = new AdmZip(buffer);
+    const entries = zip.getEntries();
+    if (entries.length > MAX_ZIP_ENTRIES) {
+      return {
+        format: 'zip(rejected)',
+        candidates: [],
+        errors: [{ recordIndex: 0, title: filename, reason: `ZIP archive exceeds max entry limit (${MAX_ZIP_ENTRIES})` }],
+      };
+    }
     const allCandidates: ParsedHymnCandidate[] = [];
     const allErrors: HymnImportIssue[] = [];
     let formatsFound: string[] = [];
+    let totalExtractedBytes = 0;
 
-    for (const entry of zip.getEntries()) {
+    for (const entry of entries) {
       if (entry.isDirectory) continue;
       const innerName = path.basename(entry.entryName);
       if (innerName.startsWith('.') || innerName.startsWith('__MACOSX')) continue;
@@ -594,7 +616,26 @@ export function parseUploadedBuffer(buffer: Buffer, filename: string): ParseResu
       if (!['.db', '.sqlite', '.sqlite3', '.vvsong', '.xml', '.vvxml', '.json', '.csv', '.tsv', '.txt'].includes(innerExt)) {
         continue;
       }
-      const sub = parseUploadedBuffer(entry.getData(), innerName);
+      const declaredSize = Number(entry.header?.size || 0);
+      if (declaredSize > MAX_ZIP_ENTRY_BYTES || totalExtractedBytes + declaredSize > MAX_ZIP_TOTAL_BYTES) {
+        allErrors.push({
+          recordIndex: 0,
+          title: innerName,
+          reason: 'ZIP entry exceeds safe uncompressed size limit',
+        });
+        continue;
+      }
+      const entryBuf = entry.getData();
+      totalExtractedBytes += entryBuf.length;
+      if (entryBuf.length > MAX_ZIP_ENTRY_BYTES || totalExtractedBytes > MAX_ZIP_TOTAL_BYTES) {
+        allErrors.push({
+          recordIndex: 0,
+          title: innerName,
+          reason: 'ZIP archive decompressed payload exceeds safe total limit',
+        });
+        break;
+      }
+      const sub = parseUploadedBuffer(entryBuf, innerName, depth + 1);
       formatsFound.push(sub.format);
       allCandidates.push(...sub.candidates);
       allErrors.push(...sub.errors);

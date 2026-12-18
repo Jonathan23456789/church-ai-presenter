@@ -137,10 +137,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.stageDisplay) {
-          setStageNoteDraft(d.stageDisplay.stageNote || '');
-          setStageTimerRunning(Boolean(d.stageDisplay.timerRunning));
-          if (typeof d.stageDisplay.timerDurationSec === 'number' && d.stageDisplay.timerDurationSec > 0) {
-            setStageTimerMin(Math.max(1, Math.round(d.stageDisplay.timerDurationSec / 60)));
+          setStageNoteDraft(d.stageDisplay.operatorNotes ?? d.stageDisplay.stageNote ?? '');
+          setStageTimerRunning(Boolean(d.stageDisplay.timer?.running ?? d.stageDisplay.timerRunning));
+          const durSec = d.stageDisplay.timer?.durationSec ?? d.stageDisplay.timerDurationSec;
+          if (typeof durSec === 'number' && durSec > 0) {
+            setStageTimerMin(Math.max(1, Math.round(durSec / 60)));
           }
         }
       })
@@ -149,31 +150,34 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
 
   const handleStageTimer = async (action: 'start' | 'pause' | 'reset') => {
     try {
+      const durationSec = Math.max(60, stageTimerMin * 60);
       const res = await fetch('/api/stage/timer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, durationSec: Math.max(60, stageTimerMin * 60), mode: 'countdown' }),
+        body: JSON.stringify({ action, durationSec, mode: 'countdown' }),
       });
-      if (res.ok) {
-        const updated = await res.json();
-        setStageTimerRunning(Boolean(updated?.timerRunning));
-        pushToast(
-          action === 'start'
-            ? isAr
-              ? 'تم تشغيل مؤقت المنصة'
-              : 'Stage timer started'
-            : action === 'pause'
-            ? isAr
-              ? 'تم إيقاف مؤقت المنصة مؤقتاً'
-              : 'Stage timer paused'
-            : isAr
-            ? 'تمت إعادة ضبط المؤقت'
-            : 'Stage timer reset',
-          'info'
-        );
+      if (!res.ok) {
+        pushToast(isAr ? 'تعذر تحديث مؤقت المنصة' : 'Failed to update stage timer', 'error');
+        return;
       }
+      const updated = await res.json();
+      setStageTimerRunning(Boolean(updated?.stageDisplay?.timer?.running ?? updated?.timerRunning));
+      pushToast(
+        action === 'start'
+          ? isAr
+            ? 'تم تشغيل مؤقت المنصة'
+            : 'Stage timer started'
+          : action === 'pause'
+          ? isAr
+            ? 'تم إيقاف مؤقت المنصة مؤقتاً'
+            : 'Stage timer paused'
+          : isAr
+          ? 'تمت إعادة ضبط المؤقت'
+          : 'Stage timer reset',
+        'info'
+      );
     } catch {
-      // ignore
+      pushToast(isAr ? 'تعذر الاتصال بخادم المؤقت' : 'Could not reach timer server', 'error');
     }
   };
 
@@ -182,13 +186,15 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       const res = await fetch('/api/stage/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stageNote: stageNoteDraft }),
+        body: JSON.stringify({ operatorNotes: stageNoteDraft, stageNote: stageNoteDraft }),
       });
-      if (res.ok) {
-        pushToast(isAr ? 'تم إرسال الملاحظة إلى شاشة المنصة' : 'Stage note sent to Stage Display', 'success');
+      if (!res.ok) {
+        pushToast(isAr ? 'تعذر إرسال الملاحظة إلى شاشة المنصة' : 'Failed to update Stage Display note', 'error');
+        return;
       }
+      pushToast(isAr ? 'تم إرسال الملاحظة إلى شاشة المنصة' : 'Stage note sent to Stage Display', 'success');
     } catch {
-      // ignore
+      pushToast(isAr ? 'تعذر الاتصال بشاشة المنصة' : 'Could not update Stage Display', 'error');
     }
   };
 

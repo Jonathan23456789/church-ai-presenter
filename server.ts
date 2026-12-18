@@ -11,7 +11,7 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
-import { getDbPath, reopenDb, getDb } from './server/db';
+import { getDbPath, getDb, replaceDatabaseFile } from './server/db';
 import {
   addVerseToCollection,
   createVerseCollection,
@@ -300,6 +300,8 @@ async function startServer() {
 
   const app = express();
   app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -354,6 +356,19 @@ async function startServer() {
     ws.on('message', (rawData) => {
       try {
         const msg = JSON.parse(rawData.toString());
+        const isControlCapable = role === 'operator' || role === 'remote';
+        const isProjectorBoothShortcut =
+          role === 'projector' &&
+          (msg.type === 'slide:next' || msg.type === 'slide:prev' || msg.type === 'controls:update' || msg.type === 'video:telemetry');
+        const isStageControl =
+          role === 'stage' &&
+          (msg.type === 'slide:next' || msg.type === 'slide:prev' || msg.type === 'stage:timer');
+
+        if (!isControlCapable && !isProjectorBoothShortcut && !isStageControl) {
+          ws.send(JSON.stringify({ type: 'error', message: `Forbidden: "${role}" socket cannot dispatch "${String(msg.type || 'unknown')}"` }));
+          return;
+        }
+
         if (msg.type === 'slide:next') navigateSlide(1);
         else if (msg.type === 'slide:prev') navigateSlide(-1);
         else if (msg.type === 'slide:goto') {
@@ -410,6 +425,7 @@ async function startServer() {
       res.status(404).json({ error: 'Database file not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.download(dbPath, `church_presenter_backup_${new Date().toISOString().slice(0, 10)}.db`);
   });
 
@@ -425,14 +441,10 @@ async function startServer() {
         return;
       }
       try { createBackupSnapshot('pre_restore'); } catch { /* non-fatal */ }
-      const dbPath = getDbPath();
-      const backupBefore = `${dbPath}.pre-restore.bak`;
-      if (fs.existsSync(dbPath)) fs.copyFileSync(dbPath, backupBefore);
-      fs.writeFileSync(dbPath, req.file.buffer);
-      reopenDb();
+      replaceDatabaseFile(req.file.buffer);
       res.json({ ok: true, stats: getDatabaseStats() });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      res.status(400).json({ error: (err as Error).message });
     }
   });
 
@@ -442,6 +454,7 @@ async function startServer() {
       if (!fs.existsSync(zipPath)) {
         await execFileAsync('python3', ['scripts/package_zip.py'], { cwd: process.cwd() });
       }
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.download(zipPath, 'church-ai-presenter.zip');
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -742,6 +755,7 @@ async function startServer() {
       const range = req.headers.range;
       res.setHeader('Content-Type', record.track.mime_type || 'audio/wav');
       res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
 
       if (range) {
         const parts = range.replace(/bytes=/, '').split('-');
@@ -784,7 +798,11 @@ async function startServer() {
     const range = req.headers.range;
     res.setHeader('Content-Type', mimeType || 'application/octet-stream');
     res.setHeader('Accept-Ranges', 'bytes');
-    if (mimeType === 'application/pdf') {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (mimeType && mimeType.includes('svg')) {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      res.setHeader('Content-Disposition', 'inline');
+    } else if (mimeType === 'application/pdf') {
       res.setHeader('Content-Disposition', 'inline');
     }
 
@@ -911,6 +929,11 @@ async function startServer() {
     if (!abs) {
       res.status(404).json({ error: 'Presentation asset not found' });
       return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (path.extname(abs).toLowerCase() === '.svg') {
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     }
     res.sendFile(abs);
   });
@@ -1090,6 +1113,7 @@ async function startServer() {
       res.status(404).json({ error: 'Thumbnail not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(paths.absThumbnailPath);
   });
 
@@ -1111,6 +1135,7 @@ async function startServer() {
       res.status(404).json({ error: 'Cover image not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(paths.absCoverPath);
   });
 
@@ -1132,6 +1157,7 @@ async function startServer() {
       res.status(404).json({ error: 'Subtitle file not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
     res.sendFile(paths.absSubtitlePath);
   });
@@ -1154,6 +1180,7 @@ async function startServer() {
       res.status(404).json({ error: 'Original file not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.download(paths.absOriginalPath, paths.item.original_filename);
   });
 
@@ -2298,28 +2325,42 @@ async function startServer() {
 
   app.post('/api/agent/execute', async (req, res) => {
     try {
-      const { actionId, category, payload } = req.body || {};
+      const { actionId, category, payload, confirmedDestructive } = req.body || {};
       if (!category) {
         res.status(400).json({ error: 'Category is required' });
         return;
       }
-      if (!isActionAutoPermitted(category) && category !== 'delete_files') {
+      if (!isActionAutoPermitted(category)) {
         res.status(403).json({ error: 'Action requires manual operator approval in Direct Execution settings.' });
+        return;
+      }
+      if (category === 'delete_files' && confirmedDestructive !== true) {
+        res.status(403).json({ error: 'Destructive deletion requires explicit confirmedDestructive=true.' });
         return;
       }
       let resultSummary = 'Action executed successfully.';
       if (category === 'search_hymns') {
         const db = getDb();
-        const term = payload?.query || '';
-        const rows = db.prepare('SELECT id, title FROM hymns WHERE title LIKE ? OR lyrics_ar LIKE ? LIMIT 5').all(`%${term}%`, `%${term}%`);
+        const term = String(payload?.query || '').trim();
+        const rows = db
+          .prepare('SELECT id, title FROM hymns WHERE title LIKE ? OR lyrics_ar LIKE ? OR lyrics_en LIKE ? LIMIT 5')
+          .all(`%${term}%`, `%${term}%`, `%${term}%`);
         resultSummary = `Found ${rows.length} matching hymns locally.`;
       } else if (category === 'search_bible') {
         const db = getDb();
-        const term = payload?.query || '';
-        const rows = db.prepare('SELECT book_code, chapter, verse, text FROM bible_verses WHERE text LIKE ? LIMIT 5').all(`%${term}%`);
+        const term = String(payload?.query || '').trim();
+        const rows = db
+          .prepare(
+            `SELECT v.book_code, b.name_ar, b.name_en, v.chapter, v.verse, v.text
+             FROM verses v
+             JOIN books b ON b.id = v.book_id
+             WHERE v.text LIKE ?
+             LIMIT 5`
+          )
+          .all(`%${term}%`);
         resultSummary = `Found ${rows.length} matching Bible verses locally.`;
       } else if (category === 'add_service_playlist') {
-        resultSummary = `Added item to service playlist successfully.`;
+        resultSummary = 'Added item to service playlist successfully.';
       }
       res.json({ success: true, actionId, resultSummary });
     } catch (err: any) {
@@ -2868,6 +2909,7 @@ async function startServer() {
       res.status(404).json({ error: 'Snapshot not found' });
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.download(abs, path.basename(abs));
   });
 
@@ -3026,6 +3068,23 @@ async function startServer() {
   });
 
   registerStudioRoutes(app);
+
+  // Structured JSON error handler for Multer/upload & body-parser errors
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!err) {
+      next();
+      return;
+    }
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : Number(err.status || 400);
+    res.status(status >= 400 && status < 600 ? status : 400).json({
+      error: err.message || 'Request processing error',
+    });
+  });
+
+  // Unmatched /api/* routes (including path-normalized traversal probes) must return JSON 404, never SPA HTML
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
 
   // --- Strict Offline Model & WASM Vendor Static Serving (never fall through to SPA HTML) ---
   const publicModelsDir = path.resolve(process.cwd(), 'public', 'models');

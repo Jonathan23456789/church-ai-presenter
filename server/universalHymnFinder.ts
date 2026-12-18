@@ -668,12 +668,7 @@ async function searchSilkRoadProvider(query: string): Promise<{ status: Provider
   const start = Date.now();
   try {
     const apiUrl = `https://silkroadhymns.org/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=8`;
-    const res = await fetch(apiUrl, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const status = res.status;
-    const text = await res.text();
+    const { status, text } = await fetchText(apiUrl);
     if (status >= 400) {
       return {
         status: {
@@ -766,15 +761,11 @@ export async function extractHymnFromPageUrl(
   const urlStr = safeUrl.toString();
   const host = safeUrl.hostname.toLowerCase();
 
-  // Silk Road Hymns WP REST API fast path
-  if (host.includes('silkroadhymns.org') || providerHint === 'silk_road') {
+  // Silk Road Hymns WP REST API fast path (only when target hostname is verified silkroadhymns.org)
+  if (host === 'silkroadhymns.org' || host === 'www.silkroadhymns.org') {
     const slug = safeUrl.pathname.replace(/\/$/, '').split('/').pop() || '';
     if (slug) {
-      const apiFetch = await fetch(`https://silkroadhymns.org/wp-json/wp/v2/pages?slug=${encodeURIComponent(slug)}`, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      const apiRes = { status: apiFetch.status, text: await apiFetch.text() };
+      const apiRes = await fetchText(`https://silkroadhymns.org/wp-json/wp/v2/pages?slug=${encodeURIComponent(slug)}`);
       if (apiRes.status === 200) {
         const pages = JSON.parse(apiRes.text) as Array<{
           id: number;

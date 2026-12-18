@@ -422,11 +422,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              <label htmlFor="settings-ai-mode-select" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
                 {isAr ? 'المزود النشط' : 'Active AI Engine'}
               </label>
               <select
+                id="settings-ai-mode-select"
                 data-testid="settings-ai-mode-select"
+                aria-label={isAr ? 'المزود النشط' : 'Active AI Engine'}
                 value={aiMode === 'hybrid' ? 'offline' : aiMode}
                 onChange={(e) => {
                   const next = e.target.value as AIMode;
@@ -461,11 +463,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              <label htmlFor="settings-ai-model-select" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
                 {isAr ? 'النموذج المحدد' : 'Selected Model'}
               </label>
               <select
+                id="settings-ai-model-select"
                 data-testid="settings-ai-model-select"
+                aria-label={isAr ? 'النموذج المحدد' : 'Selected Model'}
                 value={effectiveModel}
                 onChange={(e) => onChangeAIModel?.(e.target.value)}
                 disabled={models.length <= 1}
@@ -870,12 +874,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Role-Based Access Control (RBAC) */}
         <div className="pt-4 border-t border-[var(--border-hairline)] space-y-2.5">
-          <label className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+          <label htmlFor="settings-role-select" className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
             <Shield className="w-4 h-4 text-[var(--accent-ink)]" />
             <span>{isAr ? 'دور وصلاحية المشغل (RBAC)' : 'Operator Role (RBAC)'}</span>
           </label>
           <select
+            id="settings-role-select"
             data-testid="settings-role-select"
+            aria-label={isAr ? 'دور وصلاحية المشغل (RBAC)' : 'Operator Role (RBAC)'}
             value={userRole}
             onChange={(e) => onChangeUserRole?.(e.target.value as AgentRoleKey)}
             className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"

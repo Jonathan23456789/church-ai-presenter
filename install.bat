@@ -22,16 +22,25 @@ if errorlevel 1 (
 
 echo [2/4] Building frontend production bundle...
 call npm run build
+if errorlevel 1 (
+  echo [ERROR] npm run build failed.
+  pause
+  exit /b 1
+)
 
-where python >nul 2>nul
-if %errorlevel%==0 (
+set PY_CMD=
+where python >nul 2>nul && set PY_CMD=python
+if not defined PY_CMD (
+  where py >nul 2>nul && set PY_CMD=py -3
+)
+if defined PY_CMD (
   echo [3/4] Verifying complete 66-book Bible database...
-  python scripts\verify_bible.py
+  %PY_CMD% scripts\verify_bible.py
   if errorlevel 1 (
     echo [INFO] Importing Bible and Hymns into SQLite...
-    python scripts\download_bible.py
-    python scripts\import_hymns.py
-    python scripts\verify_bible.py
+    %PY_CMD% scripts\download_bible.py
+    %PY_CMD% scripts\import_hymns.py
+    %PY_CMD% scripts\verify_bible.py
   )
 ) else (
   echo [3/4] Python not detected - using pre-built SQLite database in data\database\church_presenter.db
