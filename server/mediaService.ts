@@ -6,6 +6,11 @@ import { promisify } from 'node:util';
 import { getDb } from './db';
 import { parsePptxOrPptFile } from './pptxParser';
 import {
+  computeFileSha256,
+  extractDocxPreviewText,
+  generateVideoPosterWithFfmpeg,
+} from './mediaImport/fileSecurity';
+import {
   convertSrtToVtt,
   filterMediaItems,
   getExtensionLower,
@@ -18,8 +23,11 @@ import type {
   MediaItem,
   MediaPlaylist,
   MediaPlaylistItem,
+  MediaProviderId,
   MediaSearchFilters,
+  MediaSourceMetadata,
   MediaStorageStats,
+  MediaStorageStatus,
   MediaType,
   PptxDeck,
 } from '../src/shared/types';
@@ -200,6 +208,17 @@ function mapMediaRow(row: Record<string, any>, includePptxDeck = false): MediaIt
     }
   }
 
+  let sourceMeta: MediaSourceMetadata = {};
+  if (row.source_metadata_json) {
+    try {
+      sourceMeta = JSON.parse(String(row.source_metadata_json)) as MediaSourceMetadata;
+    } catch {
+      sourceMeta = {};
+    }
+  }
+  const storageStatus = (row.storage_status || 'local') as MediaStorageStatus;
+  const externalThumb = row.external_thumbnail_url ? String(row.external_thumbnail_url) : null;
+
   return {
     id,
     title: String(row.title || ''),
@@ -224,13 +243,38 @@ function mapMediaRow(row: Record<string, any>, includePptxDeck = false): MediaIt
     last_opened_at: row.last_opened_at ? String(row.last_opened_at) : null,
     created_at: String(row.created_at || ''),
     updated_at: String(row.updated_at || ''),
-    stream_url: `/api/media/${id}/stream`,
-    playable_url: row.playable_path ? `/api/media/${id}/stream?playable=1` : `/api/media/${id}/stream`,
-    download_url: `/api/media/${id}/download`,
-    thumbnail_url: row.thumbnail_path ? `/api/media/${id}/thumbnail` : row.media_type === 'image' ? `/api/media/${id}/stream` : null,
+    stream_url: storageStatus === 'local' ? `/api/media/${id}/stream` : '',
+    playable_url:
+      storageStatus === 'local'
+        ? row.playable_path
+          ? `/api/media/${id}/stream?playable=1`
+          : `/api/media/${id}/stream`
+        : row.embed_url
+        ? String(row.embed_url)
+        : '',
+    download_url: storageStatus === 'local' ? `/api/media/${id}/download` : '',
+    thumbnail_url: row.thumbnail_path
+      ? `/api/media/${id}/thumbnail`
+      : externalThumb || (storageStatus === 'local' && row.media_type === 'image' ? `/api/media/${id}/stream` : null),
     cover_url: row.cover_path ? `/api/media/${id}/cover` : null,
     subtitle_url: row.subtitle_path ? `/api/media/${id}/subtitle` : null,
     pptx_deck: pptxDeck,
+    source_url: row.source_url ? String(row.source_url) : '',
+    original_url: row.original_url ? String(row.original_url) : row.source_url ? String(row.source_url) : '',
+    provider: (row.provider || 'local') as MediaProviderId,
+    provider_content_id: row.provider_content_id ? String(row.provider_content_id) : '',
+    storage_status: storageStatus,
+    playback_strategy: (row.playback_strategy || undefined) as MediaItem['playback_strategy'],
+    compatibility_status: (row.compatibility_status || undefined) as MediaItem['compatibility_status'],
+    processing_status: (row.processing_status || 'ready') as MediaItem['processing_status'],
+    embed_url: row.embed_url ? String(row.embed_url) : '',
+    external_thumbnail_url: externalThumb,
+    creator: row.creator ? String(row.creator) : '',
+    content_hash: row.content_hash ? String(row.content_hash) : '',
+    owner_role: row.owner_role ? String(row.owner_role) : 'operator',
+    last_played_at: row.last_played_at ? String(row.last_played_at) : null,
+    last_error_json: row.last_error_json ? String(row.last_error_json) : '',
+    source_metadata: sourceMeta,
   };
 }
 
@@ -291,6 +335,14 @@ export async function ingestUploadedMediaFile(params: {
   category?: string;
   tags?: string[];
   description?: string;
+  sourceUrl?: string;
+  provider?: MediaProviderId;
+  storageStatus?: MediaStorageStatus;
+  creator?: string;
+  contentHash?: string;
+  ownerRole?: string;
+  sourceMetadata?: MediaSourceMetadata;
+  customTitle?: string;
 }): Promise<MediaItem> {
   ensureMediaDirs();
 
@@ -334,6 +386,8 @@ export async function ingestUploadedMediaFile(params: {
     let slideCount = 0;
     let pptxDeckJson = '';
     let playablePath = '';
+    let thumbnailPath = '';
+    const sourceMeta: MediaSourceMetadata = { ...(params.sourceMetadata || {}) };
     const relFilePath = path.relative(process.cwd(), absFilePath);
 
     if (validation.mediaType === 'image') {
@@ -363,6 +417,8 @@ export async function ingestUploadedMediaFile(params: {
         throw new Error('Corrupted or invalid PDF file: missing valid %PDF header/structure.');
       }
       slideCount = pdfMeta.pageCount;
+    } else if (validation.mediaType === 'document') {
+      sourceMeta.docxPreviewText = extractDocxPreviewText(absFilePath);
     } else if (validation.mediaType === 'video' || validation.mediaType === 'audio') {
       const probed = await probeMediaWithFfprobe(absFilePath);
       durationMs = probed.durationMs;
@@ -373,14 +429,22 @@ export async function ingestUploadedMediaFile(params: {
         const mp4Rel = await tryTranscodeMovToMp4(absFilePath, `${assetKey}.mp4`);
         if (mp4Rel) playablePath = mp4Rel;
       }
+      if (validation.mediaType === 'video') {
+        const posterPath = path.join(THUMBNAILS_DIR, `thumb_vid_${assetKey}.jpg`);
+        const okPoster = await generateVideoPosterWithFfmpeg(absFilePath, posterPath);
+        if (okPoster) thumbnailPath = path.relative(process.cwd(), posterPath);
+      }
     }
 
-    const baseTitle = params.originalFilename.replace(/\.[^.]+$/, '').trim() || params.originalFilename;
+    const contentHash = params.contentHash || (await computeFileSha256(absFilePath));
+    const baseTitle = params.customTitle?.trim() || params.originalFilename.replace(/\.[^.]+$/, '').trim() || params.originalFilename;
     const category = (params.category || '').trim() || (
       validation.mediaType === 'presentation'
         ? 'Sermon & Slides'
         : validation.mediaType === 'pdf'
         ? 'Documents & PDF'
+        : validation.mediaType === 'document'
+        ? 'Documents'
         : validation.mediaType === 'image'
         ? 'Graphics'
         : validation.mediaType === 'video'
@@ -395,9 +459,10 @@ export async function ingestUploadedMediaFile(params: {
       .prepare(
         `INSERT INTO media_items (
           title, original_filename, media_type, mime_type, file_ext, file_size,
-          file_path, playable_path, folder_id, category, tags_json, description,
-          duration_ms, width, height, slide_count, pptx_deck_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          file_path, playable_path, thumbnail_path, folder_id, category, tags_json, description,
+          duration_ms, width, height, slide_count, pptx_deck_json,
+          source_url, provider, storage_status, processing_status, creator, content_hash, owner_role, source_metadata_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?)`
       )
       .run(
         baseTitle,
@@ -408,6 +473,7 @@ export async function ingestUploadedMediaFile(params: {
         fs.statSync(absFilePath).size,
         relFilePath,
         playablePath,
+        thumbnailPath,
         folderId,
         category,
         JSON.stringify(tags),
@@ -416,7 +482,14 @@ export async function ingestUploadedMediaFile(params: {
         width,
         height,
         slideCount,
-        pptxDeckJson
+        pptxDeckJson,
+        params.sourceUrl || '',
+        params.provider || 'local',
+        params.storageStatus || 'local',
+        params.creator || '',
+        contentHash,
+        params.ownerRole || 'operator',
+        JSON.stringify(sourceMeta)
       );
 
     return getMediaById(Number(res.lastInsertRowid))!;
@@ -583,6 +656,117 @@ export function updateMediaPlaybackProgress(id: number, positionSec: number, dur
   }
 }
 
+const VALID_COMPATIBILITY_STATUSES = new Set<string>([
+  'READY_TO_IMPORT',
+  'READY_TO_EMBED',
+  'AUTHENTICATION_REQUIRED',
+  'RESTRICTED',
+  'EMBEDDING_DISABLED',
+  'UNSUPPORTED',
+  'TEMPORARILY_UNAVAILABLE',
+  'INVALID_URL',
+]);
+
+export function updateMediaPlaybackStatus(
+  id: number,
+  input: {
+    compatibilityStatus?: string;
+    error?: unknown;
+    markPlayed?: boolean;
+    clearError?: boolean;
+  }
+): MediaItem | null {
+  const db = getDb();
+  const row = db.prepare('SELECT id FROM media_items WHERE id = ?').get(id);
+  if (!row) return null;
+
+  const updates: string[] = ["updated_at = datetime('now')"];
+  const params: Array<string | number | null> = [];
+
+  if (input.compatibilityStatus && VALID_COMPATIBILITY_STATUSES.has(input.compatibilityStatus)) {
+    updates.push('compatibility_status = ?');
+    params.push(input.compatibilityStatus);
+  }
+  if (input.markPlayed) {
+    updates.push("last_played_at = datetime('now')");
+  }
+  if (input.clearError) {
+    updates.push("last_error_json = ''");
+  } else if (input.error !== undefined && input.error !== null) {
+    const serialized = JSON.stringify(input.error).slice(0, 2000);
+    updates.push('last_error_json = ?');
+    params.push(serialized);
+  }
+
+  params.push(id);
+  db.prepare(`UPDATE media_items SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+  return getMediaById(id);
+}
+
+export function updateMediaRecheckResult(
+  id: number,
+  input: {
+    compatibilityStatus?: string;
+    embedUrl?: string;
+    externalThumbnailUrl?: string | null;
+    providerContentId?: string | null;
+    playbackStrategy?: string;
+    title?: string;
+    warnings?: string[];
+  }
+): MediaItem | null {
+  const db = getDb();
+  const row = db.prepare('SELECT id, source_metadata_json, title FROM media_items WHERE id = ?').get(id) as
+    | { id: number; source_metadata_json: string; title: string }
+    | undefined;
+  if (!row) return null;
+
+  let meta: MediaSourceMetadata = {};
+  try {
+    meta = JSON.parse(row.source_metadata_json || '{}') as MediaSourceMetadata;
+  } catch {
+    meta = {};
+  }
+  if (input.warnings) {
+    meta.warnings = input.warnings;
+  }
+
+  const updates: string[] = ["updated_at = datetime('now')", 'source_metadata_json = ?'];
+  const params: Array<string | number | null> = [JSON.stringify(meta)];
+
+  if (input.compatibilityStatus && VALID_COMPATIBILITY_STATUSES.has(input.compatibilityStatus)) {
+    updates.push('compatibility_status = ?');
+    params.push(input.compatibilityStatus);
+    if (input.compatibilityStatus === 'READY_TO_EMBED' || input.compatibilityStatus === 'READY_TO_IMPORT') {
+      updates.push("last_error_json = ''");
+    }
+  }
+  if (input.embedUrl) {
+    updates.push('embed_url = ?');
+    params.push(input.embedUrl);
+  }
+  if (input.externalThumbnailUrl && /^https?:\/\//i.test(input.externalThumbnailUrl)) {
+    updates.push('external_thumbnail_url = ?');
+    params.push(input.externalThumbnailUrl);
+  }
+  if (input.providerContentId) {
+    updates.push('provider_content_id = ?');
+    params.push(input.providerContentId);
+  }
+  if (input.playbackStrategy) {
+    updates.push('playback_strategy = ?');
+    params.push(input.playbackStrategy);
+  }
+  if (input.title && /^YouTube Video \(|^Vimeo Video \(/i.test(row.title)) {
+    updates.push('title = ?');
+    params.push(input.title);
+  }
+
+  params.push(id);
+  db.prepare(`UPDATE media_items SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+  return getMediaById(id);
+}
+
 export function saveMediaThumbnail(id: number, dataUrlOrBuffer: string | Buffer): MediaItem {
   ensureMediaDirs();
   const db = getDb();
@@ -651,10 +835,13 @@ export function deleteMediaItem(id: number): void {
   const row = db.prepare('SELECT * FROM media_items WHERE id = ?').get(id) as Record<string, any> | undefined;
   if (!row) return;
 
-  for (const p of [row.file_path, row.playable_path, row.thumbnail_path, row.cover_path, row.subtitle_path]) {
-    const abs = resolveConfinedMediaPath(p);
-    if (abs && fs.existsSync(abs)) {
-      try { fs.unlinkSync(abs); } catch { /* ignore */ }
+  // Only delete local files on disk; deleting an external embed entry never modifies external platforms.
+  if (!row.storage_status || row.storage_status === 'local') {
+    for (const p of [row.file_path, row.playable_path, row.thumbnail_path, row.cover_path, row.subtitle_path]) {
+      const abs = resolveConfinedMediaPath(p);
+      if (abs && fs.existsSync(abs)) {
+        try { fs.unlinkSync(abs); } catch { /* ignore */ }
+      }
     }
   }
   db.prepare('DELETE FROM media_items WHERE id = ?').run(id);
@@ -676,6 +863,7 @@ export function getMediaStorageStats(): MediaStorageStats {
   const byType: MediaStorageStats['byType'] = {
     presentation: { count: 0, bytes: 0 },
     pdf: { count: 0, bytes: 0 },
+    document: { count: 0, bytes: 0 },
     image: { count: 0, bytes: 0 },
     video: { count: 0, bytes: 0 },
     audio: { count: 0, bytes: 0 },
@@ -689,6 +877,22 @@ export function getMediaStorageStats(): MediaStorageStats {
       totalFiles += Number(r.cnt);
       totalBytes += Number(r.bytes);
     }
+  }
+
+  const providerRows = db
+    .prepare('SELECT COALESCE(provider, \'local\') AS prov, COUNT(*) AS c FROM media_items GROUP BY prov')
+    .all() as Array<{ prov: string; c: number }>;
+  const byProvider: Record<string, number> = {};
+  for (const pr of providerRows) byProvider[pr.prov] = Number(pr.c);
+
+  const storageRows = db
+    .prepare('SELECT COALESCE(storage_status, \'local\') AS ss, COUNT(*) AS c FROM media_items GROUP BY ss')
+    .all() as Array<{ ss: string; c: number }>;
+  let localCount = 0;
+  let externalEmbedCount = 0;
+  for (const sr of storageRows) {
+    if (sr.ss === 'external_embed') externalEmbedCount += Number(sr.c);
+    else if (sr.ss === 'local') localCount += Number(sr.c);
   }
 
   const foldersCount = (db.prepare('SELECT COUNT(*) AS c FROM media_folders').get() as { c: number }).c;
@@ -708,6 +912,9 @@ export function getMediaStorageStats(): MediaStorageStats {
   return {
     totalFiles,
     totalBytes,
+    localCount,
+    externalEmbedCount,
+    byProvider,
     byType,
     foldersCount,
     favoritesCount,

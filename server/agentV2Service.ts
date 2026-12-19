@@ -8,6 +8,9 @@ import {
 } from './bibleService';
 import { getHymnById } from './hymnService';
 import { deleteMediaItem, getMediaById, listMediaItems, updateMediaItem } from './mediaService';
+import { analyzeMediaUrl, executeMediaUrlImport } from './mediaImport/importService';
+import { formatDurationClock } from '../src/shared/mediaUtils';
+import { clampPlaybackSpeed, getProviderCapabilities } from '../src/shared/playbackEngine';
 import {
   addPlaylistCue,
   applyPresentationTemplateToLive,
@@ -16,6 +19,7 @@ import {
   controlStageTimer,
   editLiveSlideText,
   editPreviewSlideText,
+  getVideoPlaybackStateSummary,
   insertSlideAfterCurrent,
   deleteSlideAtIndex,
   reorderSlideIndex,
@@ -43,6 +47,7 @@ import {
   previewMediaItem,
   removePlaylistCue,
   restoreFullSnapshot,
+  sendPreviewToSecondary,
   updatePresentationControls,
   updateSettings,
   updateStageDisplayState,
@@ -139,7 +144,11 @@ export const AGENT_ACTION_REGISTRY: AgentActionRegistryEntry[] = [
   { tool: 'search_media', category: 'search_media', titleAr: 'البحث في الوسائط والعروض', titleEn: 'Search Media & PPTX', descriptionAr: 'البحث في الصور والفيديو والصوت وملفات PowerPoint.', descriptionEn: 'Search local media and PPTX slide decks.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query'] },
   { tool: 'open_media_item', category: 'open_files', titleAr: 'فتح وسائط في المعاينة', titleEn: 'Preview Media', descriptionAr: 'معاينة ملف صورة أو فيديو أو PPTX.', descriptionEn: 'Load media or PPTX in Preview.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['mediaId', 'slideIndex'] },
   { tool: 'display_media', category: 'change_presentation', titleAr: 'عرض وسائط للجمهور', titleEn: 'Display Media Live', descriptionAr: 'بث الصورة أو الفيديو أو العرض على البروجكتور.', descriptionEn: 'Present media item live.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['mediaId', 'slideIndex'] },
-  { tool: 'control_media_playback', category: 'play_video', titleAr: 'التحكم في تشغيل الفيديو/الصوت', titleEn: 'Control Media Playback', descriptionAr: 'تشغيل أو إيقاف مؤقت أو كتم الصوت.', descriptionEn: 'Play, pause, or seek active media.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['playing', 'seekToSec', 'muted'] },
+  { tool: 'inspect_media_url', category: 'search_media', titleAr: 'فحص رابط فيديو خارجي', titleEn: 'Inspect Media URL', descriptionAr: 'التحقق من أمان الرابط وتحديد المزود والقدرات المدعومة.', descriptionEn: 'Validate URL security, identify provider, and detect playback capabilities.', riskLevel: 'safe', supportsUndo: false, offline: false, payloadFields: ['url'] },
+  { tool: 'prepare_video_from_url', category: 'open_files', titleAr: 'تجهيز فيديو من رابط في المعاينة', titleEn: 'Prepare Video from URL', descriptionAr: 'تحليل الرابط وحفظه في المكتبة ثم فتحه في شاشة المعاينة.', descriptionEn: 'Analyze, import, and load external video into Preview.', riskLevel: 'moderate', supportsUndo: true, offline: false, payloadFields: ['url', 'title'] },
+  { tool: 'present_video_from_url', category: 'change_presentation', titleAr: 'عرض فيديو من رابط للجمهور', titleEn: 'Present Video from URL', descriptionAr: 'تحليل الرابط وحفظه ثم عرضه مباشرة على البروجكتور.', descriptionEn: 'Analyze, import, and present video live on Projector.', riskLevel: 'high', supportsUndo: true, offline: false, payloadFields: ['url', 'title'] },
+  { tool: 'control_media_playback', category: 'play_video', titleAr: 'التحكم في تشغيل الفيديو/الصوت', titleEn: 'Control Media Playback', descriptionAr: 'تشغيل، إيقاف مؤقت، إيقاف كامل، إعادة، تقديم/ترجيع، صوت، كتم، وسرعة التشغيل.', descriptionEn: 'Play, pause, stop, replay, seek, adjust volume/mute, or change speed.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['playing', 'stop', 'replay', 'seekToSec', 'seekDeltaSec', 'seekPercent', 'volume', 'volumeDelta', 'muted', 'playbackRate', 'loop'] },
+  { tool: 'get_video_playback_state', category: 'read_documents', titleAr: 'معرفة حالة تشغيل الفيديو', titleEn: 'Get Video Playback State', descriptionAr: 'قراءة حالة الفيديو النشط والوقت الحالي والمدة والصوت والسرعة.', descriptionEn: 'Report active video state, timestamp, duration, volume, and speed.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
   { tool: 'navigate_slide', category: 'navigate_slides', titleAr: 'تنقل الشرائح التالي/السابق', titleEn: 'Navigate Slides', descriptionAr: 'التحرك بين شرائح العرض النشط.', descriptionEn: 'Step forward or backward in active deck.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['delta'] },
   { tool: 'goto_slide', category: 'navigate_slides', titleAr: 'الانتقال لمقطع أو شريحة محددة', titleEn: 'Jump to Slide/Stanza', descriptionAr: 'القفز إلى القرار أو مقطع معين.', descriptionEn: 'Jump directly to chorus or numbered stanza.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['index', 'stanzaTarget'] },
   { tool: 'control_presentation', category: 'change_presentation', titleAr: 'التحكم في شاشة العرض', titleEn: 'Control Audience Screen', descriptionAr: 'إظهار/إخفاء العرض أو الشاشة السوداء.', descriptionEn: 'Toggle live screen, hide, or black screen.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['isPresenting', 'isBlackScreen', 'isBlankScreen', 'isFrozen'] },
@@ -507,6 +516,8 @@ const READ_ONLY_TOOLS = new Set<AgentToolName>([
   'search_hymns',
   'search_hymns_online',
   'search_media',
+  'inspect_media_url',
+  'get_video_playback_state',
   'search_unified',
   'translate_text',
   'get_analytics_report',
@@ -1124,20 +1135,151 @@ export async function executeAgentActionV2(params: {
         const item = getMediaById(mediaId);
         if (!item) throw new Error('Media item not found');
         undoId = createUndoSnapshot(`Display media ${item.title}`);
-        presentMediaItem(item, Number(payload.slideIndex || 0), 'agent-v2');
-        resultSummary = `تم عرض "${item.title}" على شاشة الجمهور.`;
-        data = { mediaId: item.id, activeTitle: item.title };
+        if (payload.targetDisplay === 'secondary') {
+          previewMediaItem(item, Number(payload.slideIndex || 0));
+          sendPreviewToSecondary();
+          resultSummary = `تم عرض "${item.title}" على الشاشة الثانية.`;
+          data = { mediaId: item.id, activeTitle: item.title, targetDisplay: 'secondary' };
+        } else {
+          presentMediaItem(item, Number(payload.slideIndex || 0), 'agent-v2');
+          resultSummary = `تم عرض "${item.title}" على شاشة الجمهور.`;
+          data = { mediaId: item.id, activeTitle: item.title, targetDisplay: 'primary' };
+        }
+        break;
+      }
+
+      case 'inspect_media_url': {
+        const rawUrl = String(payload.url || '').trim();
+        if (!rawUrl) throw new Error('Media URL is required');
+        const analysis = await analyzeMediaUrl(rawUrl);
+        if (!analysis.ok) {
+          throw new Error(analysis.errorMessage || 'Invalid or unsupported media URL');
+        }
+        const caps = getProviderCapabilities(analysis.provider, analysis.playbackStrategy, { isLocalFile: false });
+        data = { analysis, capabilities: caps };
+        resultSummary = `تم فحص الرابط بنجاح: ${analysis.title || rawUrl} (${analysis.provider}, ${analysis.compatibilityStatus}).`;
+        break;
+      }
+
+      case 'prepare_video_from_url': {
+        const rawUrl = String(payload.url || '').trim();
+        if (!rawUrl) throw new Error('Media URL is required');
+        const imported = await executeMediaUrlImport({
+          url: rawUrl,
+          customTitle: payload.title ? String(payload.title) : undefined,
+          category: 'Online Videos',
+          allowDuplicate: false,
+        });
+        if (!imported.item) {
+          throw new Error(imported.job?.error_message || 'Failed to prepare video from URL');
+        }
+        undoId = createUndoSnapshot(`Prepare video ${imported.item.title}`);
+        previewMediaItem(imported.item, 0);
+        const caps = getProviderCapabilities(imported.item.provider, imported.item.playback_strategy, {
+          isLocalFile: imported.item.storage_status === 'local',
+        });
+        data = { mediaId: imported.item.id, title: imported.item.title, provider: imported.item.provider, capabilities: caps };
+        resultSummary = `تم تجهيز الفيديو "${imported.item.title}" (${imported.item.provider}) في شاشة المعاينة.`;
+        break;
+      }
+
+      case 'present_video_from_url': {
+        const rawUrl = String(payload.url || '').trim();
+        if (!rawUrl) throw new Error('Media URL is required');
+        const imported = await executeMediaUrlImport({
+          url: rawUrl,
+          customTitle: payload.title ? String(payload.title) : undefined,
+          category: 'Online Videos',
+          allowDuplicate: false,
+        });
+        if (!imported.item) {
+          throw new Error(imported.job?.error_message || 'Failed to present video from URL');
+        }
+        undoId = createUndoSnapshot(`Present video ${imported.item.title}`);
+        if (payload.targetDisplay === 'secondary') {
+          previewMediaItem(imported.item, 0);
+          sendPreviewToSecondary();
+        } else {
+          presentMediaItem(imported.item, 0, 'agent-v2-video-url');
+        }
+        const caps = getProviderCapabilities(imported.item.provider, imported.item.playback_strategy, {
+          isLocalFile: imported.item.storage_status === 'local',
+        });
+        data = {
+          mediaId: imported.item.id,
+          activeTitle: imported.item.title,
+          provider: imported.item.provider,
+          targetDisplay: payload.targetDisplay === 'secondary' ? 'secondary' : 'primary',
+          capabilities: caps,
+        };
+        resultSummary =
+          payload.targetDisplay === 'secondary'
+            ? `تم عرض الفيديو "${imported.item.title}" (${imported.item.provider}) على الشاشة الثانية.`
+            : `تم عرض الفيديو "${imported.item.title}" (${imported.item.provider}) على البروجكتور.`;
+        break;
+      }
+
+      case 'get_video_playback_state': {
+        const summary = getVideoPlaybackStateSummary();
+        data = summary;
+        if (!summary.hasActiveMedia) {
+          resultSummary = 'لا يوجد فيديو أو صوت نشط على شاشة العرض حالياً.';
+        } else {
+          resultSummary = `الفيديو النشط: "${summary.activeTitle}" — الحالة: ${summary.playing ? 'يعمل' : 'متوقف مؤقتاً'}، الوقت: ${formatDurationClock(summary.currentTimeSec)} / ${formatDurationClock(summary.durationSec)}، الصوت: ${summary.muted ? 'مكتوم' : `${summary.volumePct}%`}، السرعة: ${summary.playbackRate}x.`;
+        }
         break;
       }
 
       case 'control_media_playback': {
+        const before = getVideoPlaybackStateSummary();
+        if (!before.hasActiveMedia) {
+          throw new Error('لا يوجد فيديو نشط للتحكم فيه. افتح فيديو أولاً أو اذكر رابطه.');
+        }
         undoId = createUndoSnapshot('Media playback control');
+        let nextRate: number | undefined;
+        if (typeof payload.playbackRate === 'number' && Number.isFinite(payload.playbackRate)) {
+          nextRate = clampPlaybackSpeed(payload.playbackRate);
+        } else if (payload.speedDelta === 'faster') {
+          nextRate = clampPlaybackSpeed((before.playbackRate || 1) + 0.25);
+        } else if (payload.speedDelta === 'slower') {
+          nextRate = clampPlaybackSpeed((before.playbackRate || 1) - 0.25);
+        } else if (payload.speedDelta === 'normal') {
+          nextRate = 1;
+        }
         controlLiveVideo({
           playing: typeof payload.playing === 'boolean' ? payload.playing : undefined,
+          stop: Boolean(payload.stop),
+          replay: Boolean(payload.replay),
           seekToSec: typeof payload.seekToSec === 'number' ? payload.seekToSec : undefined,
+          seekDeltaSec: typeof payload.seekDeltaSec === 'number' ? payload.seekDeltaSec : undefined,
+          seekPercent: typeof payload.seekPercent === 'number' ? payload.seekPercent : undefined,
+          volume: typeof payload.volume === 'number' ? payload.volume : undefined,
+          volumeDelta: typeof payload.volumeDelta === 'number' ? payload.volumeDelta : undefined,
           muted: typeof payload.muted === 'boolean' ? payload.muted : undefined,
+          loop: typeof payload.loop === 'boolean' ? payload.loop : undefined,
+          playbackRate: nextRate,
         });
-        resultSummary = payload.playing === false ? 'تم إيقاف تشغيل الوسائط مؤقتاً.' : 'تم تشغيل الوسائط المباشرة.';
+        const after = getVideoPlaybackStateSummary();
+        data = after;
+        if (payload.stop) {
+          resultSummary = `تم إيقاف "${after.activeTitle}" والعودة إلى البداية.`;
+        } else if (payload.replay) {
+          resultSummary = `تمت إعادة تشغيل "${after.activeTitle}" من البداية.`;
+        } else if (typeof payload.seekDeltaSec === 'number' || typeof payload.seekToSec === 'number' || typeof payload.seekPercent === 'number') {
+          resultSummary = `تم الانتقال إلى ${formatDurationClock(after.currentTimeSec)} في "${after.activeTitle}".`;
+        } else if (nextRate !== undefined) {
+          resultSummary = `تم ضبط سرعة التشغيل على ${after.playbackRate}x.`;
+        } else if (typeof payload.loop === 'boolean') {
+          resultSummary = after.loop
+            ? `تم تفعيل تكرار "${after.activeTitle}".`
+            : `تم إيقاف تكرار "${after.activeTitle}".`;
+        } else if (typeof payload.muted === 'boolean') {
+          resultSummary = after.muted ? 'تم كتم صوت الفيديو.' : 'تم إلغاء كتم صوت الفيديو.';
+        } else if (typeof payload.volume === 'number' || typeof payload.volumeDelta === 'number') {
+          resultSummary = `تم ضبط مستوى الصوت على ${after.volumePct}%.`;
+        } else {
+          resultSummary = after.playing ? `تم تشغيل "${after.activeTitle}".` : `تم إيقاف "${after.activeTitle}" مؤقتاً.`;
+        }
         break;
       }
 
@@ -3079,7 +3221,43 @@ export async function planAgentTaskV2(params: {
     const activeOnline = sessionCtx?.activeOnlineHymn || getActiveUniversalResult();
     const activeBible = contextUsed.activeBibleContext;
     const firstCand = sessionCtx?.lastCandidates?.[0];
-    if (activeOnline && (activeOnline.slides?.length || activeOnline.sourceUrl)) {
+    const videoSummary = getVideoPlaybackStateSummary();
+    const targetMediaId = videoSummary.previewMediaId || (parsed.targetDisplay === 'secondary' ? videoSummary.mediaId : undefined);
+    const targetMediaTitle = videoSummary.previewMediaId
+      ? videoSummary.previewTitle
+      : videoSummary.activeTitle;
+    if ((videoSummary.hasPreviewMedia && videoSummary.previewMediaId) || (parsed.targetDisplay === 'secondary' && videoSummary.hasActiveMedia && targetMediaId)) {
+      const toSecondary = parsed.targetDisplay === 'secondary';
+      pushAction({
+        id: `${taskId}_disp_prev_media`,
+        tool: 'display_media',
+        category: 'change_presentation',
+        titleAr: toSecondary
+          ? `عرض "${targetMediaTitle || 'الفيديو'}" على الشاشة الثانية`
+          : `عرض "${targetMediaTitle || 'الفيديو'}" على البروجكتور`,
+        titleEn: toSecondary
+          ? `Present "${targetMediaTitle || 'Media'}" on Secondary Screen`
+          : `Present "${targetMediaTitle || 'Media'}" Live`,
+        descriptionAr: toSecondary
+          ? 'بث الوسائط المُجهزة في المعاينة إلى الشاشة الثانية.'
+          : 'بث الوسائط المُجهزة في المعاينة إلى شاشة الجمهور.',
+        descriptionEn: toSecondary
+          ? 'Project prepared Preview media onto Secondary display.'
+          : 'Project prepared Preview media onto Audience display.',
+        payload: {
+          mediaId: targetMediaId,
+          slideIndex: 0,
+          targetDisplay: toSecondary ? 'secondary' : 'primary',
+        },
+        confidence: 0.96,
+      });
+      responseAr = toSecondary
+        ? `جاهز لعرض **"${targetMediaTitle || 'الفيديو'}"** على الشاشة الثانية الآن.`
+        : `جاهز لعرض **"${targetMediaTitle || 'الفيديو'}"** على شاشة البروجكتور الآن.`;
+      responseEn = toSecondary
+        ? `Ready to present **"${targetMediaTitle || 'Media'}"** on the Secondary screen.`
+        : `Ready to present **"${targetMediaTitle || 'Media'}"** on the Projector.`;
+    } else if (activeOnline && (activeOnline.slides?.length || activeOnline.sourceUrl)) {
       pushAction({
         id: `${taskId}_disp_online_hymn`,
         tool: 'present_online_hymn',
@@ -3448,21 +3626,165 @@ export async function planAgentTaskV2(params: {
     });
     responseAr = 'تم تجهيز أمر التحكم في شاشة العرض.';
     responseEn = 'Prepared presentation display control action.';
-  } else if (parsed.kind === 'media_playback_control') {
-    const cat = contextUsed.activeItemType === 'audio' ? 'play_audio' : 'play_video';
+  } else if (parsed.kind === 'video_url_request' && parsed.extractedUrl) {
+    const isInspectOnly =
+      /(افحص|تحقق|حلل|شوف الرابط|\binspect\b|\banalyze\b|\bcheck\b)/i.test(parsed.cleanSearchText) &&
+      !parsed.wantsLiveDisplay;
+    if (isInspectOnly) {
+      pushAction({
+        id: `${taskId}_inspect_url`,
+        tool: 'inspect_media_url',
+        category: 'search_media',
+        titleAr: 'فحص رابط الفيديو',
+        titleEn: 'Inspect Video URL',
+        descriptionAr: `التحقق من أمان الرابط والمزود والقدرات: ${parsed.extractedUrl}`,
+        descriptionEn: `Validate URL security, provider, and capabilities: ${parsed.extractedUrl}`,
+        payload: { url: parsed.extractedUrl },
+        confidence: parsed.confidence,
+      });
+      responseAr = 'جاهز لفحص الرابط وتحديد المزود والقدرات المدعومة.';
+      responseEn = 'Ready to inspect the video URL and detect supported controls.';
+    } else if (parsed.wantsLiveDisplay) {
+      const toSecondary = parsed.targetDisplay === 'secondary';
+      pushAction({
+        id: `${taskId}_present_url`,
+        tool: 'present_video_from_url',
+        category: 'change_presentation',
+        titleAr: toSecondary ? 'عرض الفيديو على الشاشة الثانية' : 'عرض الفيديو من الرابط مباشرة',
+        titleEn: toSecondary ? 'Present Video on Secondary Screen' : 'Present Video from URL',
+        descriptionAr: toSecondary
+          ? `استيراد وعرض الرابط على الشاشة الثانية: ${parsed.extractedUrl}`
+          : `استيراد وعرض الرابط على البروجكتور: ${parsed.extractedUrl}`,
+        descriptionEn: toSecondary
+          ? `Import and present URL on Secondary display: ${parsed.extractedUrl}`
+          : `Import and present URL live on Projector: ${parsed.extractedUrl}`,
+        payload: {
+          url: parsed.extractedUrl,
+          targetDisplay: toSecondary ? 'secondary' : 'primary',
+        },
+        confidence: parsed.confidence,
+      });
+      responseAr = toSecondary
+        ? 'جاهز لتحليل الرابط وعرض الفيديو على الشاشة الثانية بعد التأكيد.'
+        : 'جاهز لتحليل الرابط وعرض الفيديو على البروجكتور بعد التأكيد.';
+      responseEn = toSecondary
+        ? 'Ready to prepare and present the video on the Secondary screen.'
+        : 'Ready to prepare and present the video on the Projector.';
+    } else {
+      pushAction({
+        id: `${taskId}_prepare_url`,
+        tool: 'prepare_video_from_url',
+        category: 'open_files',
+        titleAr: 'تجهيز الفيديو في المعاينة',
+        titleEn: 'Prepare Video in Preview',
+        descriptionAr: `تحليل الرابط وتجهيزه في شاشة المعاينة: ${parsed.extractedUrl}`,
+        descriptionEn: `Analyze and load video into Preview: ${parsed.extractedUrl}`,
+        payload: { url: parsed.extractedUrl },
+        confidence: parsed.confidence,
+      });
+      responseAr = 'جاهز لتجهيز الفيديو من الرابط في شاشة المعاينة.';
+      responseEn = 'Ready to prepare the video URL in Preview.';
+    }
+  } else if (parsed.kind === 'video_playback_status') {
     pushAction({
-      id: `${taskId}_media_ctrl`,
-      tool: 'control_media_playback',
-      category: cat,
-      titleAr: parsed.mediaAction === 'pause' ? 'إيقاف التشغيل مؤقتاً' : 'تشغيل الوسائط',
-      titleEn: parsed.mediaAction === 'pause' ? 'Pause Playback' : 'Play Media',
-      descriptionAr: 'التحكم في تشغيل الفيديو/الصوت المباشر',
-      descriptionEn: 'Control active video/audio playback',
-      payload: { playing: parsed.mediaAction !== 'pause' },
+      id: `${taskId}_video_status`,
+      tool: 'get_video_playback_state',
+      category: 'read_documents',
+      titleAr: 'قراءة حالة تشغيل الفيديو',
+      titleEn: 'Read Video Playback State',
+      descriptionAr: 'معرفة الوقت الحالي والمدة والحالة ومستوى الصوت والسرعة.',
+      descriptionEn: 'Check active video time, duration, state, volume, and speed.',
+      payload: {},
       confidence: parsed.confidence,
     });
-    responseAr = parsed.mediaAction === 'pause' ? 'جاهز لإيقاف التشغيل.' : 'جاهز لاستئناف التشغيل.';
-    responseEn = parsed.mediaAction === 'pause' ? 'Ready to pause playback.' : 'Ready to resume playback.';
+    responseAr = 'جاري قراءة حالة الفيديو النشط.';
+    responseEn = 'Checking active video playback status.';
+  } else if (parsed.kind === 'media_playback_control') {
+    const summary = getVideoPlaybackStateSummary();
+    if (!summary.hasActiveMedia && parsed.mediaTarget !== 'hymn') {
+      if (summary.hasPreviewMedia && summary.previewMediaId) {
+        if (parsed.mediaAction === 'play') {
+          pushAction({
+            id: `${taskId}_disp_prev_play`,
+            tool: 'display_media',
+            category: 'change_presentation',
+            titleAr: `عرض وتشغيل "${summary.previewTitle || 'الفيديو'}" على البروجكتور`,
+            titleEn: `Present & Play "${summary.previewTitle || 'Media'}"`,
+            descriptionAr: 'الفيديو جاهز في المعاينة؛ عرضه مباشرة للجمهور.',
+            descriptionEn: 'Video is prepared in Preview; project it live on Projector.',
+            payload: { mediaId: summary.previewMediaId, slideIndex: 0 },
+            confidence: 0.92,
+          });
+          responseAr = `الفيديو "${summary.previewTitle}" مُجهز في المعاينة — جاهز لعرضه وتشغيله على البروجكتور بعد التأكيد.`;
+          responseEn = `Video "${summary.previewTitle}" is in Preview — ready to project and play live after confirmation.`;
+        } else {
+          responseAr = `الفيديو "${summary.previewTitle}" مُجهز في المعاينة فقط ولم يُعرض على البروجكتور بعد. قل "اعرضه" أولاً للتحكم في التشغيل المباشر.`;
+          responseEn = `Video "${summary.previewTitle}" is only prepared in Preview and not live yet. Say "present it" first to control live playback.`;
+        }
+      } else {
+        responseAr = 'لا يوجد فيديو نشط أو مُجهز حالياً. أرسل رابط الفيديو أو اختر فيديو من المكتبة أولاً.';
+        responseEn = 'No active or prepared video is loaded right now. Share a video URL or select one from the Library first.';
+      }
+    } else {
+      const cat = contextUsed.activeItemType === 'audio' ? 'play_audio' : 'play_video';
+      const actionPayload: Record<string, unknown> = {};
+      let titleAr = 'التحكم في الفيديو';
+      let titleEn = 'Control Video';
+      if (parsed.mediaAction === 'stop') {
+        actionPayload.stop = true;
+        titleAr = 'إيقاف الفيديو بالكامل';
+        titleEn = 'Stop Video';
+      } else if (parsed.mediaAction === 'replay') {
+        actionPayload.replay = true;
+        titleAr = 'إعادة تشغيل الفيديو';
+        titleEn = 'Replay Video';
+      } else if (parsed.mediaAction === 'seek') {
+        if (typeof parsed.seekDeltaSec === 'number') actionPayload.seekDeltaSec = parsed.seekDeltaSec;
+        if (typeof parsed.seekToSec === 'number') actionPayload.seekToSec = parsed.seekToSec;
+        if (typeof parsed.seekPercent === 'number') actionPayload.seekPercent = parsed.seekPercent;
+        titleAr = 'الانتقال داخل الخط الزمني للفيديو';
+        titleEn = 'Seek Video Timeline';
+      } else if (parsed.mediaAction === 'mute') {
+        actionPayload.muted = true;
+        titleAr = 'كتم صوت الفيديو';
+        titleEn = 'Mute Video';
+      } else if (parsed.mediaAction === 'unmute') {
+        actionPayload.muted = false;
+        titleAr = 'إلغاء كتم صوت الفيديو';
+        titleEn = 'Unmute Video';
+      } else if (parsed.mediaAction === 'volume') {
+        if (typeof parsed.volumeLevel === 'number') actionPayload.volume = parsed.volumeLevel;
+        if (typeof parsed.volumeDelta === 'number') actionPayload.volumeDelta = parsed.volumeDelta;
+        titleAr = 'تعديل مستوى صوت الفيديو';
+        titleEn = 'Adjust Video Volume';
+      } else if (parsed.mediaAction === 'speed') {
+        if (typeof parsed.playbackRate === 'number') actionPayload.playbackRate = parsed.playbackRate;
+        if (parsed.speedDelta) actionPayload.speedDelta = parsed.speedDelta;
+        titleAr = 'تغيير سرعة تشغيل الفيديو';
+        titleEn = 'Change Playback Speed';
+      } else if (parsed.mediaAction === 'loop') {
+        actionPayload.loop = typeof parsed.loopEnabled === 'boolean' ? parsed.loopEnabled : !summary.loop;
+        titleAr = actionPayload.loop ? 'تفعيل تكرار الفيديو' : 'إيقاف تكرار الفيديو';
+        titleEn = actionPayload.loop ? 'Enable Video Loop' : 'Disable Video Loop';
+      } else {
+        actionPayload.playing = parsed.mediaAction !== 'pause';
+        titleAr = parsed.mediaAction === 'pause' ? 'إيقاف التشغيل مؤقتاً' : 'تشغيل الوسائط';
+        titleEn = parsed.mediaAction === 'pause' ? 'Pause Playback' : 'Play Media';
+      }
+      pushAction({
+        id: `${taskId}_media_ctrl`,
+        tool: 'control_media_playback',
+        category: cat,
+        titleAr,
+        titleEn,
+        descriptionAr: `تطبيق أمر "${titleAr}" على الفيديو النشط "${summary.activeTitle || 'Media'}"`,
+        descriptionEn: `Apply "${titleEn}" to active video "${summary.activeTitle || 'Media'}"`,
+        payload: actionPayload,
+        confidence: parsed.confidence,
+      });
+      responseAr = `تم تجهيز أمر: ${titleAr}.`;
+      responseEn = `Prepared command: ${titleEn}.`;
+    }
   } else if (parsed.kind === 'change_background') {
     pushAction({
       id: `${taskId}_bg`,

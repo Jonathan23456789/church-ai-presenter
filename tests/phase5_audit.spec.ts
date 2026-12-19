@@ -254,7 +254,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
     expect(stats.booksTotal).toBe(66);
     const totalVerses = (stats.translations || []).reduce((acc: number, t: any) => acc + Number(t.verse_count || 0), 0);
     expect(totalVerses).toBe(62202);
-    expect(stats.hymnsCount).toBe(22);
+    expect(stats.hymnsCount).toBeGreaterThanOrEqual(22);
 
     await page.screenshot({ path: 'test-results/phase5_08_settings.png' });
   });

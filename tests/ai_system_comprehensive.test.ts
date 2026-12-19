@@ -154,7 +154,7 @@ test('AI Architecture: Default offline mode, zero Hybrid mode, and zero silent C
 
 test('Security, RBAC (4 roles), Input Validation & Destructive Confirmation Gates', async () => {
   await withRestoredSettingsAndEnv(async () => {
-    assert.equal(AGENT_ACTION_REGISTRY.length, 52);
+    assert.equal(AGENT_ACTION_REGISTRY.length, 56);
 
     // 1. RBAC matrix checks
     assert.equal(checkRolePermissionForTool('viewer', 'search_bible', 'search_bible').allowed, true);

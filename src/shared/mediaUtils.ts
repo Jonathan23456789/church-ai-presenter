@@ -1,8 +1,9 @@
-import type { MediaItem, MediaSearchFilters, MediaType } from './types';
+import type { MediaItem, MediaSearchFilters, MediaType, MediaViewerKind } from './types';
 
 export const ALLOWED_MEDIA_EXTENSIONS: Record<MediaType, string[]> = {
   presentation: ['.pptx', '.ppt'],
   pdf: ['.pdf'],
+  document: ['.docx'],
   image: ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg'],
   video: ['.mp4', '.webm', '.mov', '.m4v', '.ogv'],
   audio: ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'],
@@ -27,6 +28,7 @@ export function classifyMediaType(filename: string, mimeType = ''): MediaType | 
   }
   const lowerMime = (mimeType || '').toLowerCase();
   if (lowerMime.includes('pdf')) return 'pdf';
+  if (lowerMime.includes('wordprocessingml.document')) return 'document';
   if (lowerMime.includes('presentation') || lowerMime.includes('powerpoint')) return 'presentation';
   if (lowerMime.startsWith('image/')) {
     if (lowerMime.includes('svg') || lowerMime.includes('png') || lowerMime.includes('jpeg') || lowerMime.includes('webp') || lowerMime.includes('gif')) {
@@ -44,6 +46,7 @@ export function inferCanonicalMimeType(ext: string, providedMime = ''): string {
     '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     '.ppt': 'application/vnd.ms-powerpoint',
     '.pdf': 'application/pdf',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.png': 'image/png',
@@ -97,8 +100,8 @@ export function validateMediaUploadCandidate(input: {
   if (!mediaType || (ext && !ALL_ALLOWED_EXTENSIONS.has(ext))) {
     return {
       ok: false,
-      errorAr: `صيغة الملف "${input.filename}" غير مدعومة. الصيغ المدعومة: PDF، PPTX/PPT، JPG/PNG/WEBP/GIF/SVG، MP4/WEBM/MOV، MP3/WAV/M4A/AAC/OGG/FLAC.`,
-      errorEn: `Unsupported file format for "${input.filename}". Supported: PDF, PPTX/PPT, JPG/PNG/WEBP/GIF/SVG, MP4/WEBM/MOV, MP3/WAV/M4A/AAC/OGG/FLAC.`,
+      errorAr: `صيغة الملف "${input.filename}" غير مدعومة. الصيغ المدعومة: PDF، DOCX، PPTX/PPT، JPG/PNG/WEBP/GIF/SVG، MP4/WEBM/MOV، MP3/WAV/M4A/AAC/OGG/FLAC.`,
+      errorEn: `Unsupported file format for "${input.filename}". Supported: PDF, DOCX, PPTX/PPT, JPG/PNG/WEBP/GIF/SVG, MP4/WEBM/MOV, MP3/WAV/M4A/AAC/OGG/FLAC.`,
     };
   }
   return {
@@ -108,6 +111,8 @@ export function validateMediaUploadCandidate(input: {
       ext ||
       (mediaType === 'pdf'
         ? '.pdf'
+        : mediaType === 'document'
+        ? '.docx'
         : mediaType === 'image'
         ? '.png'
         : mediaType === 'video'
@@ -199,6 +204,12 @@ export function filterMediaItems(items: MediaItem[], filters: MediaSearchFilters
     } else if (typeof filters.folderId === 'number') {
       if (item.folder_id !== filters.folderId) return false;
     }
+    if (filters.provider && filters.provider !== 'all' && (item.provider || 'local') !== filters.provider) {
+      return false;
+    }
+    if (filters.storageStatus && filters.storageStatus !== 'all' && (item.storage_status || 'local') !== filters.storageStatus) {
+      return false;
+    }
     if (filters.category && filters.category !== 'all' && item.category !== filters.category) {
       return false;
     }
@@ -233,6 +244,9 @@ export function filterMediaItems(items: MediaItem[], filters: MediaSearchFilters
         item.category,
         item.description,
         item.artist || '',
+        item.creator || '',
+        item.provider || 'local',
+        item.source_url || '',
         item.folder_name || '',
         ...item.tags,
         slideText,
@@ -293,3 +307,69 @@ export function decodeUploadedFilename(raw: string): string {
   }
 }
 
+/**
+ * Selects the canonical Universal Viewer for any Churchly MediaItem.
+ */
+export function selectViewerForMediaItem(item: Pick<MediaItem, 'media_type' | 'storage_status' | 'embed_url'>): MediaViewerKind {
+  if (item.storage_status === 'external_embed' && item.embed_url) {
+    if (item.media_type === 'presentation') return 'embed_presentation';
+    return 'embed_video';
+  }
+  if (item.storage_status === 'external_link') {
+    return 'fallback';
+  }
+  switch (item.media_type) {
+    case 'video':
+      return 'video';
+    case 'image':
+      return 'image';
+    case 'presentation':
+      return 'pptx';
+    case 'pdf':
+      return 'pdf';
+    case 'document':
+      return 'document';
+    case 'audio':
+      return 'audio';
+    default:
+      return 'fallback';
+  }
+}
+
+/**
+ * Allow only http:// or https:// URLs in browser href/src bindings to prevent javascript:/data: XSS.
+ */
+export function sanitizeExternalHttpUrlForBrowser(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Split multi-line pasted URL input into deduplicated trimmed URL candidates (max 10).
+ */
+export function extractUrlsFromText(input: string, maxUrls = 10): string[] {
+  const lines = (input || '')
+    .split(/[\r\n,;\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const line of lines) {
+    if (!/^https?:\/\//i.test(line)) {
+      if (out.length === 0 && lines.length === 1) out.push(line);
+      continue;
+    }
+    if (!seen.has(line)) {
+      seen.add(line);
+      out.push(line);
+      if (out.length >= maxUrls) break;
+    }
+  }
+  return out;
+}

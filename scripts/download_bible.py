@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SOURCES_DIR = ROOT_DIR / "data" / "bible" / "sources"
-DB_PATH = ROOT_DIR / "data" / "database" / "church_presenter.db"
+DB_PATH = Path(os.environ.get("CHURCHLY_DB_PATH") or (ROOT_DIR / "data" / "database" / "church_presenter.db")).resolve()
 
 SVD_URL = "https://ebible.org/Scriptures/arb-vd_vpl.zip"
 WEB_URL = "https://ebible.org/Scriptures/eng-web_vpl.zip"

@@ -246,6 +246,30 @@ export function ensureHymnSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_media_folder ON media_items(folder_id);
     CREATE INDEX IF NOT EXISTS idx_media_opened ON media_items(last_opened_at);
 
+    CREATE TABLE IF NOT EXISTS media_import_jobs (
+      id TEXT PRIMARY KEY,
+      source_url TEXT NOT NULL,
+      normalized_url TEXT NOT NULL,
+      provider TEXT NOT NULL DEFAULT 'direct',
+      media_type TEXT,
+      storage_status TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      stage_label TEXT NOT NULL DEFAULT '',
+      bytes_downloaded INTEGER NOT NULL DEFAULT 0,
+      total_bytes INTEGER,
+      media_item_id INTEGER,
+      error_code TEXT,
+      error_message TEXT,
+      can_embed_fallback INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      requested_by TEXT NOT NULL DEFAULT 'operator',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_media_import_jobs_created ON media_import_jobs(created_at DESC);
+
     CREATE TABLE IF NOT EXISTS media_playlists (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -377,6 +401,93 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
     db.exec("ALTER TABLE service_plans ADD COLUMN sections_json TEXT NOT NULL DEFAULT '[]';");
   }
 
+  // Non-destructive Universal Media Import columns on media_items
+  const miCols = db.prepare('PRAGMA table_info(media_items)').all() as Array<{ name: string }>;
+  const existingMi = new Set(miCols.map((c) => c.name));
+  const miAdditions: Array<[string, string]> = [
+    ['source_url', "TEXT NOT NULL DEFAULT ''"],
+    ['original_url', "TEXT NOT NULL DEFAULT ''"],
+    ['provider', "TEXT NOT NULL DEFAULT 'local'"],
+    ['provider_content_id', "TEXT NOT NULL DEFAULT ''"],
+    ['storage_status', "TEXT NOT NULL DEFAULT 'local'"],
+    ['playback_strategy', "TEXT NOT NULL DEFAULT ''"],
+    ['compatibility_status', "TEXT NOT NULL DEFAULT ''"],
+    ['processing_status', "TEXT NOT NULL DEFAULT 'ready'"],
+    ['embed_url', "TEXT NOT NULL DEFAULT ''"],
+    ['external_thumbnail_url', "TEXT NOT NULL DEFAULT ''"],
+    ['creator', "TEXT NOT NULL DEFAULT ''"],
+    ['content_hash', "TEXT NOT NULL DEFAULT ''"],
+    ['owner_role', "TEXT NOT NULL DEFAULT 'operator'"],
+    ['last_played_at', 'TEXT'],
+    ['last_error_json', "TEXT NOT NULL DEFAULT ''"],
+    ['source_metadata_json', "TEXT NOT NULL DEFAULT '{}'"],
+  ];
+  for (const [col, def] of miAdditions) {
+    if (!existingMi.has(col)) {
+      db.exec(`ALTER TABLE media_items ADD COLUMN ${col} ${def};`);
+    }
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_media_provider ON media_items(provider);
+    CREATE INDEX IF NOT EXISTS idx_media_storage_status ON media_items(storage_status);
+    CREATE INDEX IF NOT EXISTS idx_media_content_hash ON media_items(content_hash);
+    CREATE INDEX IF NOT EXISTS idx_media_source_url ON media_items(source_url);
+  `);
+
+  // Safe idempotent migration/repair for existing external & local media rows (never removes folders/playlists/metadata)
+  try {
+    db.exec(`
+      UPDATE media_items
+      SET original_url = source_url
+      WHERE (original_url IS NULL OR original_url = '') AND source_url != '';
+    `);
+    db.exec(`
+      UPDATE media_items
+      SET playback_strategy = CASE
+        WHEN storage_status = 'external_embed' AND provider IN ('google_slides', 'google_drive') THEN 'AUTHORIZED_CLOUD_PREVIEW'
+        WHEN storage_status = 'external_embed' THEN 'OFFICIAL_EMBED'
+        WHEN media_type = 'image' THEN 'IMAGE_VIEWER'
+        WHEN media_type = 'pdf' THEN 'PDF_VIEWER'
+        WHEN media_type = 'presentation' THEN 'PRESENTATION_VIEWER'
+        ELSE 'NATIVE_VIDEO'
+      END
+      WHERE playback_strategy IS NULL OR playback_strategy = '';
+    `);
+    db.exec(`
+      UPDATE media_items
+      SET compatibility_status = CASE
+        WHEN storage_status = 'external_embed' AND embed_url != '' THEN 'READY_TO_EMBED'
+        WHEN storage_status = 'local' THEN 'READY_TO_IMPORT'
+        ELSE 'TEMPORARILY_UNAVAILABLE'
+      END
+      WHERE compatibility_status IS NULL OR compatibility_status = '';
+    `);
+    // Repair legacy bare YouTube embed URLs lacking enablejsapi=1
+    const legacyYtRows = db
+      .prepare(
+        `SELECT id, source_url, embed_url, provider_content_id FROM media_items
+         WHERE provider = 'youtube' AND storage_status = 'external_embed'`
+      )
+      .all() as Array<{ id: number; source_url: string; embed_url: string; provider_content_id: string }>;
+    const repairStmt = db.prepare(
+      `UPDATE media_items SET embed_url = ?, provider_content_id = ? WHERE id = ?`
+    );
+    for (const r of legacyYtRows) {
+      const candidate = r.source_url || r.embed_url || '';
+      const idMatch =
+        candidate.match(/[?&]v=([a-zA-Z0-9_-]{11})/) ||
+        candidate.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/) ||
+        candidate.match(/\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{11})/);
+      const vid = idMatch ? idMatch[1] : r.provider_content_id || '';
+      if (vid && (!r.embed_url.includes('enablejsapi=1') || !r.embed_url.includes('youtube-nocookie.com') || !r.provider_content_id)) {
+        const canonical = `https://www.youtube-nocookie.com/embed/${vid}?rel=0&playsinline=1&modestbranding=1&enablejsapi=1`;
+        repairStmt.run(canonical, vid, r.id);
+      }
+    }
+  } catch {
+    // Non-fatal on fresh empty DB initialization
+  }
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS service_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -400,9 +511,33 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       item_type TEXT NOT NULL DEFAULT 'bible',
       title TEXT NOT NULL DEFAULT '',
+      reference TEXT NOT NULL DEFAULT '',
       content TEXT NOT NULL DEFAULT '',
+      content_preview TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      source_trigger TEXT NOT NULL DEFAULT 'manual',
       presented_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+  `);
+
+  const histCols = new Set(
+    (db.prepare('PRAGMA table_info(presentation_history)').all() as Array<{ name: string }>).map(
+      (c) => c.name
+    )
+  );
+  const missingHistCols: Array<[string, string]> = [
+    ['reference', "TEXT NOT NULL DEFAULT ''"],
+    ['content_preview', "TEXT NOT NULL DEFAULT ''"],
+    ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['source_trigger', "TEXT NOT NULL DEFAULT 'manual'"],
+  ];
+  for (const [col, def] of missingHistCols) {
+    if (!histCols.has(col)) {
+      db.exec(`ALTER TABLE presentation_history ADD COLUMN ${col} ${def};`);
+    }
+  }
+
+  db.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_service_history_completed ON service_history(completed_at DESC);
 
@@ -416,6 +551,50 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
       ref_label TEXT NOT NULL,
       source_trigger TEXT NOT NULL DEFAULT 'manual',
       presented_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS favorite_verses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      translation_code TEXT NOT NULL,
+      book_code TEXT NOT NULL,
+      chapter INTEGER NOT NULL,
+      verse INTEGER NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(translation_code, book_code, chapter, verse)
+    );
+
+    CREATE TABLE IF NOT EXISTS verse_collections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS verse_collection_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      collection_id INTEGER NOT NULL REFERENCES verse_collections(id) ON DELETE CASCADE,
+      translation_code TEXT NOT NULL,
+      book_code TEXT NOT NULL,
+      chapter INTEGER NOT NULL,
+      verse_start INTEGER NOT NULL,
+      verse_end INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      added_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS hymn_collections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS hymn_collection_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      collection_id INTEGER NOT NULL REFERENCES hymn_collections(id) ON DELETE CASCADE,
+      hymn_id INTEGER NOT NULL REFERENCES hymns(id) ON DELETE CASCADE,
+      sort_order INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE INDEX IF NOT EXISTS idx_bible_usage_ref ON bible_usage_history(book_code, chapter, verse_start);
@@ -540,6 +719,47 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  // Ensure legacy verse_collection_items (verse-only) migrates non-destructively to (verse_start, verse_end, sort_order)
+  const vciCols = new Set(
+    (db.prepare('PRAGMA table_info(verse_collection_items)').all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!vciCols.has('verse_start') || !vciCols.has('verse_end') || !vciCols.has('sort_order')) {
+    const existingRows = db.prepare('SELECT * FROM verse_collection_items').all() as Array<Record<string, any>>;
+    db.exec(`
+      DROP TABLE IF EXISTS verse_collection_items;
+      CREATE TABLE verse_collection_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        collection_id INTEGER NOT NULL REFERENCES verse_collections(id) ON DELETE CASCADE,
+        translation_code TEXT NOT NULL,
+        book_code TEXT NOT NULL,
+        chapter INTEGER NOT NULL,
+        verse_start INTEGER NOT NULL,
+        verse_end INTEGER NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        added_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+    const insVci = db.prepare(
+      `INSERT INTO verse_collection_items (id, collection_id, translation_code, book_code, chapter, verse_start, verse_end, sort_order, added_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const r of existingRows) {
+      const vs = Number(r.verse_start ?? r.verse ?? 1);
+      const ve = Number(r.verse_end ?? r.verse ?? vs);
+      insVci.run(
+        Number(r.id),
+        Number(r.collection_id),
+        String(r.translation_code || 'SVD'),
+        String(r.book_code || 'GEN'),
+        Number(r.chapter || 1),
+        vs,
+        ve,
+        Number(r.sort_order ?? 0),
+        String(r.added_at || new Date().toISOString())
+      );
+    }
+  }
 
   // Seed default church servants and attendance sample if table is newly created
   const memberCount = (
@@ -1446,6 +1666,29 @@ function preserveCorruptFileIfNonEmpty(dbPath: string): void {
 
 function restoreDatabaseFromPackage(targetDbPath: string): boolean {
   const isCustomTestPath = path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
+  if (!isCustomTestPath && process.env.CHURCHLY_DISABLE_DESTRUCTIVE_HEAL === '1') {
+    console.error('Destructive DB self-heal disabled via CHURCHLY_DISABLE_DESTRUCTIVE_HEAL=1.');
+    return false;
+  }
+  // Safety guard: NEVER silently unlink/overwrite an existing non-empty production DB that passes quick_check
+  if (!isCustomTestPath && fs.existsSync(targetDbPath) && fs.statSync(targetDbPath).size > 0) {
+    try {
+      const checkDb = new DatabaseSync(targetDbPath, { readOnly: true });
+      const check = checkDb.prepare('PRAGMA quick_check').get() as { quick_check?: string } | undefined;
+      const tableCount = (
+        checkDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table'").get() as { c: number }
+      ).c;
+      checkDb.close();
+      if (check?.quick_check === 'ok' && tableCount > 5) {
+        console.error(
+          `Refusing destructive DB self-heal on healthy production DB (${tableCount} tables). Fix schema via idempotent migrations instead.`
+        );
+        return false;
+      }
+    } catch {
+      // Proceed to forensic backup + recovery only when the DB is genuinely unreadable/corrupt
+    }
+  }
   try {
     preserveCorruptFileIfNonEmpty(targetDbPath);
 
@@ -1590,7 +1833,9 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
             translation_code TEXT NOT NULL,
             book_code TEXT NOT NULL,
             chapter INTEGER NOT NULL,
-            verse INTEGER NOT NULL,
+            verse_start INTEGER NOT NULL,
+            verse_end INTEGER NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
             added_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
 
@@ -1643,7 +1888,9 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             item_type TEXT NOT NULL DEFAULT 'bible',
             title TEXT NOT NULL DEFAULT '',
+            reference TEXT NOT NULL DEFAULT '',
             content TEXT NOT NULL DEFAULT '',
+            content_preview TEXT NOT NULL DEFAULT '',
             payload_json TEXT NOT NULL DEFAULT '{}',
             source_trigger TEXT NOT NULL DEFAULT 'manual',
             presented_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -1811,11 +2058,15 @@ export function replaceDatabaseFile(buffer: Buffer): { preRestoreBackupPath: str
       if (quickCheck && quickCheck.quick_check && quickCheck.quick_check !== 'ok') {
         throw new Error(`SQLite integrity check failed: ${quickCheck.quick_check}`);
       }
-      const hasBooks = probe
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='books'")
-        .get();
-      if (!hasBooks) {
-        throw new Error('Uploaded SQLite file is missing required Churchly Bible/Hymns tables');
+      const requiredTables = ['translations', 'books', 'verses', 'hymns', 'app_settings'];
+      const presentTables = new Set(
+        (probe.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
+          (r) => r.name
+        )
+      );
+      const missing = requiredTables.filter((t) => !presentTables.has(t));
+      if (missing.length > 0) {
+        throw new Error(`Uploaded SQLite file is missing required Churchly tables: ${missing.join(', ')}`);
       }
     } finally {
       probe.close();

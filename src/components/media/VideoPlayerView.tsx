@@ -1,25 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Captions,
   Download,
+  ExternalLink,
   Film,
   ListPlus,
   Maximize2,
-  Pause,
-  PictureInPicture2,
-  Play,
+  MonitorPlay,
   Plus,
-  SkipBack,
-  SkipForward,
   Star,
   Trash2,
   Upload,
-  Volume2,
-  VolumeX,
-  MonitorPlay,
 } from 'lucide-react';
-import { formatBytes, formatDurationClock } from '../../shared/mediaUtils';
-import type { MediaItem, MediaPlaylist, UILanguage } from '../../shared/types';
+import { formatBytes, formatDurationClock, sanitizeExternalHttpUrlForBrowser } from '../../shared/mediaUtils';
+import { getProviderCapabilities } from '../../shared/playbackEngine';
+import { OfficialEmbedPlayer, type OfficialEmbedPlayerHandle } from './OfficialEmbedPlayer';
+import { ChurchlyVideoControls } from './ChurchlyVideoControls';
+import type { MediaItem, MediaPlaybackTelemetry, MediaPlaylist, UILanguage } from '../../shared/types';
 
 interface VideoPlayerViewProps {
   items: MediaItem[];
@@ -52,17 +49,30 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const [newPlaylistName, setNewPlaylistName] = useState('');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const embedRef = useRef<OfficialEmbedPlayerHandle | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const subtitleInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [bufferedFraction, setBufferedFraction] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
+  const [loop, setLoop] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [isTheater, setIsTheater] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [playerErrorText, setPlayerErrorText] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
 
   useEffect(() => {
     if (items.length > 0 && (!activeVideo || !items.some((x) => x.id === activeVideo.id))) {
@@ -151,54 +161,60 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     return () => clearInterval(timer);
   }, [activeVideo?.id]);
 
-  // Keyboard shortcuts scoped cleanly when not typing in inputs
+  // Reset playback state only when active video item changes
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!activeVideo) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
-        return;
-      }
-      const v = videoRef.current;
-      if (!v) return;
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setCurrentTime(0);
+    setDuration(activeVideo?.duration_ms ? activeVideo.duration_ms / 1000 : 0);
+    setBufferedFraction(0);
+    setPlayerErrorText(null);
+  }, [activeVideo?.id]);
 
-      const key = e.key.toLowerCase();
-      if (e.key === ' ' || key === 'k') {
-        e.preventDefault();
-        if (v.paused) v.play().catch(() => {});
-        else v.pause();
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        v.currentTime = Math.min(v.duration || 0, v.currentTime + 5);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        v.currentTime = Math.max(0, v.currentTime - 5);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        const nextVol = Math.min(1, +(v.volume + 0.1).toFixed(2));
-        v.volume = nextVol;
-        setVolume(nextVol);
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        const nextVol = Math.max(0, +(v.volume - 0.1).toFixed(2));
-        v.volume = nextVol;
-        setVolume(nextVol);
-      } else if (key === 'm') {
-        v.muted = !v.muted;
-        setMuted(v.muted);
-      } else if (key === 'f') {
-        toggleFullscreen();
-      } else if (key === 'p') {
-        togglePip();
-      } else if (key === 'n') {
-        playByIndexDelta(1);
-      } else if (key === 'b') {
-        playByIndexDelta(-1);
+  const handleEmbedTelemetry = useCallback(
+    (t: MediaPlaybackTelemetry) => {
+      if (t.lifecycle === 'PLAYING') {
+        setIsPlaying(true);
+        setIsBuffering(false);
+        setPlayerErrorText(null);
+      } else if (t.lifecycle === 'PAUSED' || t.lifecycle === 'ENDED') {
+        setIsPlaying(false);
+        setIsBuffering(false);
+      } else if (t.lifecycle === 'BUFFERING' || t.lifecycle === 'LOADING') {
+        setIsBuffering(true);
+      } else if (t.lifecycle === 'READY') {
+        setIsBuffering(false);
+      } else if (t.lifecycle === 'ERROR' || t.lifecycle === 'BLOCKED') {
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setPlayerErrorText(lang === 'ar' ? t.error?.titleAr || null : t.error?.titleEn || null);
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeVideo?.id, queueIds.join(',')]);
+      if (typeof t.currentTimeSec === 'number' && Number.isFinite(t.currentTimeSec)) {
+        setCurrentTime(t.currentTimeSec);
+      }
+      if (typeof t.durationSec === 'number' && Number.isFinite(t.durationSec) && t.durationSec > 0) {
+        setDuration(t.durationSec);
+      }
+      if (typeof t.bufferedFraction === 'number' && Number.isFinite(t.bufferedFraction)) {
+        setBufferedFraction(t.bufferedFraction);
+      }
+      if (typeof t.playbackRate === 'number' && Number.isFinite(t.playbackRate)) {
+        setPlaybackRate(t.playbackRate);
+      }
+    },
+    [lang]
+  );
+
+  const isExternalActive = activeVideo?.storage_status === 'external_embed';
+  const capabilities = useMemo(
+    () =>
+      getProviderCapabilities(
+        activeVideo?.provider,
+        activeVideo?.playback_strategy,
+        { isLocalFile: !isExternalActive }
+      ),
+    [activeVideo?.provider, activeVideo?.playback_strategy, isExternalActive]
+  );
 
   const toggleFullscreen = () => {
     const el = playerContainerRef.current;
@@ -292,270 +308,334 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Main Video Player Stage (8 cols) */}
-      <section className="lg:col-span-8 studio-surface rounded-xl p-4 space-y-3">
-        {activeVideo && (
-          <>
-            <div
-              ref={playerContainerRef}
-              className="relative bg-black rounded-xl overflow-hidden border border-[var(--border-hairline)] aspect-video flex items-center justify-center"
-            >
-              <video
-                key={activeVideo.id}
-                ref={videoRef}
-                src={activeVideo.playable_url}
-                poster={activeVideo.thumbnail_url || undefined}
-                playsInline
-                preload="metadata"
-                onLoadedMetadata={(e) => {
-                  const el = e.currentTarget;
-                  setDuration(el.duration || 0);
-                  el.playbackRate = playbackRate;
-                  el.volume = volume;
-                  el.muted = muted;
-                  if (activeVideo.last_position_sec > 2 && activeVideo.last_position_sec < (el.duration || Infinity) - 2) {
-                    el.currentTime = activeVideo.last_position_sec;
-                  }
-                }}
-                onLoadedData={(e) => {
-                  capturePosterIfNeeded(activeVideo, e.currentTarget);
-                }}
-                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-                onPlay={() => setIsPlaying(true)}
-                onPause={(e) => {
-                  setIsPlaying(false);
-                  persistProgress(activeVideo.id, e.currentTarget.currentTime, e.currentTarget.duration);
-                }}
-                onEnded={() => {
-                  setIsPlaying(false);
-                  persistProgress(activeVideo.id, 0, duration);
-                  if (queueIds.length > 1) playByIndexDelta(1);
-                }}
-                className="w-full h-full object-contain"
+      {/* Main Video Player Stage (expands to 12 cols in Theater mode) */}
+      <section className={`${isTheater ? 'lg:col-span-12' : 'lg:col-span-8'} studio-surface rounded-xl p-4 space-y-3 transition-all`}>
+        {activeVideo && (() => {
+          const isExternalEmbed = activeVideo.storage_status === 'external_embed';
+          const safeEmbedUrl = isExternalEmbed ? sanitizeExternalHttpUrlForBrowser(activeVideo.embed_url) : null;
+          const safeSourceUrl = sanitizeExternalHttpUrlForBrowser(activeVideo.source_url);
+          const providerLabel = (activeVideo.provider || 'external').replace(/_/g, ' ').toUpperCase();
+
+          const handlePlayPause = () => {
+            if (isExternalEmbed) {
+              if (isPlaying) {
+                if (embedRef.current?.pause()) setIsPlaying(false);
+              } else {
+                if (embedRef.current?.play()) setIsPlaying(true);
+              }
+            } else if (videoRef.current) {
+              if (videoRef.current.paused) videoRef.current.play().catch(() => {});
+              else videoRef.current.pause();
+            }
+          };
+
+          const handleStop = () => {
+            if (isExternalEmbed) {
+              if (embedRef.current?.stop()) {
+                setIsPlaying(false);
+                setCurrentTime(0);
+              }
+            } else if (videoRef.current) {
+              videoRef.current.pause();
+              videoRef.current.currentTime = 0;
+              setIsPlaying(false);
+              setCurrentTime(0);
+            }
+          };
+
+          const handleReplay = () => {
+            if (isExternalEmbed) {
+              if (embedRef.current?.replay()) {
+                setCurrentTime(0);
+                setIsPlaying(true);
+              }
+            } else if (videoRef.current) {
+              videoRef.current.currentTime = 0;
+              videoRef.current.play().catch(() => {});
+              setCurrentTime(0);
+            }
+          };
+
+          const handleSeekTo = (sec: number) => {
+            const target = Math.max(0, Math.min(duration || Infinity, sec));
+            if (isExternalEmbed) {
+              if (embedRef.current?.seekTo(target)) setCurrentTime(target);
+            } else if (videoRef.current) {
+              videoRef.current.currentTime = target;
+              setCurrentTime(target);
+            }
+          };
+
+          const handleSeekDelta = (delta: number) => {
+            handleSeekTo(currentTime + delta);
+          };
+
+          const handleVolumeChange = (val: number) => {
+            const clamped = Math.max(0, Math.min(1, val));
+            setVolume(clamped);
+            setMuted(clamped === 0);
+            if (isExternalEmbed) {
+              embedRef.current?.setVolume(clamped);
+            } else if (videoRef.current) {
+              videoRef.current.volume = clamped;
+              videoRef.current.muted = clamped === 0;
+            }
+          };
+
+          const handleToggleMute = () => {
+            const nextMuted = !muted;
+            setMuted(nextMuted);
+            if (isExternalEmbed) {
+              embedRef.current?.setMuted(nextMuted);
+            } else if (videoRef.current) {
+              videoRef.current.muted = nextMuted;
+            }
+          };
+
+          const handleSpeedChange = (rate: number) => {
+            setPlaybackRate(rate);
+            if (isExternalEmbed) {
+              embedRef.current?.setPlaybackRate(rate);
+            } else if (videoRef.current) {
+              videoRef.current.playbackRate = rate;
+            }
+          };
+
+          return (
+            <>
+              <div
+                ref={playerContainerRef}
+                data-theater-mode={isTheater ? 'true' : 'false'}
+                className={`relative bg-black rounded-xl overflow-hidden border border-[var(--border-hairline)] flex items-center justify-center ${
+                  isTheater ? 'aspect-[21/9] max-h-[72vh]' : 'aspect-video'
+                }`}
               >
-                {activeVideo.subtitle_url && subtitlesEnabled && (
-                  <track
-                    kind="subtitles"
-                    src={activeVideo.subtitle_url}
-                    srcLang="ar"
-                    label="Subtitles"
-                    default
+                {isExternalEmbed ? (
+                  <OfficialEmbedPlayer
+                    ref={embedRef}
+                    key={`vp-embed-${activeVideo.id}-${activeVideo.provider || 'ext'}-${activeVideo.provider_content_id || ''}`}
+                    mediaId={activeVideo.id}
+                    title={activeVideo.title}
+                    provider={activeVideo.provider}
+                    providerContentId={activeVideo.provider_content_id}
+                    playbackStrategy={activeVideo.playback_strategy}
+                    compatibilityStatus={activeVideo.compatibility_status}
+                    embedUrl={safeEmbedUrl}
+                    sourceUrl={activeVideo.original_url || safeSourceUrl}
+                    thumbnailUrl={activeVideo.external_thumbnail_url || activeVideo.thumbnail_url}
+                    lang={lang}
+                    loop={loop}
+                    persistStatus
+                    onTelemetry={handleEmbedTelemetry}
                   />
-                )}
-              </video>
-            </div>
-
-            {/* Seek Timeline */}
-            <div className="space-y-1.5">
-              <input
-                type="range"
-                min={0}
-                max={Math.max(1, duration)}
-                step={0.1}
-                value={Math.min(currentTime, Math.max(1, duration))}
-                onChange={(e) => {
-                  const t = Number(e.target.value);
-                  if (videoRef.current) videoRef.current.currentTime = t;
-                  setCurrentTime(t);
-                }}
-                aria-label="Video timeline"
-                className="w-full accent-[var(--accent-primary)] cursor-pointer"
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => playByIndexDelta(-1)}
-                    aria-label="Previous video"
-                    className="studio-btn-secondary p-2 rounded-lg"
-                  >
-                    <SkipBack className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const v = videoRef.current;
-                      if (!v) return;
-                      if (v.paused) v.play().catch(() => {});
-                      else v.pause();
-                    }}
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 font-semibold text-xs rounded-lg"
-                  >
-                    {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    <span>{isPlaying ? (lang === 'ar' ? 'إيقاف' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => playByIndexDelta(1)}
-                    aria-label="Next video"
-                    className="studio-btn-secondary p-2 rounded-lg"
-                  >
-                    <SkipForward className="w-4 h-4" />
-                  </button>
-                  <span className="text-xs font-mono-tabular text-[var(--text-secondary)] ms-2">
-                    {formatDurationClock(currentTime)} / {formatDurationClock(duration || activeVideo.duration_ms / 1000)}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Volume */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!videoRef.current) return;
-                      videoRef.current.muted = !muted;
-                      setMuted(!muted);
-                    }}
-                    aria-label={muted ? 'Unmute' : 'Mute'}
-                    className="studio-btn-secondary p-2 rounded-lg text-[var(--text-secondary)]"
-                  >
-                    {muted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={muted ? 0 : volume}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (videoRef.current) {
-                        videoRef.current.volume = val;
-                        videoRef.current.muted = val === 0;
+                ) : (
+                  <video
+                    key={activeVideo.id}
+                    ref={videoRef}
+                    src={activeVideo.playable_url}
+                    poster={activeVideo.thumbnail_url || undefined}
+                    playsInline
+                    loop={loop}
+                    preload="metadata"
+                    onLoadedMetadata={(e) => {
+                      const el = e.currentTarget;
+                      setDuration(el.duration || 0);
+                      el.playbackRate = playbackRate;
+                      el.volume = volume;
+                      el.muted = muted;
+                      if (activeVideo.last_position_sec > 2 && activeVideo.last_position_sec < (el.duration || Infinity) - 2) {
+                        el.currentTime = activeVideo.last_position_sec;
                       }
-                      setVolume(val);
-                      setMuted(val === 0);
                     }}
-                    aria-label="Volume"
-                    className="w-20 accent-[var(--accent-primary)]"
-                  />
-
-                  {/* Playback Speed */}
-                  <select
-                    value={playbackRate}
-                    onChange={(e) => {
-                      const rate = Number(e.target.value);
-                      setPlaybackRate(rate);
-                      if (videoRef.current) videoRef.current.playbackRate = rate;
+                    onLoadedData={(e) => {
+                      capturePosterIfNeeded(activeVideo, e.currentTarget);
                     }}
-                    aria-label="Playback speed"
-                    className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)] font-mono-tabular"
+                    onWaiting={() => setIsBuffering(true)}
+                    onCanPlay={() => setIsBuffering(false)}
+                    onProgress={(e) => {
+                      const el = e.currentTarget;
+                      if (el.duration > 0 && el.buffered.length > 0) {
+                        setBufferedFraction(el.buffered.end(el.buffered.length - 1) / el.duration);
+                      }
+                    }}
+                    onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                    onPlay={() => {
+                      setIsPlaying(true);
+                      setIsBuffering(false);
+                    }}
+                    onPause={(e) => {
+                      setIsPlaying(false);
+                      persistProgress(activeVideo.id, e.currentTarget.currentTime, e.currentTarget.duration);
+                    }}
+                    onEnded={() => {
+                      setIsPlaying(false);
+                      persistProgress(activeVideo.id, 0, duration);
+                      if (!loop && queueIds.length > 1) playByIndexDelta(1);
+                    }}
+                    className="w-full h-full object-contain"
                   >
-                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
-                      <option key={r} value={r}>
-                        {r}x
-                      </option>
-                    ))}
-                  </select>
+                    {activeVideo.subtitle_url && subtitlesEnabled && (
+                      <track
+                        kind="subtitles"
+                        src={activeVideo.subtitle_url}
+                        srcLang="ar"
+                        label="Subtitles"
+                        default
+                      />
+                    )}
+                  </video>
+                )}
+              </div>
 
-                  {/* Subtitles Attach / Toggle */}
-                  <input
-                    ref={subtitleInputRef}
-                    type="file"
-                    accept=".vtt,.srt"
-                    onChange={handleAttachSubtitle}
-                    className="hidden"
-                  />
-                  {activeVideo.subtitle_url && (
+              {/* Hidden subtitle input for local videos */}
+              {!isExternalEmbed && (
+                <input
+                  ref={subtitleInputRef}
+                  type="file"
+                  accept=".vtt,.srt"
+                  onChange={handleAttachSubtitle}
+                  className="hidden"
+                />
+              )}
+
+              {/* Unified Custom Churchly Video Controls (local + official YouTube API + honest capability gating) */}
+              <ChurchlyVideoControls
+                lang={lang}
+                capabilities={capabilities}
+                isPlaying={isPlaying}
+                isBuffering={isBuffering}
+                currentTimeSec={currentTime}
+                durationSec={duration || (activeVideo.duration_ms ? activeVideo.duration_ms / 1000 : 0)}
+                bufferedFraction={bufferedFraction}
+                volume={volume}
+                muted={muted}
+                loop={loop}
+                playbackRate={playbackRate}
+                isFullscreen={isFullscreen}
+                isTheater={isTheater}
+                errorText={playerErrorText}
+                onPlayPause={handlePlayPause}
+                onStop={handleStop}
+                onReplay={handleReplay}
+                onSeekTo={handleSeekTo}
+                onSeekDelta={handleSeekDelta}
+                onVolumeChange={handleVolumeChange}
+                onToggleMute={handleToggleMute}
+                onToggleLoop={() => setLoop((l) => !l)}
+                onPlaybackRateChange={handleSpeedChange}
+                onToggleFullscreen={toggleFullscreen}
+                onToggleTheater={() => setIsTheater((t) => !t)}
+                onTogglePip={togglePip}
+                onPrevItem={() => playByIndexDelta(-1)}
+                onNextItem={() => playByIndexDelta(1)}
+                extraRight={
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!isExternalEmbed && activeVideo.subtitle_url && (
+                      <button
+                        type="button"
+                        onClick={() => setSubtitlesEnabled((s) => !s)}
+                        aria-label="Toggle subtitles"
+                        className={`p-2 min-h-[36px] rounded-lg border transition-colors ${
+                          subtitlesEnabled
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        <Captions className="w-4 h-4" />
+                      </button>
+                    )}
+                    {!isExternalEmbed && (
+                      <button
+                        type="button"
+                        onClick={() => subtitleInputRef.current?.click()}
+                        className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 min-h-[36px] text-xs rounded-lg whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'ترجمة' : 'Subtitles'}</span>
+                      </button>
+                    )}
+                    {onProjectVideo && (
+                      <button
+                        type="button"
+                        onClick={() => onProjectVideo(activeVideo)}
+                        className="studio-btn-primary inline-flex items-center gap-1 px-2.5 min-h-[36px] text-xs font-semibold rounded-lg whitespace-nowrap"
+                      >
+                        <MonitorPlay className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'عرض على البروجكتور' : 'Project'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setSubtitlesEnabled((s) => !s)}
-                      aria-label="Toggle subtitles"
-                      className={`p-2 rounded-lg border transition-colors ${
-                        subtitlesEnabled
-                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)]'
-                          : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-muted)]'
-                      }`}
+                      onClick={() => onOpenChurchMode(activeVideo)}
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 min-h-[36px] text-xs font-medium rounded-lg text-[var(--accent-ink)] whitespace-nowrap"
                     >
-                      <Captions className="w-4 h-4" />
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'وضع الكنيسة' : 'Church Mode'}</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => subtitleInputRef.current?.click()}
-                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg whitespace-nowrap"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'ترجمة SRT/VTT' : 'Subtitles'}</span>
-                  </button>
+                    {isExternalEmbed && safeSourceUrl && (
+                      <a
+                        href={safeSourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 min-h-[36px] text-xs rounded-lg whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'فتح المصدر' : 'Source'}</span>
+                      </a>
+                    )}
+                  </div>
+                }
+              />
 
-                  <button
-                    type="button"
-                    onClick={togglePip}
-                    aria-label="Picture in Picture"
-                    className="studio-btn-secondary p-2 rounded-lg"
-                  >
-                    <PictureInPicture2 className="w-4 h-4" />
-                  </button>
+              {statusMsg && <div className="text-xs text-[var(--semantic-warning)] font-medium">{statusMsg}</div>}
 
-                  {onProjectVideo && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{activeVideo.title}</h3>
+                  <p className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
+                    {isExternalEmbed ? (
+                      <>
+                        {providerLabel}
+                        {activeVideo.creator ? ` · ${activeVideo.creator}` : ''}
+                        {' · '}
+                        {lang === 'ar' ? 'مصدر خارجي (لا يُحفظ محلياً)' : 'External Embed (Not stored locally)'}
+                      </>
+                    ) : (
+                      <>
+                        {activeVideo.file_ext.replace('.', '').toUpperCase()} · {formatBytes(activeVideo.file_size)}
+                        {activeVideo.width > 0 ? ` · ${activeVideo.width}×${activeVideo.height}` : ''}
+                        {activeVideo.last_position_sec > 2
+                          ? ` · ${lang === 'ar' ? 'استئناف من' : 'Resume'} ${formatDurationClock(activeVideo.last_position_sec)}`
+                          : ''}
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {activePlaylist && (
                     <button
                       type="button"
-                      onClick={() => onProjectVideo(activeVideo)}
-                      className="studio-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap"
+                      onClick={() => handleAddToPlaylist(activePlaylist.id, activeVideo.id)}
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg"
                     >
-                      <MonitorPlay className="w-3.5 h-3.5" />
-                      <span>{lang === 'ar' ? 'عرض على البروجكتور' : 'Project Video'}</span>
+                      <ListPlus className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'إضافة للقائمة' : 'Add to Playlist'}</span>
                     </button>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenChurchMode(activeVideo)}
-                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg text-[var(--accent-ink)] whitespace-nowrap"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'عرض الكنيسة' : 'Church Mode'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={toggleFullscreen}
-                    aria-label="Fullscreen video"
-                    className="studio-btn-secondary p-2 rounded-lg"
-                  >
-                    <Maximize2 className="w-4 h-4" />
-                  </button>
+                  {!isExternalEmbed && activeVideo.download_url && (
+                    <a
+                      href={activeVideo.download_url}
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'تنزيل' : 'Download'}</span>
+                    </a>
+                  )}
                 </div>
               </div>
-            </div>
-
-            {statusMsg && <div className="text-xs text-[var(--semantic-warning)] font-medium">{statusMsg}</div>}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{activeVideo.title}</h3>
-                <p className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
-                  {activeVideo.file_ext.replace('.', '').toUpperCase()} · {formatBytes(activeVideo.file_size)}
-                  {activeVideo.width > 0 ? ` · ${activeVideo.width}×${activeVideo.height}` : ''}
-                  {activeVideo.last_position_sec > 2
-                    ? ` · ${lang === 'ar' ? 'استئناف من' : 'Resume'} ${formatDurationClock(activeVideo.last_position_sec)}`
-                    : ''}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {activePlaylist && (
-                  <button
-                    type="button"
-                    onClick={() => handleAddToPlaylist(activePlaylist.id, activeVideo.id)}
-                    className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg"
-                  >
-                    <ListPlus className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'إضافة للقائمة' : 'Add to Playlist'}</span>
-                  </button>
-                )}
-                <a
-                  href={activeVideo.download_url}
-                  className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'تنزيل' : 'Download'}</span>
-                </a>
-              </div>
-            </div>
-          </>
-        )}
+            </>
+          );
+        })()}
       </section>
 
       {/* Right Rail: Video Library & Playlists (4 cols) */}

@@ -273,14 +273,41 @@ export const MobileRemotePage: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => sendCommand('video:control', { stop: true })}
+                className="studio-btn-secondary min-h-[44px] flex items-center justify-center gap-1 rounded-lg text-xs font-medium cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5" />
+                <span>إيقاف</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => sendCommand('video:control', { replay: true })}
+                className="studio-btn-secondary min-h-[44px] flex items-center justify-center gap-1 rounded-lg text-xs font-medium cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>إعادة</span>
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   sendCommand('video:control', {
-                    seekToSec: Math.max(0, state.videoControl.currentTimeSec - 10),
+                    seekDeltaSec: -10,
                   })
                 }
                 className="studio-btn-secondary min-h-[44px] flex items-center justify-center gap-1 rounded-lg text-xs font-mono-tabular cursor-pointer"
               >
                 <span>-10s</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  sendCommand('video:control', {
+                    seekDeltaSec: 10,
+                  })
+                }
+                className="studio-btn-secondary min-h-[44px] flex items-center justify-center gap-1 rounded-lg text-xs font-mono-tabular cursor-pointer"
+              >
+                <span>+10s</span>
               </button>
               <button
                 type="button"
@@ -296,6 +323,23 @@ export const MobileRemotePage: React.FC = () => {
                 {state.videoControl.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 <span>{state.videoControl.muted ? 'مكتوم' : 'صوت'}</span>
               </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">السرعة</span>
+              <select
+                value={state.videoControl.playbackRate ?? 1}
+                onChange={(e) =>
+                  sendCommand('video:control', { playbackRate: Number(e.target.value) })
+                }
+                className="studio-well min-h-[36px] px-2.5 rounded-lg text-xs font-mono-tabular cursor-pointer"
+                aria-label="Playback speed"
+              >
+                {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => (
+                  <option key={r} value={r}>
+                    {r}x
+                  </option>
+                ))}
+              </select>
             </div>
           </section>
         )}

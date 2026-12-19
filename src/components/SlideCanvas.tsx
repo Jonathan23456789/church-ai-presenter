@@ -1,13 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { PptxSlideRenderer } from './media/PptxSlideRenderer';
 import { PdfCanvasPage } from './media/PdfCanvasPage';
+import { OfficialEmbedPlayer } from './media/OfficialEmbedPlayer';
 import { resolveFontStyle } from '../shared/presentationThemes';
 import {
   getTransitionAnimationSpec,
   resolveEffectiveTransition,
 } from '../shared/slideTransitions';
+import { sanitizeExternalHttpUrlForBrowser } from '../shared/mediaUtils';
+import { compatibilityBadgeMeta } from '../shared/playbackEngine';
 import type {
+  MediaPlaybackTelemetry,
   PresentationSlide,
   PresentationTheme,
   VideoPlaybackState,
@@ -72,8 +76,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       const fitMode = slide.imageFit || theme.imageFit || 'contain';
       return `img-${slide.id}-${fitMode}-${previewPulse}`;
     }
+    if (slide.storageStatus === 'external_embed') {
+      return `embed-${slide.id}-${slide.provider || 'ext'}-${slide.providerContentId || slide.mediaId || ''}`;
+    }
     if (slide.itemType === 'video') {
-      return `vid-${slide.id}-${slide.videoUrl || ''}-${previewPulse}`;
+      return `vid-${slide.id}-${slide.videoUrl || slide.embedUrl || ''}-${previewPulse}`;
     }
     if (slide.itemType === 'audio') {
       return `aud-${slide.id}-${slide.audioUrl || ''}-${previewPulse}`;
@@ -137,9 +144,21 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     el.volume = Math.max(0, Math.min(1, videoControl.volume ?? 1));
     el.muted = Boolean(videoControl.muted);
     el.loop = Boolean(videoControl.loop);
+    if (typeof videoControl.playbackRate === 'number' && Number.isFinite(videoControl.playbackRate)) {
+      el.playbackRate = Math.max(0.25, Math.min(2, videoControl.playbackRate));
+    }
 
     if (videoControl.commandSeq !== lastSeqAppliedRef.current) {
       lastSeqAppliedRef.current = videoControl.commandSeq;
+      if (videoControl.stopRequested) {
+        el.pause();
+        try {
+          el.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        return;
+      }
       if (typeof videoControl.seekTargetSec === 'number' && Number.isFinite(videoControl.seekTargetSec)) {
         try {
           el.currentTime = videoControl.seekTargetSec;
@@ -159,6 +178,32 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       }
     }
   }, [compact, slide?.itemType, slide?.videoUrl, slide?.audioUrl, videoControl]);
+
+  const onVideoTelemetryRef = useRef(onVideoTelemetry);
+  onVideoTelemetryRef.current = onVideoTelemetry;
+
+  // Forward only explicit PLAYING/PAUSED/ENDED state transitions so LOADING/READY/BUFFERING dips never halt playback
+  const handleEmbedTelemetry = useCallback((t: MediaPlaybackTelemetry) => {
+    const payload: { currentTimeSec?: number; durationSec?: number; playing?: boolean } = {};
+    if (typeof t.currentTimeSec === 'number' && Number.isFinite(t.currentTimeSec)) {
+      payload.currentTimeSec = t.currentTimeSec;
+    }
+    if (typeof t.durationSec === 'number' && Number.isFinite(t.durationSec) && t.durationSec > 0) {
+      payload.durationSec = t.durationSec;
+    }
+    if (t.lifecycle === 'PLAYING') {
+      payload.playing = true;
+    } else if (t.lifecycle === 'PAUSED' || t.lifecycle === 'ENDED') {
+      payload.playing = false;
+    }
+    if (
+      payload.currentTimeSec !== undefined ||
+      payload.durationSec !== undefined ||
+      payload.playing !== undefined
+    ) {
+      onVideoTelemetryRef.current?.(payload);
+    }
+  }, []);
 
   const aspectFrameClass =
     theme.aspectRatioMode === '16:9'
@@ -463,6 +508,78 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
             />
           )}
+        </div>
+      );
+    }
+
+    if (s.storageStatus === 'external_embed' && s.embedUrl) {
+      const safeEmbed = sanitizeExternalHttpUrlForBrowser(s.embedUrl);
+      const safeSource = sanitizeExternalHttpUrlForBrowser(s.sourceUrl);
+      const providerLabel = (s.provider || 'external').replace(/_/g, ' ').toUpperCase();
+
+      if (!safeEmbed) {
+        return (
+          <div className="w-full h-full bg-black flex flex-col items-center justify-center text-center px-6 gap-2 text-slate-300">
+            <div className="text-base font-semibold">{s.title}</div>
+            <div className="text-xs text-slate-400">External embed link is unavailable or invalid.</div>
+          </div>
+        );
+      }
+
+      if (compact) {
+        const badge = compatibilityBadgeMeta(s.compatibilityStatus, 'en');
+        return (
+          <div className="relative w-full h-full bg-[#090D18] flex items-center justify-center overflow-hidden">
+            {s.imageUrl ? (
+              <img
+                src={s.imageUrl}
+                alt={s.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover opacity-80"
+              />
+            ) : (
+              <div className="text-center px-3 space-y-1">
+                <div className="text-[10px] font-semibold tracking-wider text-[#D6B56D]">{providerLabel}</div>
+                <div className="text-xs font-medium text-white line-clamp-2">{s.title}</div>
+              </div>
+            )}
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[10px] text-slate-100">
+              <span className="truncate">{s.title}</span>
+              <span className={`px-1.5 py-0.5 rounded border font-semibold shrink-0 ms-1 ${badge.toneClass}`}>
+                {providerLabel} · {badge.label}
+              </span>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="relative w-full h-full bg-black flex items-center justify-center">
+          <OfficialEmbedPlayer
+            key={`sc-embed-${s.mediaId || s.providerContentId || s.id}`}
+            mediaId={s.mediaId}
+            title={s.title}
+            provider={s.provider}
+            providerContentId={s.providerContentId}
+            playbackStrategy={s.playbackStrategy}
+            compatibilityStatus={s.compatibilityStatus}
+            embedUrl={safeEmbed}
+            sourceUrl={safeSource || s.sourceUrl}
+            thumbnailUrl={s.imageUrl}
+            autoplay={Boolean(videoControl?.playing)}
+            muted={Boolean(videoControl?.muted)}
+            loop={Boolean(videoControl?.loop)}
+            controlPlaying={videoControl?.playing}
+            controlMuted={videoControl?.muted}
+            controlVolume={videoControl?.volume}
+            controlPlaybackRate={videoControl?.playbackRate}
+            controlStopRequested={videoControl?.stopRequested}
+            controlSeekSec={videoControl?.seekTargetSec}
+            controlCommandSeq={videoControl?.commandSeq}
+            hideChrome
+            persistStatus
+            onTelemetry={handleEmbedTelemetry}
+          />
         </div>
       );
     }

@@ -277,6 +277,13 @@ export interface PresentationSlide {
   pptxSlide?: PptxSlide;
   pptxWidthPt?: number;
   pptxHeightPt?: number;
+  embedUrl?: string;
+  sourceUrl?: string;
+  provider?: MediaProviderId;
+  providerContentId?: string;
+  storageStatus?: MediaStorageStatus;
+  playbackStrategy?: PlaybackStrategy;
+  compatibilityStatus?: MediaCompatibilityStatus;
   transitionOverride?: SlideTransitionOverride;
 }
 
@@ -312,8 +319,30 @@ export interface VideoPlaybackState {
   volume: number;
   muted: boolean;
   loop: boolean;
+  playbackRate?: number;
   seekTargetSec?: number;
+  stopRequested?: boolean;
   commandSeq: number;
+}
+
+export interface MediaProviderCapabilities {
+  provider: MediaProviderId;
+  strategy: PlaybackStrategy;
+  playPause: boolean;
+  stop: boolean;
+  replay: boolean;
+  seek: boolean;
+  playbackRate: boolean;
+  volume: boolean;
+  mute: boolean;
+  fullscreen: boolean;
+  theater: boolean;
+  pip: boolean;
+  loop: boolean;
+  stateReporting: boolean;
+  supportedRates: number[];
+  limitationsEn: Partial<Record<'playPause' | 'stop' | 'replay' | 'seek' | 'playbackRate' | 'volume' | 'mute' | 'pip' | 'loop', string>>;
+  limitationsAr: Partial<Record<'playPause' | 'stop' | 'replay' | 'seek' | 'playbackRate' | 'volume' | 'mute' | 'pip' | 'loop', string>>;
 }
 
 export interface PreviewDeckState {
@@ -670,7 +699,256 @@ export interface VoiceAnalysisResponse {
 
 // --- Media Center Types ---
 
-export type MediaType = 'presentation' | 'pdf' | 'image' | 'video' | 'audio';
+export type MediaType = 'presentation' | 'pdf' | 'document' | 'image' | 'video' | 'audio';
+
+export type MediaProviderId =
+  | 'local'
+  | 'direct'
+  | 'youtube'
+  | 'vimeo'
+  | 'facebook'
+  | 'google_drive'
+  | 'dropbox'
+  | 'onedrive'
+  | 'google_slides';
+
+export type MediaStorageStatus = 'local' | 'external_embed' | 'external_link';
+
+export type PlaybackStrategy =
+  | 'NATIVE_VIDEO'
+  | 'OFFICIAL_EMBED'
+  | 'AUTHORIZED_CLOUD_PREVIEW'
+  | 'IMAGE_VIEWER'
+  | 'PRESENTATION_VIEWER'
+  | 'PDF_VIEWER'
+  | 'EXTERNAL_BROWSER_FALLBACK';
+
+export type MediaCompatibilityStatus =
+  | 'READY_TO_IMPORT'
+  | 'READY_TO_EMBED'
+  | 'AUTHENTICATION_REQUIRED'
+  | 'RESTRICTED'
+  | 'EMBEDDING_DISABLED'
+  | 'UNSUPPORTED'
+  | 'TEMPORARILY_UNAVAILABLE'
+  | 'INVALID_URL';
+
+export type MediaPlaybackLifecycleState =
+  | 'IDLE'
+  | 'LOADING'
+  | 'READY'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'BUFFERING'
+  | 'ENDED'
+  | 'BLOCKED'
+  | 'ERROR';
+
+export type MediaPlaybackErrorCode =
+  | 'YOUTUBE_INVALID_PARAM'
+  | 'YOUTUBE_HTML5_ERROR'
+  | 'YOUTUBE_VIDEO_UNAVAILABLE'
+  | 'YOUTUBE_EMBED_DISABLED'
+  | 'YOUTUBE_CONFIG_ERROR'
+  | 'YOUTUBE_AUTH_REQUIRED'
+  | 'VIMEO_EMBED_RESTRICTED'
+  | 'PROVIDER_RESTRICTED'
+  | 'OFFLINE_EXTERNAL_MEDIA'
+  | 'NETWORK_UNAVAILABLE'
+  | 'PLAYER_INITIALIZATION_FAILED'
+  | 'PLAYER_TIMEOUT'
+  | 'UNTRUSTED_EMBED_URL'
+  | 'UNSUPPORTED_PLAYBACK_STRATEGY';
+
+export type MediaRecoveryActionId =
+  | 'retry'
+  | 'recheck'
+  | 'open_source'
+  | 'copy_link'
+  | 'return_library'
+  | 'external_mode';
+
+export interface MediaPlaybackErrorInfo {
+  code: MediaPlaybackErrorCode;
+  providerCode?: number | string;
+  provider?: MediaProviderId;
+  titleEn: string;
+  titleAr: string;
+  messageEn: string;
+  messageAr: string;
+  retryable: boolean;
+  userActionRequired: boolean;
+  compatibilityStatus: MediaCompatibilityStatus;
+  suggestedActions: MediaRecoveryActionId[];
+  occurredAt: string;
+}
+
+export interface MediaPlaybackTelemetry {
+  lifecycle: MediaPlaybackLifecycleState;
+  provider: MediaProviderId;
+  strategy: PlaybackStrategy;
+  currentTimeSec?: number;
+  durationSec?: number;
+  volume?: number;
+  muted?: boolean;
+  playbackRate?: number;
+  bufferedFraction?: number;
+  playerInitialized?: boolean;
+  iframeLoaded?: boolean;
+  lastEvent?: string;
+  error?: MediaPlaybackErrorInfo | null;
+}
+
+export interface MediaPlaybackPlan {
+  strategy: PlaybackStrategy;
+  provider: MediaProviderId;
+  providerLabel: string;
+  providerContentId: string | null;
+  playlistId?: string | null;
+  mediaUrl: string | null;
+  embedUrl: string | null;
+  sourceUrl: string | null;
+  thumbnailUrl: string | null;
+  isOfflineSafe: boolean;
+  requiresOriginForApi: boolean;
+  useOfficialYouTubeApi: boolean;
+  useVimeoPostMessage: boolean;
+  sandbox?: string;
+  allow: string;
+  compatibilityStatus: MediaCompatibilityStatus;
+}
+
+export type MediaProcessingStatus =
+  | 'pending'
+  | 'analyzing'
+  | 'fetching_metadata'
+  | 'downloading'
+  | 'processing'
+  | 'generating_preview'
+  | 'ready'
+  | 'failed';
+
+export type MediaImportErrorCode =
+  | 'INVALID_URL'
+  | 'UNSUPPORTED_PLATFORM'
+  | 'SSRF_BLOCKED'
+  | 'PRIVATE_OR_AUTH_REQUIRED'
+  | 'PERMISSION_DENIED'
+  | 'DOWNLOAD_PROHIBITED'
+  | 'NOT_FOUND_OR_EXPIRED'
+  | 'NETWORK_ERROR'
+  | 'UNSUPPORTED_FORMAT'
+  | 'FILE_TOO_LARGE'
+  | 'SECURITY_REJECTED'
+  | 'PROCESSING_ERROR'
+  | 'STORAGE_ERROR'
+  | 'RATE_LIMITED';
+
+export type MediaViewerKind =
+  | 'video'
+  | 'embed_video'
+  | 'embed_presentation'
+  | 'image'
+  | 'pptx'
+  | 'pdf'
+  | 'document'
+  | 'audio'
+  | 'fallback';
+
+export interface MediaSourceMetadata {
+  providerVideoId?: string;
+  resolution?: string;
+  captionsAvailable?: boolean;
+  embedProviderName?: string;
+  warnings?: string[];
+  docxPreviewText?: string;
+  antivirusScanStatus?: 'unavailable' | 'clean' | 'infected';
+  antivirusScanner?: string;
+  originalContentType?: string;
+}
+
+export interface EmbedConfiguration {
+  embedUrl: string;
+  provider: MediaProviderId;
+  providerName: string;
+  viewerKind: 'embed_video' | 'embed_presentation';
+  aspectRatio?: '16:9' | '4:3';
+  allowFullscreen: boolean;
+  referrerPolicy: 'strict-origin-when-cross-origin' | 'no-referrer';
+}
+
+export interface MediaAnalysisResult {
+  ok: boolean;
+  originalUrl: string;
+  normalizedUrl: string;
+  provider: MediaProviderId;
+  providerName: string;
+  mediaType: MediaType | null;
+  storageStatus: MediaStorageStatus;
+  canDownload: boolean;
+  canEmbed: boolean;
+  requiresAuth: boolean;
+  title: string;
+  description: string;
+  creator: string;
+  thumbnailUrl: string | null;
+  embedConfig: EmbedConfiguration | null;
+  mimeType: string;
+  fileExt: string;
+  fileSizeBytes: number | null;
+  durationMs: number;
+  width: number;
+  height: number;
+  warnings: string[];
+  providerContentId?: string | null;
+  playbackStrategy?: PlaybackStrategy;
+  compatibilityStatus?: MediaCompatibilityStatus;
+  duplicateItemId?: number | null;
+  duplicateTitle?: string | null;
+  errorCode?: MediaImportErrorCode;
+  errorMessage?: string;
+  errorMessageAr?: string;
+  canEmbedFallback?: boolean;
+}
+
+export interface MediaImportJob {
+  id: string;
+  source_url: string;
+  normalized_url: string;
+  provider: MediaProviderId;
+  media_type: MediaType | null;
+  storage_status: MediaStorageStatus | null;
+  status:
+    | 'pending'
+    | 'analyzing'
+    | 'fetching_metadata'
+    | 'downloading'
+    | 'processing'
+    | 'completed'
+    | 'failed';
+  stage_label: string;
+  bytes_downloaded: number;
+  total_bytes: number | null;
+  media_item_id: number | null;
+  error_code: MediaImportErrorCode | null;
+  error_message: string | null;
+  can_embed_fallback: number;
+  attempts: number;
+  requested_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MediaProviderCapabilityInfo {
+  id: MediaProviderId;
+  displayName: string;
+  supportsDownload: boolean;
+  supportsEmbed: boolean;
+  supportsMetadata: boolean;
+  requiresAuthForPrivate: boolean;
+  envVars: Array<{ name: string; configured: boolean; optional: boolean }>;
+  notes: string;
+}
 
 export interface MediaFolder {
   id: number;
@@ -778,6 +1056,22 @@ export interface MediaItem {
   cover_url: string | null;
   subtitle_url: string | null;
   pptx_deck?: PptxDeck | null;
+  source_url?: string;
+  original_url?: string;
+  provider?: MediaProviderId;
+  provider_content_id?: string;
+  storage_status?: MediaStorageStatus;
+  playback_strategy?: PlaybackStrategy;
+  compatibility_status?: MediaCompatibilityStatus;
+  processing_status?: MediaProcessingStatus;
+  embed_url?: string;
+  external_thumbnail_url?: string | null;
+  creator?: string;
+  content_hash?: string;
+  owner_role?: string;
+  last_played_at?: string | null;
+  last_error_json?: string;
+  source_metadata?: MediaSourceMetadata;
 }
 
 export interface MediaPlaylistItem {
@@ -806,6 +1100,9 @@ export interface MediaPlaylist {
 export interface MediaStorageStats {
   totalFiles: number;
   totalBytes: number;
+  localCount?: number;
+  externalEmbedCount?: number;
+  byProvider?: Record<string, number>;
   byType: Record<MediaType, { count: number; bytes: number }>;
   foldersCount: number;
   favoritesCount: number;
@@ -818,6 +1115,8 @@ export interface MediaSearchFilters {
   q?: string;
   mediaType?: MediaType | 'all';
   folderId?: number | 'all' | 'unfiled';
+  provider?: MediaProviderId | 'all';
+  storageStatus?: MediaStorageStatus | 'all';
   category?: string;
   favoriteOnly?: boolean;
   recentOnly?: boolean;

@@ -11,7 +11,7 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
-import { getDbPath, getDb, replaceDatabaseFile } from './server/db';
+import { closeDb, getDbPath, getDb, replaceDatabaseFile } from './server/db';
 import {
   addVerseToCollection,
   createVerseCollection,
@@ -256,13 +256,34 @@ import {
   toggleMediaFavorite,
   updateMediaItem,
   updateMediaPlaybackProgress,
+  updateMediaPlaybackStatus,
+  updateMediaRecheckResult,
 } from './server/mediaService';
+import {
+  analyzeMediaUrl,
+  cleanupStaleImportTempFiles,
+  deleteImportJob,
+  executeMediaUrlImport,
+  getImportJobById,
+  listImportJobs,
+  retryImportJob,
+} from './server/mediaImport/importService';
+import { listProviderCapabilities } from './server/mediaImport/registry';
+import { createSlidingWindowRateLimiter } from './server/mediaImport/safeNetwork';
 import { decodeUploadedFilename } from './src/shared/mediaUtils';
 import { createBroadcastWebSocketServer, registerStudioRoutes } from './server/studioRoutes';
-import type { AIMode, AudioFeaturePayload, BibleTranslationCode, MediaType, UniversalHymnResult } from './src/shared/types';
+import type {
+  AIMode,
+  AudioFeaturePayload,
+  BibleTranslationCode,
+  MediaSearchFilters,
+  MediaType,
+  UniversalHymnResult,
+} from './src/shared/types';
 
 const execFileAsync = promisify(execFile);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+const dbUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024 } });
 const mediaTmpDir = path.join(os.tmpdir(), 'church-ai-presenter-media-uploads');
 fs.mkdirSync(mediaTmpDir, { recursive: true });
 const mediaUpload = multer({
@@ -299,12 +320,27 @@ async function startServer() {
   }
 
   const app = express();
-  app.use((_req, res, next) => {
+  const frameSrcAllowlist = [
+    "'self'",
+    'https://www.youtube-nocookie.com',
+    'https://www.youtube.com',
+    'https://player.vimeo.com',
+    'https://www.facebook.com',
+    'https://docs.google.com',
+    'https://drive.google.com',
+    'blob:',
+    'data:',
+  ].join(' ');
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    // Do NOT send COEP: credentialless globally — Chromium aborts YouTube/Vimeo/Google embeds with ERR_BLOCKED_BY_RESPONSE.
+    // Enforce an explicit CSP frame-src allowlist on page/HTML responses without overriding strict download/SVG endpoint CSP.
+    if (!req.path.startsWith('/api/')) {
+      res.setHeader('Content-Security-Policy', `frame-src ${frameSrcAllowlist};`);
+    }
     next();
   });
   app.use(express.json({ limit: '25mb' }));
@@ -429,7 +465,7 @@ async function startServer() {
     res.download(dbPath, `church_presenter_backup_${new Date().toISOString().slice(0, 10)}.db`);
   });
 
-  app.post('/api/database/restore', upload.single('database'), (req, res) => {
+  app.post('/api/database/restore', dbUpload.single('database'), (req, res) => {
     try {
       if (!req.file || !req.file.buffer || req.file.buffer.length < 1024) {
         res.status(400).json({ error: 'Valid SQLite .db file is required' });
@@ -824,6 +860,151 @@ async function startServer() {
     }
   };
 
+  // --- Universal Media Library & Smart Link Import ---
+  cleanupStaleImportTempFiles();
+  const analyzeRateLimit = createSlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 30 });
+  const executeRateLimit = createSlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 15 });
+
+  app.get('/api/media/providers', (_req, res) => {
+    try {
+      res.json(listProviderCapabilities());
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/media/import/analyze', async (req, res) => {
+    const clientKey = req.ip || req.socket.remoteAddress || 'local';
+    const rl = analyzeRateLimit(clientKey);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      res.status(429).json({
+        error: `Too many URL analysis requests. Try again in ${rl.retryAfterSec}s.`,
+        errorCode: 'RATE_LIMITED',
+      });
+      return;
+    }
+
+    try {
+      const body = req.body || {};
+      const urlsInput: string[] = Array.isArray(body.urls)
+        ? body.urls.map(String).slice(0, 10)
+        : body.url
+        ? [String(body.url)]
+        : [];
+      if (urlsInput.length === 0) {
+        res.status(400).json({ error: 'Provide at least one URL to analyze.', errorCode: 'INVALID_URL' });
+        return;
+      }
+      if (urlsInput.length === 1 && !Array.isArray(body.urls)) {
+        const result = await analyzeMediaUrl(urlsInput[0]);
+        res.status(result.ok ? 200 : 400).json(result);
+        return;
+      }
+      const results = await Promise.all(urlsInput.map((u) => analyzeMediaUrl(u)));
+      res.json({ results });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/media/import/execute', async (req, res) => {
+    const clientKey = req.ip || req.socket.remoteAddress || 'local';
+    const rl = executeRateLimit(clientKey);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      res.status(429).json({
+        error: `Import rate limit exceeded. Try again in ${rl.retryAfterSec}s.`,
+        errorCode: 'RATE_LIMITED',
+      });
+      return;
+    }
+
+    try {
+      const body = req.body || {};
+      const rawUrl = String(body.url || '').trim();
+      if (!rawUrl) {
+        res.status(400).json({ error: 'URL is required.', errorCode: 'INVALID_URL' });
+        return;
+      }
+      const folderId =
+        body.folderId !== null && body.folderId !== undefined && body.folderId !== ''
+          ? Number(body.folderId)
+          : null;
+      const tags = Array.isArray(body.tags)
+        ? body.tags.map(String)
+        : typeof body.tags === 'string'
+        ? body.tags.split(',').map((s: string) => s.trim()).filter(Boolean)
+        : [];
+
+      const outcome = await executeMediaUrlImport({
+        url: rawUrl,
+        customTitle: body.customTitle ? String(body.customTitle) : undefined,
+        description: body.description !== undefined ? String(body.description) : undefined,
+        category: body.category ? String(body.category) : undefined,
+        tags,
+        folderId: Number.isFinite(folderId as number) ? folderId : null,
+        preferEmbed: Boolean(body.preferEmbed),
+        allowDuplicate: Boolean(body.allowDuplicate),
+        requestedBy: String(req.headers['x-studio-role'] || 'operator'),
+      });
+
+      if (outcome.job.status === 'failed') {
+        res.status(400).json(outcome);
+        return;
+      }
+      res.status(outcome.duplicate ? 200 : 201).json(outcome);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/media/import/jobs', (req, res) => {
+    try {
+      const limit = Number(req.query.limit || 30);
+      res.json(listImportJobs(Number.isFinite(limit) ? limit : 30));
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/media/import/jobs/:id', (req, res) => {
+    const job = getImportJobById(String(req.params.id));
+    if (!job) {
+      res.status(404).json({ error: 'Import job not found' });
+      return;
+    }
+    res.json(job);
+  });
+
+  app.post('/api/media/import/jobs/:id/retry', async (req, res) => {
+    const clientKey = req.ip || req.socket.remoteAddress || 'local';
+    const rl = executeRateLimit(clientKey);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      res.status(429).json({
+        error: `Import rate limit exceeded. Try again in ${rl.retryAfterSec}s.`,
+        errorCode: 'RATE_LIMITED',
+      });
+      return;
+    }
+    try {
+      const outcome = await retryImportJob(String(req.params.id));
+      res.status(outcome.job.status === 'failed' ? 400 : 200).json(outcome);
+    } catch (err) {
+      res.status(404).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/media/import/jobs/:id', (req, res) => {
+    try {
+      deleteImportJob(String(req.params.id));
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   app.get('/api/media/stats', (_req, res) => {
     try {
       res.json(getMediaStorageStats());
@@ -951,15 +1132,20 @@ async function startServer() {
         mediaTypeParam === 'image' ||
         mediaTypeParam === 'video' ||
         mediaTypeParam === 'audio' ||
-        mediaTypeParam === 'pdf'
+        mediaTypeParam === 'pdf' ||
+        mediaTypeParam === 'document'
           ? mediaTypeParam
           : 'all';
+      const providerParam = req.query.provider ? String(req.query.provider) : 'all';
+      const storageStatusParam = req.query.storageStatus ? String(req.query.storageStatus) : 'all';
 
       res.json(
         listMediaItems({
           q: req.query.q ? String(req.query.q) : undefined,
           mediaType,
           folderId: Number.isNaN(folderId as number) ? 'all' : (folderId as number | 'all' | 'unfiled'),
+          provider: providerParam as MediaSearchFilters['provider'],
+          storageStatus: storageStatusParam as MediaSearchFilters['storageStatus'],
           category: req.query.category ? String(req.query.category) : undefined,
           favoriteOnly: req.query.favoriteOnly === 'true',
           recentOnly: req.query.recentOnly === 'true',
@@ -1098,6 +1284,68 @@ async function startServer() {
     }
   });
 
+  app.post('/api/media/:id/playback-status', (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid media ID' });
+        return;
+      }
+      const updated = updateMediaPlaybackStatus(id, {
+        compatibilityStatus: typeof req.body?.compatibilityStatus === 'string' ? req.body.compatibilityStatus : undefined,
+        error: req.body?.error,
+        markPlayed: Boolean(req.body?.markPlayed),
+        clearError: Boolean(req.body?.clearError),
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Media item not found' });
+        return;
+      }
+      res.json({ ok: true, item: updated });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/media/:id/recheck', async (req, res) => {
+    const clientKey = req.ip || req.socket.remoteAddress || 'local';
+    const rl = analyzeRateLimit(clientKey);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      res.status(429).json({
+        error: `Too many recheck requests. Try again in ${rl.retryAfterSec}s.`,
+        errorCode: 'RATE_LIMITED',
+      });
+      return;
+    }
+    try {
+      const id = Number(req.params.id);
+      const existing = getMediaById(id);
+      if (!existing) {
+        res.status(404).json({ error: 'Media item not found' });
+        return;
+      }
+      const urlToCheck = existing.original_url || existing.source_url || '';
+      if (!urlToCheck || existing.storage_status === 'local') {
+        res.json({ ok: true, item: existing, message: 'Local media item is available offline.' });
+        return;
+      }
+      const analysis = await analyzeMediaUrl(urlToCheck);
+      const updated = updateMediaRecheckResult(id, {
+        compatibilityStatus: analysis.ok ? analysis.compatibilityStatus : 'INVALID_URL',
+        embedUrl: analysis.embedConfig?.embedUrl,
+        externalThumbnailUrl: analysis.thumbnailUrl,
+        providerContentId: analysis.providerContentId,
+        playbackStrategy: analysis.playbackStrategy,
+        title: analysis.title,
+        warnings: analysis.warnings,
+      });
+      res.json({ ok: true, analysis, item: updated });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   app.post('/api/media/:id/thumbnail', (req, res) => {
     try {
       const dataUrl = String(req.body?.dataUrl || '');
@@ -1165,6 +1413,15 @@ async function startServer() {
   app.get('/api/media/:id/stream', (req, res) => {
     const paths = getMediaFilePaths(Number(req.params.id));
     if (!paths) {
+      const item = getMediaById(Number(req.params.id));
+      if (item && item.storage_status !== 'local') {
+        res.status(400).json({
+          error: 'This media item is externally hosted and does not have a local file stream.',
+          storageStatus: item.storage_status,
+          embedUrl: item.embed_url,
+        });
+        return;
+      }
       res.status(404).json({ error: 'Media not found' });
       return;
     }
@@ -1177,6 +1434,14 @@ async function startServer() {
   app.get('/api/media/:id/download', (req, res) => {
     const paths = getMediaFilePaths(Number(req.params.id));
     if (!paths || !fs.existsSync(paths.absOriginalPath)) {
+      const item = getMediaById(Number(req.params.id));
+      if (item && item.storage_status !== 'local') {
+        res.status(400).json({
+          error: 'This item is hosted on an external platform and cannot be downloaded from Churchly local storage.',
+          sourceUrl: item.source_url,
+        });
+        return;
+      }
       res.status(404).json({ error: 'Original file not found' });
       return;
     }
@@ -2913,7 +3178,7 @@ async function startServer() {
     res.download(abs, path.basename(abs));
   });
 
-  app.post('/api/backup/validate', upload.single('backup'), (req, res) => {
+  app.post('/api/backup/validate', dbUpload.single('backup'), (req, res) => {
     try {
       if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
         res.status(400).json({ valid: false, errors: ['Backup file is required'] });
@@ -2926,7 +3191,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/backup/restore', upload.single('backup'), (req, res) => {
+  app.post('/api/backup/restore', dbUpload.single('backup'), (req, res) => {
     try {
       if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
         res.status(400).json({ error: 'Backup file is required' });
@@ -3113,10 +3378,46 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Churchly running on http://0.0.0.0:${PORT}`);
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down Churchly gracefully...`);
+    try {
+      for (const client of wss.clients) {
+        try {
+          client.close(1001, 'Server shutting down');
+        } catch {}
+      }
+      wss.close();
+      server.close(() => {
+        try {
+          closeDb();
+        } catch {}
+        process.exit(0);
+      });
+      server.closeAllConnections?.();
+    } catch {
+      try {
+        closeDb();
+      } catch {}
+      process.exit(0);
+    }
+    setTimeout(() => {
+      try {
+        closeDb();
+      } catch {}
+      process.exit(0);
+    }, 3000).unref();
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

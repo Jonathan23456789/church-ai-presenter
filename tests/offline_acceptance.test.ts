@@ -301,8 +301,8 @@ test('Offline Acceptance 4: Multi-turn SQLite conversation memory & clear reset'
   }
 });
 
-test('Offline Acceptance 5: RBAC, prompt-injection block, AbortSignal, and 52-tool integrity', async () => {
-  assert.equal(AGENT_ACTION_REGISTRY.length, 52);
+test('Offline Acceptance 5: RBAC, prompt-injection block, AbortSignal, and 56-tool integrity', async () => {
+  assert.equal(AGENT_ACTION_REGISTRY.length, 56);
 
   // Prompt injection blocked before any tool generation
   const injPlan = await planAgentTaskV2({

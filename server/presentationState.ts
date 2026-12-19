@@ -511,6 +511,53 @@ export function buildMediaSlides(item: MediaItem): {
       ],
     };
   }
+  if (item.storage_status === 'external_embed' && item.embed_url) {
+    return {
+      activeItemType: item.media_type === 'presentation' ? 'pptx' : 'video',
+      slides: [
+        {
+          id: `media-embed-${item.id}`,
+          itemType: item.media_type === 'presentation' ? 'custom' : 'video',
+          mediaId: item.id,
+          title: item.title,
+          subtitle: item.creator || item.provider || 'External Media',
+          body: item.description || item.title,
+          direction: /[\u0600-\u06FF]/.test(item.title) ? 'rtl' : 'ltr',
+          reference: `${item.title} · ${item.provider || 'external'}`,
+          imageUrl: item.thumbnail_url || undefined,
+          embedUrl: item.embed_url,
+          sourceUrl: item.original_url || item.source_url,
+          provider: item.provider,
+          providerContentId: item.provider_content_id || item.source_metadata?.providerVideoId || undefined,
+          storageStatus: 'external_embed',
+          playbackStrategy:
+            item.playback_strategy ||
+            (item.provider === 'google_slides' || item.provider === 'google_drive'
+              ? 'AUTHORIZED_CLOUD_PREVIEW'
+              : 'OFFICIAL_EMBED'),
+          compatibilityStatus: item.compatibility_status || 'READY_TO_EMBED',
+        },
+      ],
+    };
+  }
+  if (item.media_type === 'document') {
+    const preview = item.source_metadata?.docxPreviewText || item.description || item.original_filename;
+    return {
+      activeItemType: 'custom',
+      slides: [
+        {
+          id: `media-doc-${item.id}`,
+          itemType: 'custom',
+          mediaId: item.id,
+          title: item.title,
+          subtitle: item.category || 'Document',
+          body: preview.slice(0, 1200),
+          direction: /[\u0600-\u06FF]/.test(preview) ? 'rtl' : 'ltr',
+          reference: item.original_filename,
+        },
+      ],
+    };
+  }
   if (item.media_type === 'video') {
     return {
       activeItemType: 'video',
@@ -527,6 +574,9 @@ export function buildMediaSlides(item: MediaItem): {
           imageUrl: item.thumbnail_url || undefined,
           videoUrl: item.playable_url || item.stream_url,
           subtitleUrl: item.subtitle_url || undefined,
+          provider: item.provider,
+          storageStatus: item.storage_status || 'local',
+          sourceUrl: item.source_url,
         },
       ],
     };
@@ -1487,24 +1537,78 @@ export function clearSecondaryOutput() {
 // --- Video Remote Control & Telemetry ---
 
 export function controlLiveVideo(cmd: {
+  action?: string;
   playing?: boolean;
+  stop?: boolean;
+  replay?: boolean;
   seekToSec?: number;
+  seekDeltaSec?: number;
+  seekPercent?: number;
   volume?: number;
+  volumeDelta?: number;
   muted?: boolean;
   loop?: boolean;
+  playbackRate?: number;
 }) {
   const next = { ...state.videoControl };
-  if (typeof cmd.playing === 'boolean') next.playing = cmd.playing;
-  if (typeof cmd.seekToSec === 'number' && Number.isFinite(cmd.seekToSec)) {
-    next.seekTargetSec = Math.max(0, cmd.seekToSec);
-    next.currentTimeSec = next.seekTargetSec;
+  const act = typeof cmd.action === 'string' ? cmd.action.toLowerCase() : undefined;
+
+  if (cmd.stop || act === 'stop') {
+    next.playing = false;
+    next.stopRequested = true;
+    next.seekTargetSec = 0;
+    next.currentTimeSec = 0;
+  } else if (cmd.replay || act === 'replay') {
+    next.playing = true;
+    next.stopRequested = false;
+    next.seekTargetSec = 0;
+    next.currentTimeSec = 0;
   } else {
-    delete next.seekTargetSec;
+    next.stopRequested = false;
+    if (act === 'play' || act === 'resume') next.playing = true;
+    else if (act === 'pause') next.playing = false;
+    else if (typeof cmd.playing === 'boolean') next.playing = cmd.playing;
+
+    if (typeof cmd.seekToSec === 'number' && Number.isFinite(cmd.seekToSec)) {
+      const dur = next.durationSec > 0 ? next.durationSec : Infinity;
+      next.seekTargetSec = Math.max(0, Math.min(dur, cmd.seekToSec));
+      next.currentTimeSec = next.seekTargetSec;
+    } else if (typeof cmd.seekDeltaSec === 'number' && Number.isFinite(cmd.seekDeltaSec)) {
+      const dur = next.durationSec > 0 ? next.durationSec : Infinity;
+      next.seekTargetSec = Math.max(0, Math.min(dur, (next.currentTimeSec || 0) + cmd.seekDeltaSec));
+      next.currentTimeSec = next.seekTargetSec;
+    } else if (
+      typeof cmd.seekPercent === 'number' &&
+      Number.isFinite(cmd.seekPercent) &&
+      next.durationSec > 0
+    ) {
+      const pct = Math.max(0, Math.min(100, cmd.seekPercent)) / 100;
+      next.seekTargetSec = Math.max(0, next.durationSec * pct);
+      next.currentTimeSec = next.seekTargetSec;
+    } else {
+      delete next.seekTargetSec;
+    }
   }
+
+  if (act === 'mute') next.muted = true;
+  else if (act === 'unmute') next.muted = false;
+  else if (typeof cmd.muted === 'boolean') next.muted = cmd.muted;
+
   if (typeof cmd.volume === 'number' && Number.isFinite(cmd.volume)) {
     next.volume = Math.max(0, Math.min(1, cmd.volume));
+    if (next.volume > 0 && cmd.muted === undefined && act !== 'mute') {
+      next.muted = false;
+    }
+  } else if (typeof cmd.volumeDelta === 'number' && Number.isFinite(cmd.volumeDelta)) {
+    next.volume = Math.max(0, Math.min(1, Number(((next.volume ?? 1) + cmd.volumeDelta).toFixed(2))));
+    if (next.volume > 0 && act !== 'mute') next.muted = false;
+    if (next.volume === 0) next.muted = true;
   }
-  if (typeof cmd.muted === 'boolean') next.muted = cmd.muted;
+
+  if (typeof cmd.playbackRate === 'number' && Number.isFinite(cmd.playbackRate)) {
+    next.playbackRate = Math.max(0.25, Math.min(2, Number(cmd.playbackRate.toFixed(2))));
+  }
+
   if (typeof cmd.loop === 'boolean') next.loop = cmd.loop;
   next.commandSeq += 1;
   state.videoControl = next;
@@ -1512,10 +1616,48 @@ export function controlLiveVideo(cmd: {
   return getState();
 }
 
+export function getVideoPlaybackStateSummary() {
+  const slide = state.slides[state.currentSlideIndex];
+  const isMedia =
+    state.activeItemType === 'video' ||
+    state.activeItemType === 'audio' ||
+    slide?.itemType === 'video' ||
+    slide?.itemType === 'audio' ||
+    slide?.storageStatus === 'external_embed';
+  const prevSlide = state.preview?.slides?.[state.preview.currentSlideIndex];
+  const isPreviewMedia =
+    state.preview?.activeItemType === 'video' ||
+    state.preview?.activeItemType === 'audio' ||
+    prevSlide?.itemType === 'video' ||
+    prevSlide?.itemType === 'audio' ||
+    prevSlide?.storageStatus === 'external_embed';
+  return {
+    hasActiveMedia: Boolean(isMedia && (state.activeMediaId || slide?.embedUrl || slide?.videoUrl || slide?.audioUrl)),
+    hasPreviewMedia: Boolean(isPreviewMedia && (state.preview?.mediaId || prevSlide?.embedUrl || prevSlide?.videoUrl || prevSlide?.audioUrl)),
+    previewMediaId: state.preview?.mediaId ?? prevSlide?.mediaId ?? null,
+    previewTitle: state.preview?.activeTitle ?? null,
+    activeItemType: state.activeItemType,
+    activeTitle: state.activeTitle,
+    mediaId: state.activeMediaId ?? slide?.mediaId ?? null,
+    provider: slide?.provider ?? (slide?.storageStatus === 'external_embed' ? 'direct' : 'local'),
+    playbackStrategy: slide?.playbackStrategy ?? (slide?.storageStatus === 'external_embed' ? 'OFFICIAL_EMBED' : 'NATIVE_VIDEO'),
+    playing: Boolean(state.videoControl.playing),
+    currentTimeSec: Number((state.videoControl.currentTimeSec || 0).toFixed(1)),
+    durationSec: Number((state.videoControl.durationSec || 0).toFixed(1)),
+    volume: Number((state.videoControl.volume ?? 1).toFixed(2)),
+    volumePct: Math.round((state.videoControl.volume ?? 1) * 100),
+    muted: Boolean(state.videoControl.muted),
+    loop: Boolean(state.videoControl.loop),
+    playbackRate: state.videoControl.playbackRate ?? 1,
+    commandSeq: state.videoControl.commandSeq,
+  };
+}
+
 export function updateVideoTelemetry(telemetry: {
   currentTimeSec?: number;
   durationSec?: number;
   playing?: boolean;
+  playbackRate?: number;
 }) {
   let changed = false;
   const next = { ...state.videoControl };
@@ -1535,6 +1677,13 @@ export function updateVideoTelemetry(telemetry: {
   if (typeof telemetry.playing === 'boolean' && next.playing !== telemetry.playing) {
     next.playing = telemetry.playing;
     changed = true;
+  }
+  if (typeof telemetry.playbackRate === 'number' && Number.isFinite(telemetry.playbackRate)) {
+    const clamped = Math.max(0.25, Math.min(2, Number(telemetry.playbackRate.toFixed(2))));
+    if (next.playbackRate !== clamped) {
+      next.playbackRate = clamped;
+      changed = true;
+    }
   }
   if (changed) {
     state.videoControl = next;

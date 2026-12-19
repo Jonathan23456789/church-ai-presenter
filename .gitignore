@@ -9,3 +9,7 @@ coverage/
 dist-package/
 data/backups/
 data/hymns/audio/
+data/studio/.studio_key
+data/database/*.bak*
+data/database/*-wal
+data/database/*-shm

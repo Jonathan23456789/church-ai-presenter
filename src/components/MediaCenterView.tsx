@@ -3,11 +3,13 @@ import {
   CheckSquare,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   FileText,
   Film,
   Folder,
   FolderPlus,
+  Globe,
   HardDrive,
   Image as ImageIcon,
   ListPlus,
@@ -24,8 +26,10 @@ import {
 import {
   filterMediaItems,
   formatBytes,
+  sanitizeExternalHttpUrlForBrowser,
   validateMediaUploadCandidate,
 } from '../shared/mediaUtils';
+import { compatibilityBadgeMeta } from '../shared/playbackEngine';
 import { PptxSlideRenderer } from './media/PptxSlideRenderer';
 import { PdfCanvasPage, PdfViewerModal } from './media/PdfCanvasPage';
 import { PowerPointViewer } from './media/PowerPointViewer';
@@ -33,13 +37,17 @@ import { ImageGalleryView } from './media/ImageGalleryView';
 import { VideoPlayerView } from './media/VideoPlayerView';
 import { AudioPlayerView, type ActiveAudioTrack, type HymnAudioExtended } from './media/AudioPlayerView';
 import { ChurchPresentationModal } from './media/ChurchPresentationModal';
+import { UniversalImportPanel } from './media/UniversalImportPanel';
+import { UniversalMediaViewer } from './media/UniversalMediaViewer';
 import { AnimatedModal, AnimatedTabBar, SectionTransition } from './ui/MotionPrimitives';
 import type {
   MediaFolder,
   MediaItem,
   MediaPlaylist,
+  MediaProviderId,
   MediaSearchFilters,
   MediaStorageStats,
+  MediaStorageStatus,
   MediaType,
   ServicePlaylistItem,
   UILanguage,
@@ -119,6 +127,8 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
     q: '',
     mediaType: 'all',
     folderId: 'all',
+    provider: 'all',
+    storageStatus: 'all',
     favoriteOnly: false,
     recentOnly: false,
     dateRange: 'all',
@@ -139,6 +149,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
   // Modals & viewers
   const [openPptx, setOpenPptx] = useState<MediaItem | null>(null);
   const [openPdf, setOpenPdf] = useState<MediaItem | null>(null);
+  const [universalViewerItem, setUniversalViewerItem] = useState<MediaItem | null>(null);
   const [churchModeTarget, setChurchModeTarget] = useState<{ item: MediaItem; slideIdx: number } | null>(null);
   const [editingItem, setEditingItem] = useState<MediaItem | null>(null);
   const [editForm, setEditForm] = useState({ title: '', category: '', tags: '', description: '', folderId: '' });
@@ -252,10 +263,20 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
           ? 'video'
           : item.media_type === 'audio'
           ? 'audio'
+          : item.media_type === 'document'
+          ? 'custom'
           : 'image',
       title: item.title,
       subtitle: item.category,
       mediaId: item.id,
+      customSlide:
+        item.media_type === 'document'
+          ? {
+              title: item.title,
+              body: item.source_metadata?.docxPreviewText || item.description || item.title,
+              direction: 'auto',
+            }
+          : undefined,
     });
     setUploadBanner({
       type: 'ok',
@@ -377,6 +398,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
     [filteredItems]
   );
   const pdfItems = useMemo(() => filteredItems.filter((i) => i.media_type === 'pdf'), [filteredItems]);
+  const documentItems = useMemo(() => filteredItems.filter((i) => i.media_type === 'document'), [filteredItems]);
   const imageItems = useMemo(() => filteredItems.filter((i) => i.media_type === 'image'), [filteredItems]);
   const videoItems = useMemo(() => filteredItems.filter((i) => i.media_type === 'video'), [filteredItems]);
   const audioItems = useMemo(() => filteredItems.filter((i) => i.media_type === 'audio'), [filteredItems]);
@@ -506,25 +528,35 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
 
   const openMediaItem = (item: MediaItem) => {
     markOpened(item);
-    if (item.media_type === 'presentation') {
-      setOpenPptx(item);
-    } else if (item.media_type === 'pdf') {
-      setOpenPdf(item);
-    } else if (item.media_type === 'image') {
-      setActiveTab('image');
-    } else if (item.media_type === 'video') {
-      setActiveTab('video');
-    } else {
-      setActiveTab('audio');
-    }
+    setUniversalViewerItem(item);
   };
 
   const categoryIcon = (type: MediaType) => {
     if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-ink)]" />;
     if (type === 'pdf') return <FileText className="w-4 h-4 text-[var(--semantic-danger)]" />;
+    if (type === 'document') return <FileText className="w-4 h-4 text-indigo-400" />;
     if (type === 'image') return <ImageIcon className="w-4 h-4 text-[var(--accent-secondary)]" />;
     if (type === 'video') return <Film className="w-4 h-4 text-[var(--semantic-success)]" />;
     return <Music className="w-4 h-4 text-[var(--semantic-warning)]" />;
+  };
+
+  const formatProviderBadge = (item: MediaItem) => {
+    const provider = item.provider || 'local';
+    const isEmbed = item.storage_status === 'external_embed';
+    if (provider === 'local' && !isEmbed) return null;
+    const labels: Record<string, string> = {
+      youtube: 'YouTube',
+      vimeo: 'Vimeo',
+      facebook: 'Facebook',
+      google_slides: 'Google Slides',
+      google_drive: 'Google Drive',
+      dropbox: 'Dropbox',
+      onedrive: 'OneDrive',
+      direct: 'Web',
+      local: 'Local',
+    };
+    const label = labels[provider] || provider;
+    return isEmbed ? `${label} · ${lang === 'ar' ? 'تضمين' : 'Embed'}` : label;
   };
 
   return (
@@ -558,7 +590,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".pptx,.ppt,.pdf,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.svg,.mp4,.webm,.mov,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus"
+            accept=".pptx,.ppt,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.jpg,.jpeg,.png,.webp,.gif,.svg,.mp4,.webm,.mov,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus"
             onChange={(e) => {
               if (e.target.files) uploadFiles(e.target.files);
               e.target.value = '';
@@ -612,11 +644,19 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
           <div className="text-xs text-[var(--text-secondary)]">{lang === 'ar' ? 'تصنيفات الوسائط' : 'Media Categories'}</div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1 text-xs text-[var(--text-primary)] font-mono-tabular">
             <span>{lang === 'ar' ? 'عروض:' : 'PPTX:'} {stats?.byType.presentation?.count || 0}</span>
-            <span>{lang === 'ar' ? 'مستندات PDF:' : 'PDF:'} {stats?.byType.pdf?.count || 0}</span>
+            <span>{lang === 'ar' ? 'PDF:' : 'PDF:'} {stats?.byType.pdf?.count || 0}</span>
+            <span>{lang === 'ar' ? 'مستندات:' : 'DOCX:'} {stats?.byType.document?.count || 0}</span>
             <span>{lang === 'ar' ? 'صور:' : 'Images:'} {stats?.byType.image?.count || 0}</span>
             <span>{lang === 'ar' ? 'فيديو:' : 'Videos:'} {stats?.byType.video?.count || 0}</span>
             <span>{lang === 'ar' ? 'صوتيات:' : 'Audio:'} {stats?.byType.audio?.count || 0}</span>
           </div>
+          {(stats?.externalEmbedCount || 0) > 0 && (
+            <div className="text-[11px] text-[var(--accent-ink)] tabular-nums pt-0.5">
+              {lang === 'ar'
+                ? `محلي: ${stats?.localCount ?? 0} · تضمين خارجي: ${stats?.externalEmbedCount ?? 0}`
+                : `Local: ${stats?.localCount ?? 0} · External embeds: ${stats?.externalEmbedCount ?? 0}`}
+            </div>
+          )}
         </div>
 
         <div className="studio-surface rounded-2xl p-4 space-y-1">
@@ -633,6 +673,27 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Smart Link Import Panel (YouTube, Vimeo, Facebook, Google Slides/Drive, Dropbox, OneDrive, Direct URLs) */}
+      <UniversalImportPanel
+        lang={lang}
+        folders={folders}
+        defaultFolderId={typeof filters.folderId === 'number' ? filters.folderId : null}
+        onImportComplete={(imported) => {
+          loadAll();
+          setUploadBanner({
+            type: 'ok',
+            text:
+              lang === 'ar'
+                ? `تمت إضافة "${imported.title}" بنجاح.`
+                : `Imported "${imported.title}" to Media Center.`,
+          });
+        }}
+        onOpenExistingItem={(mediaId) => {
+          const found = items.find((i) => i.id === mediaId);
+          if (found) openMediaItem(found);
+        }}
+      />
 
       {/* Drag & Drop Multi-File Upload Zone */}
       <div
@@ -719,6 +780,10 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
             id: 'pdf',
             label: `${lang === 'ar' ? 'مستندات PDF' : 'PDF Documents'} (${stats?.byType.pdf?.count || 0})`,
           },
+          {
+            id: 'document',
+            label: `${lang === 'ar' ? 'المستندات' : 'DOCX'} (${stats?.byType.document?.count || 0})`,
+          },
           { id: 'image', label: `${lang === 'ar' ? 'معرض الصور' : 'Images'} (${stats?.byType.image?.count || 0})` },
           { id: 'video', label: `${lang === 'ar' ? 'مشغل الفيديو' : 'Videos'} (${stats?.byType.video?.count || 0})` },
           { id: 'audio', label: `${lang === 'ar' ? 'مشغل الصوتيات' : 'Audio'} (${stats?.byType.audio?.count || 0})` },
@@ -754,6 +819,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
               <option value="all">{lang === 'ar' ? 'كل الأنواع' : 'All Types'}</option>
               <option value="presentation">{lang === 'ar' ? 'عروض PPTX/PPT' : 'Presentations'}</option>
               <option value="pdf">{lang === 'ar' ? 'مستندات PDF' : 'PDF Documents'}</option>
+              <option value="document">{lang === 'ar' ? 'مستندات DOCX' : 'DOCX Documents'}</option>
               <option value="image">{lang === 'ar' ? 'الصور' : 'Images'}</option>
               <option value="video">{lang === 'ar' ? 'الفيديوهات' : 'Videos'}</option>
               <option value="audio">{lang === 'ar' ? 'الصوتيات' : 'Audio'}</option>
@@ -799,6 +865,42 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
             <option value="recent_opened">{lang === 'ar' ? 'المفتوحة حديثاً' : 'Recently Opened'}</option>
             <option value="name">{lang === 'ar' ? 'الاسم (أ-ي)' : 'Name (A-Z)'}</option>
             <option value="size">{lang === 'ar' ? 'الحجم (الأكبر)' : 'Largest Size'}</option>
+          </select>
+        </div>
+
+        {/* Provider & Storage Filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={filters.storageStatus || 'all'}
+            onChange={(e) =>
+              setFilters((f) => ({ ...f, storageStatus: e.target.value as MediaStorageStatus | 'all' }))
+            }
+            aria-label="Filter by storage status"
+            className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+          >
+            <option value="all">{lang === 'ar' ? 'كل مصادر التخزين' : 'All Storage'}</option>
+            <option value="local">{lang === 'ar' ? 'ملفات محلية فقط' : 'Local Files'}</option>
+            <option value="external_embed">{lang === 'ar' ? 'تضمين خارجي فقط' : 'External Embeds'}</option>
+          </select>
+
+          <select
+            value={filters.provider || 'all'}
+            onChange={(e) =>
+              setFilters((f) => ({ ...f, provider: e.target.value as MediaProviderId | 'all' }))
+            }
+            aria-label="Filter by provider"
+            className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+          >
+            <option value="all">{lang === 'ar' ? 'كل المنصات' : 'All Providers'}</option>
+            <option value="local">{lang === 'ar' ? 'رفع محلي' : 'Local Upload'}</option>
+            <option value="direct">{lang === 'ar' ? 'رابط مباشر' : 'Direct URL'}</option>
+            <option value="youtube">YouTube</option>
+            <option value="vimeo">Vimeo</option>
+            <option value="facebook">Facebook</option>
+            <option value="google_slides">Google Slides</option>
+            <option value="google_drive">Google Drive</option>
+            <option value="dropbox">Dropbox</option>
+            <option value="onedrive">OneDrive</option>
           </select>
         </div>
 
@@ -989,7 +1091,9 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                     {categoryIcon(item.media_type)}
                     <span className="truncate flex-1 text-[var(--text-primary)] font-medium">{item.title}</span>
                     <span className="text-[11px] text-[var(--text-muted)] font-mono-tabular">
-                      {formatBytes(item.file_size)}
+                      {item.storage_status === 'external_embed'
+                        ? lang === 'ar' ? 'تضمين' : 'Embed'
+                        : formatBytes(item.file_size)}
                     </span>
                   </button>
                 ))}
@@ -1092,21 +1196,52 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                           <div className="w-full h-full pointer-events-none">
                             <PdfCanvasPage pdfUrl={item.stream_url} pageNumber={1} compact title={item.title} />
                           </div>
-                        ) : item.thumbnail_url || item.cover_url ? (
+                        ) : item.thumbnail_url || item.cover_url || item.external_thumbnail_url ? (
                           <img
-                            src={item.thumbnail_url || item.cover_url || ''}
+                            src={item.thumbnail_url || item.cover_url || item.external_thumbnail_url || ''}
                             alt={item.title}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
                         ) : (
                           <div className="flex flex-col items-center gap-2 text-slate-300">
                             {categoryIcon(item.media_type)}
                             <span className="text-[11px] font-mono-tabular uppercase">
-                              {item.file_ext.replace('.', '')}
+                              {item.file_ext ? item.file_ext.replace('.', '') : item.provider || item.media_type}
                             </span>
                           </div>
                         )}
                       </button>
+
+                      {formatProviderBadge(item) && (
+                        <span
+                          className={`absolute bottom-2 start-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold backdrop-blur-sm border ${
+                            item.storage_status === 'external_embed'
+                              ? 'bg-black/80 border-[#D6B56D]/50 text-[#D6B56D]'
+                              : 'bg-black/80 border-emerald-400/40 text-emerald-300'
+                          }`}
+                        >
+                          {item.storage_status === 'external_embed' ? (
+                            <Globe className="w-2.5 h-2.5" />
+                          ) : (
+                            <HardDrive className="w-2.5 h-2.5" />
+                          )}
+                          <span>{formatProviderBadge(item)}</span>
+                        </span>
+                      )}
+
+                      {item.storage_status === 'external_embed' &&
+                        item.compatibility_status &&
+                        item.compatibility_status !== 'READY_TO_EMBED' && (() => {
+                          const compat = compatibilityBadgeMeta(item.compatibility_status, lang);
+                          return (
+                            <span
+                              className={`absolute bottom-2 end-2 px-1.5 py-0.5 rounded-md text-[10px] font-semibold backdrop-blur-sm border ${compat.toneClass}`}
+                            >
+                              {compat.label}
+                            </span>
+                          );
+                        })()}
 
                       <label className="absolute top-2.5 start-2.5 bg-black/75 rounded-md p-1 cursor-pointer">
                         <input
@@ -1139,7 +1274,10 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                         </div>
                         <div className="text-xs text-[var(--text-secondary)] tabular-nums truncate">
                           {item.category}
-                          {item.folder_name ? ` · ${item.folder_name}` : ''} · {formatBytes(item.file_size)}
+                          {item.folder_name ? ` · ${item.folder_name}` : ''}
+                          {item.storage_status === 'external_embed'
+                            ? ` · ${item.creator || (lang === 'ar' ? 'تضمين خارجي' : 'External Embed')}`
+                            : ` · ${formatBytes(item.file_size)}`}
                           {item.media_type === 'presentation' && item.pptx_deck
                             ? ` · ${item.pptx_deck.slideCount} ${lang === 'ar' ? 'شريحة' : 'slides'}`
                             : item.media_type === 'pdf' && item.slide_count > 0
@@ -1162,6 +1300,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
 
                         {(item.media_type === 'presentation' ||
                           item.media_type === 'pdf' ||
+                          item.media_type === 'document' ||
                           item.media_type === 'image' ||
                           item.media_type === 'video' ||
                           item.media_type === 'audio') && (
@@ -1220,13 +1359,25 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
 
-                        <a
-                          href={item.download_url}
-                          aria-label={`Download ${item.title}`}
-                          className="studio-btn-secondary p-1.5 rounded-lg text-[var(--text-secondary)]"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </a>
+                        {(item.storage_status || 'local') === 'local' && item.download_url ? (
+                          <a
+                            href={item.download_url}
+                            aria-label={`Download ${item.title}`}
+                            className="studio-btn-secondary p-1.5 rounded-lg text-[var(--text-secondary)]"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </a>
+                        ) : sanitizeExternalHttpUrlForBrowser(item.source_url) ? (
+                          <a
+                            href={sanitizeExternalHttpUrlForBrowser(item.source_url)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open source for ${item.title}`}
+                            className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-ink)]"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        ) : null}
 
                         <button
                           type="button"
@@ -1474,6 +1625,73 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
             })}
           </div>
         )
+      ) : activeTab === 'document' ? (
+        documentItems.length === 0 ? (
+          <div className="studio-surface rounded-xl p-10 text-center space-y-2">
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {lang === 'ar' ? 'لا توجد مستندات DOCX مطابقة حالياً.' : 'No DOCX documents uploaded or matching filters.'}
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {lang === 'ar'
+                ? 'ارفع ملفات Word (.docx) أو استوردها من الروابط السحابية لمعاينة النص وعرضه.'
+                : 'Upload .docx documents or import them from cloud links for safe text preview and projection.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {documentItems.map((docItem) => (
+              <div
+                key={docItem.id}
+                className="studio-surface rounded-xl p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-5 h-5 text-indigo-400 shrink-0" />
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{docItem.title}</h3>
+                    </div>
+                    <span className="text-[10px] font-mono-tabular uppercase text-[var(--text-muted)] shrink-0">
+                      {docItem.file_ext.replace('.', '')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] line-clamp-3 whitespace-pre-line" dir="auto">
+                    {docItem.source_metadata?.docxPreviewText ||
+                      docItem.description ||
+                      (lang === 'ar' ? 'مستند جاهز للمعاينة والتنزيل.' : 'Document ready for preview and download.')}
+                  </p>
+                  <div className="text-[11px] text-[var(--text-muted)] font-mono-tabular">
+                    {formatBytes(docItem.file_size)}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-hairline)]">
+                  <button
+                    type="button"
+                    onClick={() => openMediaItem(docItem)}
+                    className="studio-btn-secondary flex-1 px-3 py-1.5 text-xs font-medium rounded-lg"
+                  >
+                    {lang === 'ar' ? 'معاينة المستند' : 'Open Document'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleProjectMedia(docItem, 0)}
+                    className="studio-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg"
+                  >
+                    <MonitorPlay className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'عرض' : 'Project'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget({ mode: 'single', item: docItem })}
+                    aria-label={`Delete ${docItem.title}`}
+                    className="studio-btn-secondary p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--semantic-danger)]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
       ) : activeTab === 'image' ? (
         <ImageGalleryView
           items={imageItems}
@@ -1559,6 +1777,22 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
           lang={lang}
           onClose={() => setOpenPdf(null)}
           onProjectToScreen={(pdfItem, pageIdx) => handleProjectMedia(pdfItem, pageIdx)}
+        />
+      )}
+
+      {/* Universal Media Viewer Modal */}
+      {universalViewerItem && (
+        <UniversalMediaViewer
+          item={universalViewerItem}
+          lang={lang}
+          onClose={() => setUniversalViewerItem(null)}
+          onProjectToScreen={(it, idx) => handleProjectMedia(it, idx)}
+          onPreviewMedia={(it, idx) => handlePreviewMedia(it, idx)}
+          onAddToQueue={onAddPlaylistCue ? (it) => handleQueueMediaCue(it) : undefined}
+          onOpenChurchMode={(it, idx) => {
+            setUniversalViewerItem(null);
+            setChurchModeTarget({ item: it, slideIdx: idx || 0 });
+          }}
         />
       )}
 
@@ -1659,6 +1893,36 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                   className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg px-3 py-2 text-[var(--text-primary)]"
                 />
               </label>
+
+              {(editingItem.source_url || (editingItem.provider && editingItem.provider !== 'local')) && (
+                <div className="rounded-lg p-3 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1 text-[11px] text-[var(--text-secondary)]">
+                  <div>
+                    <strong className="text-[var(--text-primary)]">{lang === 'ar' ? 'المصدر: ' : 'Provider: '}</strong>
+                    {(editingItem.provider || 'local').replace(/_/g, ' ').toUpperCase()} ·{' '}
+                    {editingItem.storage_status === 'external_embed'
+                      ? lang === 'ar' ? 'تضمين خارجي مصرح' : 'External Embed'
+                      : lang === 'ar' ? 'نسخة محلية' : 'Local Copy'}
+                  </div>
+                  {editingItem.creator && (
+                    <div>
+                      <strong className="text-[var(--text-primary)]">{lang === 'ar' ? 'المنشئ: ' : 'Creator: '}</strong>
+                      {editingItem.creator}
+                    </div>
+                  )}
+                  {sanitizeExternalHttpUrlForBrowser(editingItem.source_url) && (
+                    <a
+                      href={sanitizeExternalHttpUrlForBrowser(editingItem.source_url)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      dir="ltr"
+                      className="inline-flex items-center gap-1 text-[var(--accent-ink)] hover:underline break-all"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{editingItem.source_url}</span>
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
@@ -1736,6 +2000,13 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                 ? `هل تريد حذف ${deleteTarget.ids.length} ملفات محددة نهائياً؟`
                 : `Permanently delete ${deleteTarget.ids.length} selected files?`}
             </p>
+            {deleteTarget.mode === 'single' && deleteTarget.item.storage_status === 'external_embed' && (
+              <p className="text-[11px] text-[var(--accent-ink)] bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30 rounded-lg px-3 py-2">
+                {lang === 'ar'
+                  ? 'سيتم إزالة هذا العنصر من مكتبة Churchly فقط؛ المحتوى الأصلي على المنصة الخارجية لن يتأثر.'
+                  : 'Removes from Churchly Library only; original external content is unaffected.'}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"

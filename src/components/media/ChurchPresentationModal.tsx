@@ -18,7 +18,8 @@ import {
 } from 'lucide-react';
 import { PptxSlideRenderer } from './PptxSlideRenderer';
 import { PdfCanvasPage } from './PdfCanvasPage';
-import { formatDurationClock } from '../../shared/mediaUtils';
+import { OfficialEmbedPlayer } from './OfficialEmbedPlayer';
+import { formatDurationClock, sanitizeExternalHttpUrlForBrowser } from '../../shared/mediaUtils';
 import type { MediaItem, UILanguage } from '../../shared/types';
 
 interface ChurchPresentationModalProps {
@@ -180,6 +181,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
   const renderIcon = (type: MediaItem['media_type']) => {
     if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-ink)]" />;
     if (type === 'pdf') return <FileText className="w-4 h-4 text-[var(--semantic-danger)]" />;
+    if (type === 'document') return <FileText className="w-4 h-4 text-indigo-300" />;
     if (type === 'image') return <ImageIcon className="w-4 h-4 text-sky-400" />;
     if (type === 'video') return <Film className="w-4 h-4 text-emerald-400" />;
     return <Music className="w-4 h-4 text-amber-300" />;
@@ -199,7 +201,25 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
         key={`${activeItem.id}-${fadeKey}`}
         className="w-full h-full flex items-center justify-center transition-opacity duration-300"
       >
-        {activeItem.media_type === 'presentation' && currentSlide && (
+        {activeItem.storage_status === 'external_embed' && (
+          <OfficialEmbedPlayer
+            key={`cm-embed-${activeItem.id}-${sanitizeExternalHttpUrlForBrowser(activeItem.embed_url) || ''}`}
+            mediaId={activeItem.id}
+            title={activeItem.title}
+            provider={activeItem.provider}
+            providerContentId={activeItem.provider_content_id}
+            playbackStrategy={activeItem.playback_strategy}
+            compatibilityStatus={activeItem.compatibility_status}
+            embedUrl={sanitizeExternalHttpUrlForBrowser(activeItem.embed_url)}
+            sourceUrl={activeItem.original_url || sanitizeExternalHttpUrlForBrowser(activeItem.source_url)}
+            thumbnailUrl={activeItem.external_thumbnail_url || activeItem.thumbnail_url}
+            lang={lang}
+            persistStatus
+            onBackToLibrary={onClose}
+          />
+        )}
+
+        {activeItem.storage_status !== 'external_embed' && activeItem.media_type === 'presentation' && currentSlide && (
           <div className="w-full h-full flex items-center justify-center p-2 md:p-6">
             <div className="w-full max-w-[1600px] max-h-full flex items-center justify-center">
               <PptxSlideRenderer
@@ -212,14 +232,14 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           </div>
         )}
 
-        {activeItem.media_type === 'presentation' && !currentSlide && (
+        {activeItem.storage_status !== 'external_embed' && activeItem.media_type === 'presentation' && !currentSlide && (
           <div className="text-center space-y-2 text-slate-300">
             <Presentation className="w-12 h-12 text-[var(--accent-ink)] mx-auto" />
             <div className="text-lg font-semibold">{activeItem.title}</div>
           </div>
         )}
 
-        {activeItem.media_type === 'pdf' && (
+        {activeItem.storage_status !== 'external_embed' && activeItem.media_type === 'pdf' && (
           <div className="w-full h-full flex items-center justify-center p-2 md:p-6">
             <div className="w-full h-full max-w-[1600px]">
               <PdfCanvasPage
@@ -232,7 +252,23 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           </div>
         )}
 
-        {activeItem.media_type === 'image' && (
+        {activeItem.storage_status !== 'external_embed' && activeItem.media_type === 'document' && (
+          <div className="w-full h-full flex items-center justify-center p-6 md:p-12 overflow-y-auto">
+            <div className="max-w-4xl w-full rounded-2xl border border-white/15 bg-[#101624] p-8 md:p-12 space-y-5 shadow-2xl">
+              <div className="flex items-center gap-3 text-[var(--accent-ink)]">
+                <FileText className="w-6 h-6 shrink-0" />
+                <h2 className="text-2xl md:text-3xl font-bold text-white">{activeItem.title}</h2>
+              </div>
+              <div dir="auto" className="whitespace-pre-line text-base md:text-xl leading-relaxed text-slate-100 max-h-[65vh] overflow-y-auto">
+                {activeItem.source_metadata?.docxPreviewText ||
+                  activeItem.description ||
+                  (lang === 'ar' ? 'لا يوجد نص معاينة متاح لهذا المستند.' : 'No text preview is available for this document.')}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeItem.storage_status !== 'external_embed' && activeItem.media_type === 'image' && (
           <img
             src={activeItem.stream_url}
             alt={activeItem.title}
@@ -241,7 +277,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           />
         )}
 
-        {activeItem.media_type === 'video' && (
+        {activeItem.storage_status !== 'external_embed' && activeItem.media_type === 'video' && (
           <video
             ref={videoRef}
             src={activeItem.playable_url}
@@ -259,7 +295,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           </video>
         )}
 
-        {activeItem.media_type === 'audio' && (
+        {activeItem.storage_status !== 'external_embed' && activeItem.media_type === 'audio' && (
           <div className="w-full h-full bg-[#0B0D10] flex flex-col items-center justify-center p-8 text-center space-y-6">
             <audio
               ref={audioRef}
@@ -378,7 +414,7 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
           <span>{lang === 'ar' ? 'السابق' : 'Previous'}</span>
         </button>
 
-        {(activeItem.media_type === 'video' || activeItem.media_type === 'audio') && (
+        {activeItem.storage_status !== 'external_embed' && (activeItem.media_type === 'video' || activeItem.media_type === 'audio') && (
           <button
             type="button"
             onClick={() => {

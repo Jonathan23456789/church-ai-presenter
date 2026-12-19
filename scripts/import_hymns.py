@@ -5,13 +5,14 @@ Preserves full source, author, license, and attribution metadata.
 """
 
 import json
+import os
 import re
 import sqlite3
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 HYMNS_JSON = ROOT_DIR / "data" / "hymns" / "public_domain_hymns.json"
-DB_PATH = ROOT_DIR / "data" / "database" / "church_presenter.db"
+DB_PATH = Path(os.environ.get("CHURCHLY_DB_PATH") or (ROOT_DIR / "data" / "database" / "church_presenter.db")).resolve()
 
 ARABIC_DIACRITICS_RE = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED]")
 
@@ -88,6 +89,10 @@ def main() -> None:
                 "INSERT OR IGNORE INTO hymn_collection_items (collection_id, hymn_id, sort_order) VALUES (?, ?, ?)",
                 (coll_id, hid, idx),
             )
+
+    has_fts = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='hymns_fts'").fetchone()
+    if has_fts:
+        conn.execute("INSERT INTO hymns_fts(hymns_fts) VALUES('rebuild')")
 
     conn.commit()
     total_hymns = conn.execute("SELECT COUNT(*) FROM hymns").fetchone()[0]

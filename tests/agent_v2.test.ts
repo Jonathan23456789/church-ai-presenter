@@ -300,12 +300,12 @@ test('Destructive delete_files always requires explicit confirmedDestructive fla
   assert.equal(resBlocked.status, 'awaiting_approval');
 });
 
-test('Scenario 11: Action Registry lists all 52 offline tools and SQLite library stats', () => {
-  assert.equal(AGENT_ACTION_REGISTRY.length, 52);
+test('Scenario 11: Action Registry lists all 56 offline tools and SQLite library stats', () => {
+  assert.equal(AGENT_ACTION_REGISTRY.length, 56);
   const caps = getAgentCapabilitiesSummary();
   assert.equal(caps.offlineReady, true);
   assert.equal(caps.permissionCount, 19);
-  assert.equal(caps.actionRegistry.length, 52);
+  assert.equal(caps.actionRegistry.length, 56);
   assert.ok(caps.libraryStats.versesCount > 30000);
   assert.ok(caps.libraryStats.hymnsCount >= 22);
 });

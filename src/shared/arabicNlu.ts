@@ -459,6 +459,8 @@ export interface ParsedNaturalQuery {
     | 'studio_scene_control'
     | 'member_attendance_control'
     | 'media_playback_control'
+    | 'video_url_request'
+    | 'video_playback_status'
     | 'change_background'
     | 'bible_reference'
     | 'verse_fragment'
@@ -482,6 +484,7 @@ export interface ParsedNaturalQuery {
     | 'unified_search';
   cleanSearchText: string;
   extractedTopic?: string;
+  extractedUrl?: string;
   targetAudience?: string;
   slideCount?: number;
   verseNumber?: number;
@@ -497,8 +500,17 @@ export interface ParsedNaturalQuery {
   navSection?: 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings';
   navSubTab?: string;
   stanzaTarget?: 'chorus' | number;
-  mediaAction?: 'play' | 'pause' | 'stop';
+  mediaAction?: 'play' | 'pause' | 'stop' | 'replay' | 'seek' | 'volume' | 'mute' | 'unmute' | 'speed' | 'loop';
   mediaTarget?: 'video' | 'audio' | 'hymn';
+  loopEnabled?: boolean;
+  targetDisplay?: 'primary' | 'secondary';
+  seekToSec?: number;
+  seekDeltaSec?: number;
+  seekPercent?: number;
+  volumeLevel?: number;
+  volumeDelta?: number;
+  playbackRate?: number;
+  speedDelta?: 'faster' | 'slower' | 'normal';
   timerAction?: 'start' | 'pause' | 'reset';
   timerMinutes?: number;
   wantsLiveDisplay: boolean;
@@ -513,7 +525,7 @@ export interface ParsedNaturalQuery {
  */
 export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
   const raw = (rawQuery || '').trim();
-  const norm = normalizeEgyptianDialect(raw);
+  const norm = normalizeEgyptianDialect(raw).replace(/[\s.!?؟،؛]+$/g, '').trim();
 
   const wantsLiveDisplay = /(اعرض|بث|شغل علي الشاشه|طلع|عرض مباشر|خليها تظهر|خليه يظهر|display|show live|present|go live|project)/i.test(norm);
   const wantsPreviewOnly = /(معاينه|جهز في المعاينه|preview|stage)/i.test(norm);
@@ -1041,15 +1053,19 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 2c. Demonstrative active verse/hymn/suggestion display ("اعرض الآية دي", "اعرضها على الشاشة", "خليها تظهر على الشاشة")
+  // 2c. Demonstrative active verse/hymn/suggestion display ("اعرض الآية دي", "اعرضها على الشاشة", "خليها تظهر على الشاشة", "اعرضه على الشاشة التانية")
+  const wantsSecondaryDisplay = /(الشاشه التانيه|الشاشه الثانيه|شاشه تانيه|شاشه ثانيه|secondary screen|second screen|secondary display|second display)/i.test(
+    norm
+  );
   if (
-    /^(?:اعرض|اعرض لي|طلع|هات|شغل)\s+(?:ال)?(?:ايه|ترنيمه)\s+(?:دي|ده|ديه|هذه|الحاليه|الموجوده)|^(?:اعرضها|اعرضه|طلعها|اعرض الايه)(?:\s+(?:علي|على)\s+(?:الشاشه|البروجكتور|شاشه الجمهور))?$|^(?:خليها|خليه|اجعلها)\s+(?:تظهر|يظهر)\s+(?:علي|على)\s+(?:الشاشه|البروجكتور)$/i.test(
+    /^(?:اعرض|اعرض لي|طلع|هات|شغل)\s+(?:ال)?(?:ايه|ترنيمه|فيديو)\s+(?:دي|ده|ديه|هذه|الحاليه|الموجوده)(?:\s+(?:علي|على)\s+(?:الشاشه(?:\s+(?:التانيه|الثانيه))?|البروجكتور|شاشه الجمهور))?$|^(?:اعرضها|اعرضه|طلعها|اعرض الايه|اعرض الفيديو)(?:\s+(?:علي|على)\s+(?:الشاشه(?:\s+(?:التانيه|الثانيه))?|البروجكتور|شاشه الجمهور))?$|^(?:خليها|خليه|اجعلها)\s+(?:تظهر|يظهر)\s+(?:علي|على)\s+(?:الشاشه(?:\s+(?:التانيه|الثانيه))?|البروجكتور)$/i.test(
       norm
     )
   ) {
     return {
       kind: 'followup_display_active_verse',
       cleanSearchText: raw,
+      targetDisplay: wantsSecondaryDisplay ? 'secondary' : 'primary',
       wantsLiveDisplay: true,
       wantsPreviewOnly: false,
       wantsAddToPlaylist: false,
@@ -1149,12 +1165,346 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 4. Media / Hymn playback control (bare commands without specifying a new song title/lyrics)
-  if (/^(شغل الفيديو|وقف الفيديو|اوقف الفيديو|ايقاف الفيديو|شغل الصوت|وقف الصوت|اوقف الصوت|pause video|play video|pause audio|play audio)$/i.test(norm)) {
+  // 3b. Direct Video/Media URL recognition ("افتح الفيديو ده https://youtu.be/...", "prepare https://youtube.com/...")
+  const urlMatch = raw.match(/https?:\/\/[^\s"'<>]+/i);
+  if (urlMatch) {
+    const candidateUrl = urlMatch[0].replace(/[.,;!?)،؛]+$/, '');
+    const looksLikeMediaUrl =
+      /(youtube\.com|youtu\.be|vimeo\.com|facebook\.com|fb\.watch|drive\.google\.com|docs\.google\.com|\.(mp4|webm|mov|m4v|mp3|wav)(\?|$))/i.test(
+        candidateUrl
+      );
+    const mentionsVideoVerb = /(فيديو|رابط|لينك|افتح|حضر|جهز|اعرض|بث|شغل|افحص|\bvideo\b|\bopen\b|\bprepare\b|\bpresent\b|\bplay\b|\binspect\b|\bcheck\b|\burl\b|\blink\b)/i.test(
+      norm
+    );
+    if (looksLikeMediaUrl || mentionsVideoVerb) {
+      const explicitInspectOnly = /(افحص|تحقق|حلل|شوف الرابط|\binspect\b|\banalyze\b|\bcheck\b)/i.test(norm) && !wantsLiveDisplay;
+      return {
+        kind: 'video_url_request',
+        cleanSearchText: raw,
+        extractedUrl: candidateUrl,
+        mediaTarget: 'video',
+        targetDisplay: wantsSecondaryDisplay ? 'secondary' : 'primary',
+        wantsLiveDisplay: wantsLiveDisplay && !wantsPreviewOnly,
+        wantsPreviewOnly: wantsPreviewOnly || explicitInspectOnly || !wantsLiveDisplay,
+        wantsAddToPlaylist,
+        isDestructive: false,
+        confidence: looksLikeMediaUrl ? 0.96 : 0.84,
+      };
+    }
+  }
+
+  // 3c. Video playback state / progress reporting queries
+  if (
+    /(الفيديو واصل لفين|واصل لفين|وصلنا لفين|بيشتغل ولا واقف|الفيديو شغال|شغال ولا واقف|مدته قد ايه|مده الفيديو|الوقت الحالي للفيديو|كم باقي|باقي قد ايه|حاله الفيديو|حاله التشغيل|what(?:\s*s|'s|\s+is)?\s+playing|playback status|playback state|video status|current time|how long is the video|where is the video)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'video_playback_status',
+      cleanSearchText: raw,
+      mediaTarget: 'video',
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  // 4. Media / Video / Hymn playback control (including Egyptian Arabic contextual follow-ups)
+  const extractSecondsFromText = (text: string): number | undefined => {
+    // mm:ss or hh:mm:ss timestamp
+    const colon = text.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})\b/);
+    if (colon) {
+      const h = Number(colon[1] || 0);
+      const m = Number(colon[2] || 0);
+      const s = Number(colon[3] || 0);
+      if (m < 60 && s < 60) return h * 3600 + m * 60 + s;
+    }
+    const wordNums: Array<[RegExp, number]> = [
+      [/(نص دقيقه|نصف دقيقه|half a minute)/i, 30],
+      [/(دقيقتين ونص|دقيقتين ونصف)/i, 150],
+      [/(دقيقه ونص|دقيقه ونصف)/i, 90],
+      [/(دقيقتين|two minutes)/i, 120],
+      [/(دقيقه|one minute)/i, 60],
+      [/(عشر ثواني|عشره ثواني|ten seconds)/i, 10],
+      [/(خمس ثواني|خمسه ثواني|five seconds)/i, 5],
+      [/(عشرين ثانيه|twenty seconds)/i, 20],
+      [/(تلاتين ثانيه|ثلاثين ثانيه|thirty seconds)/i, 30],
+    ];
+    for (const [rx, val] of wordNums) {
+      if (rx.test(text)) return val;
+    }
+    const numMatch = text.match(/(\d+(?:\.\d+)?)\s*(ثانيه|ثواني|ثوان|sec|secs|seconds?|s\b|دقيقه|دقائق|دقايق|min|mins|minutes?|m\b)?/i);
+    if (numMatch) {
+      const n = Number(numMatch[1]);
+      if (Number.isFinite(n) && n >= 0) {
+        const unit = (numMatch[2] || '').toLowerCase();
+        if (/(دقيق|دقائ|دقاي|min|m\b)/.test(unit)) return Math.round(n * 60);
+        return Math.round(n);
+      }
+    }
+    return undefined;
+  };
+
+  // 4a. Seek forward / backward ("قدمه عشر ثواني", "رجعه 5 ثواني", "skip forward 10 seconds")
+  if (/(قدمه|قدم الفيديو|مشي الفيديو|جري الفيديو|رجعه|رجع الفيديو|اخر الفيديو|\bskip forward\b|\bseek forward\b|\bfast forward\b|\bforward\b|\brewind\b|\bgo back\b|\bseek back\b)/i.test(norm)) {
+    const isBack = /(رجعه|رجع الفيديو|اخر الفيديو|\brewind\b|\bgo back\b|\bseek back\b)/i.test(norm);
+    const sec = extractSecondsFromText(norm) ?? 10;
     return {
       kind: 'media_playback_control',
       cleanSearchText: raw,
-      mediaAction: /وقف|اوقف|ايقاف|pause|stop/i.test(norm) ? 'pause' : 'play',
+      mediaAction: 'seek',
+      mediaTarget: /صوت|audio/i.test(norm) ? 'audio' : 'video',
+      seekDeltaSec: isBack ? -sec : sec,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.93,
+    };
+  }
+
+  // 4b. Absolute seek / timestamp / percent ("روح لدقيقة 1:30", "seek to 2:15", "go to 50%", "روح لنص الفيديو")
+  if (
+    /(روح\s+(?:ل|لي|الي)?\s*(?:نص|نصف)\s+الفيديو|نط\s+ل(?:نص|نصف)\s+الفيديو|\b(?:go|seek|jump)\s+to\s+(?:half|middle|midpoint)(?:\s+of\s+(?:the\s+)?video)?\b)/i.test(
+      norm
+    )
+  ) {
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: 'seek',
+      mediaTarget: 'video',
+      seekPercent: 50,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.93,
+    };
+  }
+  const hasPercentInRaw = /\d+\s*[%٪]/.test(raw);
+  if (/(روح لدقيق|روح ل|انتقل الي|نط ل|وصل ل|عنده|\bseek to\b|\bjump to\b|\bgo to\b)/i.test(norm) && (hasPercentInRaw || /(\d+:\d+|\d+\s*(ثاني|دقيق|sec|min))/i.test(norm))) {
+    const pctMatch = raw.match(/(\d+(?:\.\d+)?)\s*[%٪]/);
+    if (pctMatch) {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'seek',
+        mediaTarget: 'video',
+        seekPercent: Math.max(0, Math.min(100, Number(pctMatch[1]))),
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.92,
+      };
+    }
+    const targetSec = extractSecondsFromText(norm);
+    if (typeof targetSec === 'number') {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'seek',
+        mediaTarget: 'video',
+        seekToSec: targetSec,
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.93,
+      };
+    }
+  }
+
+  // 4c. Volume & Mute (skip studio mic commands which are handled by studio_scene_control)
+  const isStudioMic = /(مايك|ميكروفون|mic\b|microphone)/i.test(norm);
+  if (!isStudioMic && /(وطي الصوت|علي الصوت|ارفع الصوت|اخفض الصوت|خلي الصوت|اجعل الصوت|الصوت للنص|الصوت علي|الصوت\s+\d+|مستوي الصوت|درجه الصوت|اكتم الصوت|اكتم|شيل الكتم|فك الكتم|الغاء الكتم|الغي الكتم|\bvolume\b|\bturn down\b|\bturn up\b|\blouder\b|\bquieter\b|\bmute\b|\bunmute\b)/i.test(norm)) {
+    if (/(شيل الكتم|فك الكتم|الغاء الكتم|الغي الكتم|\bunmute\b)/i.test(norm)) {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'unmute',
+        mediaTarget: 'video',
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.94,
+      };
+    }
+    if (/(اكتم|\bmute\b)/i.test(norm)) {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'mute',
+        mediaTarget: 'video',
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.94,
+      };
+    }
+    if (/(للنص|للنصف|نص الصوت|\bhalf\b)/i.test(norm)) {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'volume',
+        mediaTarget: 'video',
+        volumeLevel: 0.5,
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.94,
+      };
+    }
+    if (/(للاخر|اعلي حاجه|\bfull\b|\bmax\b)/i.test(norm)) {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'volume',
+        mediaTarget: 'video',
+        volumeLevel: 1,
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.93,
+      };
+    }
+    const pctVol = norm.match(/(\d{1,3})\s*%?/);
+    if (pctVol && /(الصوت علي|الصوت|مستوي الصوت|درجه الصوت|\bvolume\b)/i.test(norm) && !/(وطي|اخفض|علي|ارفع|turn down|turn up)/i.test(norm)) {
+      const n = Number(pctVol[1]);
+      if (Number.isFinite(n) && n >= 0 && n <= 100) {
+        return {
+          kind: 'media_playback_control',
+          cleanSearchText: raw,
+          mediaAction: 'volume',
+          mediaTarget: 'video',
+          volumeLevel: Number((n / 100).toFixed(2)),
+          wantsLiveDisplay: false,
+          wantsPreviewOnly: false,
+          wantsAddToPlaylist: false,
+          isDestructive: false,
+          confidence: 0.93,
+        };
+      }
+    }
+    const isUp = /(علي|ارفع|\bturn up\b|\blouder\b|\bup\b)/i.test(norm);
+    const deltaPct = pctVol ? Math.min(100, Number(pctVol[1])) / 100 : 0.15;
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: 'volume',
+      mediaTarget: 'video',
+      volumeDelta: isUp ? deltaPct : -deltaPct,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.91,
+    };
+  }
+
+  // 4d. Playback Speed ("سرعة التشغيل 1.5", "خليه اسرع", "بطأه", "speed 1.25x")
+  if (/(سرعه التشغيل|سرعه الفيديو|السرعه|خليه اسرع|اسرع|سرعه|بطاه|ابطا|خليه ابطا|سرعه عاديه|\bplayback speed\b|\bspeed\b|\bfaster\b|\bslower\b|\bslow down\b|\bspeed up\b|\bnormal speed\b)/i.test(norm)) {
+    const rateMatch = norm.match(/(0\.25|0\.5|0\.75|1\.25|1\.5|1\.75|2(?:\.0+)?|1(?:\.0+)?)\s*x?/i);
+    if (/(عاديه|طبيعيه|\bnormal\b|\breset\b)/i.test(norm)) {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'speed',
+        mediaTarget: 'video',
+        playbackRate: 1,
+        speedDelta: 'normal',
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.93,
+      };
+    }
+    if (rateMatch) {
+      return {
+        kind: 'media_playback_control',
+        cleanSearchText: raw,
+        mediaAction: 'speed',
+        mediaTarget: 'video',
+        playbackRate: Number(rateMatch[1]),
+        wantsLiveDisplay: false,
+        wantsPreviewOnly: false,
+        wantsAddToPlaylist: false,
+        isDestructive: false,
+        confidence: 0.94,
+      };
+    }
+    const slower = /(بطاه|ابطا|\bslower\b|\bslow down\b)/i.test(norm);
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: 'speed',
+      mediaTarget: 'video',
+      speedDelta: slower ? 'slower' : 'faster',
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.9,
+    };
+  }
+
+  // 4d2. Loop toggle ("شغل التكرار", "وقف التكرار", "enable loop", "turn loop off")
+  if (/(?:شغل|فعل|افتح|وقف|اقفل|الغي|ابطل|عطل)\s+(?:ال)?تكرار|خلي\s+(?:ال)?فيديو\s+يتكرر|\b(?:enable|disable|turn\s+on|turn\s+off|toggle)\s+loop\b|^(?:loop\s+(?:on|off)|repeat\s+video)$/i.test(norm)) {
+    const disable = /(وقف|اقفل|الغي|ابطل|عطل|\bdisable\b|\bturn\s+off\b|\bloop\s+off\b)/i.test(norm);
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: 'loop',
+      mediaTarget: 'video',
+      loopEnabled: !disable,
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+
+  // 4e. Replay / Stop / Pause / Play / Resume (including bare follow-ups like "شغله", "وقفه", "كمله", "عيده")
+  if (/^(عيده|عيد الفيديو|عيد التشغيل|اعاده تشغيل الفيديو|اعاده الفيديو|من الاول|replay|replay video|restart video|start over)$/i.test(norm)) {
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: 'replay',
+      mediaTarget: 'video',
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+  if (/^(وقف الفيديو خالص|اقفل الفيديو|ايقاف كامل|stop video|stop playback|stop it)$/i.test(norm)) {
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: 'stop',
+      mediaTarget: 'video',
+      wantsLiveDisplay: false,
+      wantsPreviewOnly: false,
+      wantsAddToPlaylist: false,
+      isDestructive: false,
+      confidence: 0.94,
+    };
+  }
+  if (/^(شغله|شغل الفيديو|كمله|كمل الفيديو|استكمل الفيديو|استكمل|وقفه|وقف الفيديو|اوقف الفيديو|ايقاف الفيديو|ايقاف مؤقت|شغل الصوت|وقف الصوت|اوقف الصوت|play|play it|resume|resume video|pause|pause it|pause video|play video|pause audio|play audio)$/i.test(norm)) {
+    return {
+      kind: 'media_playback_control',
+      cleanSearchText: raw,
+      mediaAction: /وقف|اوقف|ايقاف|pause/i.test(norm) ? 'pause' : 'play',
       mediaTarget: /صوت|audio/i.test(norm) ? 'audio' : 'video',
       wantsLiveDisplay: false,
       wantsPreviewOnly: false,

@@ -194,24 +194,49 @@ export function searchBibleSmart(
     });
   }
 
-  // 2. Supplement topical queries or sparse direct results using expanded terms + LIKE scan
+  // 2. Supplement topical queries or sparse direct results using expanded terms via FTS5 index (O(log N) vs full table scan)
   if (scored.length < limit || isShortTopicalQuery) {
-    const expanded = Array.from(new Set([...qTokens, ...expandTopicTerms(query)])).slice(0, 8);
-    for (const term of expanded) {
-      if (term.length < 3) continue;
-      const rows = db
-        .prepare(
-          `SELECT v.id, v.translation_code, v.book_id, v.book_code,
-                  b.name_ar as book_name_ar, b.name_en as book_name_en,
-                  v.chapter, v.verse, v.text
-           FROM verses v
-           JOIN books b ON b.id = v.book_id
-           WHERE v.translation_code = ? AND v.text_normalized LIKE ?
-           ORDER BY CASE WHEN v.book_code IN ('1CO','1JN','JHN','ROM','PSA','MAT','EPH','GAL','PHP') THEN 0 ELSE 1 END, v.id ASC
-           LIMIT 30`
-        )
-        .all(translation, `%${term}%`) as unknown as BibleVerse[];
+    const expanded = Array.from(new Set([...qTokens, ...expandTopicTerms(query)]))
+      .map((t) => t.replace(/["'*()]/g, '').trim())
+      .filter((t) => t.length >= 3)
+      .slice(0, 8);
+    if (expanded.length > 0) {
+      let rows: BibleVerse[] = [];
+      try {
+        const ftsOrQuery = expanded.map((t) => `"${t}"`).join(' OR ');
+        rows = db
+          .prepare(
+            `SELECT v.id, v.translation_code, v.book_id, v.book_code,
+                    b.name_ar as book_name_ar, b.name_en as book_name_en,
+                    v.chapter, v.verse, v.text
+             FROM verses_fts f
+             JOIN verses v ON v.id = f.rowid
+             JOIN books b ON b.id = v.book_id
+             WHERE verses_fts MATCH ? AND v.translation_code = ?
+             ORDER BY CASE WHEN v.book_code IN ('1CO','1JN','JHN','ROM','PSA','MAT','EPH','GAL','PHP') THEN 0 ELSE 1 END, v.id ASC
+             LIMIT 60`
+          )
+          .all(ftsOrQuery, translation) as unknown as BibleVerse[];
+      } catch {
+        rows = [];
+      }
 
+      if (rows.length === 0 && expanded[0]) {
+        rows = db
+          .prepare(
+            `SELECT v.id, v.translation_code, v.book_id, v.book_code,
+                    b.name_ar as book_name_ar, b.name_en as book_name_en,
+                    v.chapter, v.verse, v.text
+             FROM verses v
+             JOIN books b ON b.id = v.book_id
+             WHERE v.translation_code = ? AND v.text_normalized LIKE ?
+             ORDER BY CASE WHEN v.book_code IN ('1CO','1JN','JHN','ROM','PSA','MAT','EPH','GAL','PHP') THEN 0 ELSE 1 END, v.id ASC
+             LIMIT 30`
+          )
+          .all(translation, `%${expanded[0]}%`) as unknown as BibleVerse[];
+      }
+
+      const expandedJoined = expanded.join(' ');
       for (const r of rows) {
         if (seenIds.has(r.id)) continue;
         seenIds.add(r.id);
@@ -219,14 +244,13 @@ export function searchBibleSmart(
         const exactSub = rNorm.includes(normQ);
         const base = exactSub
           ? 0.91
-          : Math.max(0.58, computeLocalSemanticScore(expanded.join(' '), r.text));
+          : Math.max(0.58, computeLocalSemanticScore(expandedJoined, r.text));
         scored.push({
           verse: r,
           confidence: scoreVerseCandidate(rNorm, r.book_code, base),
           matchType: exactSub ? 'exact' : 'semantic',
         });
       }
-      if (scored.length >= Math.max(limit * 8, 90)) break;
     }
   }
 
