@@ -18,6 +18,7 @@ import {
   getRecordingSettings,
   getStudioRecordingChunksDir,
   getStudioRecordingsDir,
+  listBroadcastSessions,
   recordStudioAudit,
   resolveSafeStudioPath,
   resolveSafeUploadId,
@@ -31,6 +32,7 @@ import type {
   StudioPreflightResult,
   StudioRecordingFormat,
 } from '../src/shared/studioTypes';
+import type { PostStreamReport, StreamHealthSample } from '../src/shared/productionOsTypes';
 
 let ffmpegCached: { checked: boolean; available: boolean; version: string } = {
   checked: false,
@@ -60,6 +62,7 @@ export function buildFfmpegRtmpArgs(params: {
   settings: StudioEncoderSettings;
   targets: Array<{ id: number; name: string; platform: StreamPlatform; url: string }>;
   archiveMp4Path?: string | null;
+  ensureSilentAudioFallback?: boolean;
 }): string[] {
   const { width, height } = parseResolutionDimensions(params.settings.resolution);
   const fps = params.settings.fps;
@@ -68,17 +71,44 @@ export function buildFfmpegRtmpArgs(params: {
   const maxRate = `${Math.round(params.settings.videoBitrateKbps * 1.15)}k`;
   const bufSize = `${Math.round(params.settings.videoBitrateKbps * 2)}k`;
   const aBitrate = `${params.settings.audioBitrateKbps}k`;
+  const useSilentAudio = Boolean(params.ensureSilentAudioFallback);
 
-  const baseArgs = [
+  const inputArgs = [
     '-hide_banner',
     '-loglevel',
     'warning',
+    '-stats',
     '-fflags',
-    '+genpts+nobuffer',
+    '+genpts',
+    '-thread_queue_size',
+    '1024',
+    '-analyzeduration',
+    '2M',
+    '-probesize',
+    '2M',
     '-f',
     'webm',
     '-i',
     'pipe:0',
+  ];
+
+  if (useSilentAudio) {
+    inputArgs.push(
+      '-f',
+      'lavfi',
+      '-thread_queue_size',
+      '512',
+      '-i',
+      'anullsrc=channel_layout=stereo:sample_rate=48000'
+    );
+  }
+
+  const mapArgs = useSilentAudio
+    ? ['-map', '0:v:0', '-map', '1:a:0', '-shortest']
+    : ['-map', '0:v:0', '-map', '0:a:0?'];
+
+  const encodeArgs = [
+    ...mapArgs,
     '-vf',
     `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
     '-r',
@@ -113,19 +143,27 @@ export function buildFfmpegRtmpArgs(params: {
     '2',
   ];
 
+  // Single RTMP destination with no local archive: push directly so RTMP errors fail immediately
+  if (params.targets.length === 1 && !params.archiveMp4Path) {
+    return [...inputArgs, ...encodeArgs, '-f', 'flv', params.targets[0].url];
+  }
+
+  // Single RTMP destination + local archive: use onfail=abort on the RTMP slave so a dead RTMP target
+  // never masquerades as a successful live broadcast with exit code 0.
+  // Multiple RTMP destinations: use onfail=ignore per slave so one flaky platform does not drop the others,
+  // while stderr parsing explicitly reports failed destinations.
+  const rtmpFailMode = params.targets.length === 1 ? 'abort' : 'ignore';
   const outputs: string[] = [];
   for (const t of params.targets) {
     const safeUrl = t.url.replace(/\|/g, '\\|');
-    outputs.push(`[f=flv:onfail=ignore]${safeUrl}`);
+    outputs.push(`[f=flv:onfail=${rtmpFailMode}]${safeUrl}`);
   }
   if (params.archiveMp4Path) {
-    outputs.push(`[f=mp4:movflags=+frag_keyframe+empty_moov:onfail=ignore]${params.archiveMp4Path}`);
+    const safeArch = params.archiveMp4Path.replace(/\|/g, '\\|');
+    outputs.push(`[f=mp4:movflags=+frag_keyframe+empty_moov:onfail=ignore]${safeArch}`);
   }
 
-  if (outputs.length === 1 && params.targets.length === 1 && !params.archiveMp4Path) {
-    return [...baseArgs, '-f', 'flv', params.targets[0].url];
-  }
-  return [...baseArgs, '-flags', '+global_header', '-f', 'tee', '-map', '0:v?', '-map', '0:a?', outputs.join('|')];
+  return [...inputArgs, ...encodeArgs, '-flags', '+global_header', '-f', 'tee', outputs.join('|')];
 }
 
 export function runStudioPreflight(): StudioPreflightResult {
@@ -170,12 +208,100 @@ export function runStudioPreflight(): StudioPreflightResult {
     }
   }
 
+  try {
+    const recDir = getStudioRecordingsDir();
+    const sfs = fs.statfsSync(recDir);
+    const freeMb = Math.round((Number(sfs.bavail) * Number(sfs.bsize)) / (1024 * 1024));
+    if (freeMb < 500) {
+      issues.push({
+        code: 'LOW_DISK_SPACE',
+        messageAr: `المساحة الحرة على القرص منخفضة (${freeMb} ميجابايت). قد يتوقف الأرشيف المحلي.`,
+        messageEn: `Low disk space (${freeMb} MB free). Local stream archiving may stop early.`,
+        severity: 'warning',
+      });
+    }
+  } catch {
+    // skip if platform lacks statfsSync
+  }
+
   return {
     ready: issues.filter((i) => i.severity === 'error').length === 0,
     ffmpegAvailable: ff.available,
     ffmpegVersion: ff.version,
     enabledDestinations: destinations.length,
     issues,
+  };
+}
+
+export function buildFfmpegSegmentSplitArgs(inputPath: string, outputPattern: string, segmentSeconds = 1800): string[] {
+  const safeSec = Math.max(60, Math.min(7200, Math.round(segmentSeconds)));
+  return [
+    '-hide_banner',
+    '-y',
+    '-i',
+    inputPath,
+    '-c',
+    'copy',
+    '-map',
+    '0',
+    '-f',
+    'segment',
+    '-segment_time',
+    String(safeSec),
+    '-reset_timestamps',
+    '1',
+    outputPattern,
+  ];
+}
+
+export function buildPostStreamReport(sessionId: number): PostStreamReport | null {
+  const sessions = listBroadcastSessions(100);
+  const s = sessions.find((row) => row.id === sessionId);
+  if (!s) return null;
+
+  const avg = Number(s.avg_bitrate_kbps || 0);
+  const peak = Number(s.peak_bitrate_kbps || 0);
+  const drops = Number(s.dropped_frames || 0);
+  const dur = Number(s.duration_sec || 0);
+
+  let stability = 100;
+  if (s.status === 'failed') stability -= 40;
+  if (drops > 0) stability -= Math.min(35, Math.round(drops / Math.max(1, dur / 60) * 2));
+  if (avg > 0 && peak > avg * 1.8) stability -= 10;
+  stability = Math.max(10, Math.min(100, stability));
+
+  const recAr: string[] = [];
+  const recEn: string[] = [];
+  if (drops > 30) {
+    recAr.push('تم رصد فقدان إطارات — يُنصح بتقليل معدل البت أو تفعيل وضع الكمون المنخفض.');
+    recEn.push('Dropped frames detected — consider lowering bitrate or enabling low-latency encoding.');
+  }
+  if (s.status === 'failed') {
+    recAr.push('توقفت الجلسة بشكل غير متوقع — راجع مفاتيح RTMP واستقرار الشبكة قبل الخدمة القادمة.');
+    recEn.push('Session ended abnormally — verify RTMP keys and uplink stability before next service.');
+  }
+  if (recAr.length === 0) {
+    recAr.push('أداء البث مستقر وجيد ضمن الحدود الآمنة.');
+    recEn.push('Stream performance remained stable within healthy bounds.');
+  }
+
+  return {
+    sessionId: s.id,
+    title: s.title,
+    startedAt: s.started_at,
+    endedAt: s.ended_at,
+    durationSec: dur,
+    status: s.status,
+    avgBitrateKbps: avg,
+    peakBitrateKbps: peak,
+    droppedFrames: drops,
+    stabilityScorePct: stability,
+    destinations: s.destinations || [],
+    recordingId: s.recording_id,
+    recommendationsAr: recAr,
+    recommendationsEn: recEn,
+    failoverNoteAr: 'التحويل التلقائي للخادم الاحتياطي (Failover) يتطلب تكوين خادم RTMP احتياطي ومفتاح منفصل في وجهات البث.',
+    failoverNoteEn: 'Automated stream failover requires configuring a secondary RTMP ingest server and backup stream key.',
   };
 }
 
@@ -212,6 +338,7 @@ class StudioBroadcastEngine {
   private archiveFilename: string | null = null;
   private archiveAbsPath: string | null = null;
   private streamStartMs = 0;
+  private healthHistory: StreamHealthSample[] = [];
 
   // Local chunked recording state (when recording directly via WebSocket or HTTP)
   private activeRecordingStream: fs.WriteStream | null = null;
@@ -237,6 +364,14 @@ class StudioBroadcastEngine {
 
   unregisterClient(ws: WebSocket): void {
     this.studioClients.delete(ws);
+  }
+
+  getClientCount(): number {
+    return this.studioClients.size;
+  }
+
+  getHealthHistory(): StreamHealthSample[] {
+    return [...this.healthHistory];
   }
 
   getHealth(): StreamHealthTelemetry {
@@ -282,6 +417,17 @@ class StudioBroadcastEngine {
           this.telemetry.droppedFrames,
           this.telemetry.totalFrames
         );
+        this.healthHistory.push({
+          ts: new Date().toISOString(),
+          bitrateKbps: kbps,
+          targetBitrateKbps: this.telemetry.targetBitrateKbps,
+          encodedFps: this.telemetry.encodedFps,
+          droppedFrames: this.telemetry.droppedFrames,
+          networkQuality: this.telemetry.networkQuality,
+        });
+        if (this.healthHistory.length > 120) {
+          this.healthHistory.shift();
+        }
       }
       this.sendHealth();
     }, 1000);
@@ -294,7 +440,11 @@ class StudioBroadcastEngine {
     }
   }
 
-  startBroadcast(title = 'Live Church Service', actorName = 'Operator'): StreamHealthTelemetry {
+  startBroadcast(
+    title = 'Live Church Service',
+    actorName = 'Operator',
+    opts?: { hasAudio?: boolean }
+  ): StreamHealthTelemetry {
     if (this.telemetry.streamStatus === 'live' || this.telemetry.streamStatus === 'starting') {
       return this.getHealth();
     }
@@ -369,30 +519,83 @@ class StudioBroadcastEngine {
       settings,
       targets,
       archiveMp4Path: this.archiveAbsPath,
+      ensureSilentAudioFallback: opts?.hasAudio === false,
     });
 
+    let fatalRtmpError = '';
+    const failedDestIds = new Set<number>();
     const proc = spawn('ffmpeg', args);
     this.ffmpegProc = proc;
+
+    proc.stdin.on('error', (err) => {
+      const msg = (err as NodeJS.ErrnoException).code === 'EPIPE'
+        ? 'FFmpeg input pipe closed unexpectedly (destination may have rejected connection).'
+        : `FFmpeg stdin error: ${err.message}`;
+      if (!this.telemetry.warnings.includes(msg)) {
+        this.telemetry.warnings = [...this.telemetry.warnings.slice(-4), msg];
+      }
+    });
+
+    proc.on('error', (err) => {
+      fatalRtmpError = `Failed to launch FFmpeg process: ${err.message}`;
+      this.telemetry.streamStatus = 'error';
+      this.telemetry.lastError = fatalRtmpError;
+      this.telemetry.networkQuality = 'offline';
+      this.telemetry.activeDestinations = [];
+      for (const d of dests) {
+        updateDestinationRuntimeStatus(d.id, 'error', fatalRtmpError);
+      }
+      this.sendHealth();
+      this.stopTelemetryTicker();
+    });
 
     proc.stderr.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8');
       const frameMatch = text.match(/frame=\s*(\d+)/);
       const fpsMatch = text.match(/fps=\s*([\d.]+)/);
       const dropMatch = text.match(/drop=\s*(\d+)/);
-      if (frameMatch) this.telemetry.totalFrames = Number(frameMatch[1]) || this.telemetry.totalFrames;
+      if (frameMatch) {
+        const frames = Number(frameMatch[1]) || 0;
+        this.telemetry.totalFrames = Math.max(this.telemetry.totalFrames, frames);
+        if (frames > 0 && this.telemetry.streamStatus === 'starting' && failedDestIds.size < dests.length) {
+          this.telemetry.streamStatus = 'live';
+          for (const d of dests) {
+            if (!failedDestIds.has(d.id)) {
+              updateDestinationRuntimeStatus(d.id, 'live', '');
+            }
+          }
+          this.telemetry.activeDestinations = dests.map((d) => ({
+            id: d.id,
+            name: d.name,
+            platform: d.platform,
+            status: failedDestIds.has(d.id) ? 'error' : 'live',
+          }));
+        }
+      }
       if (fpsMatch) this.telemetry.encodedFps = Number(fpsMatch[1]) || this.telemetry.encodedFps;
       if (dropMatch) this.telemetry.droppedFrames = Number(dropMatch[1]) || this.telemetry.droppedFrames;
 
-      if (/error|failed|connection refused|timed out|broken pipe|403|404|unauthorized/i.test(text)) {
-        const sanitized = text.replace(/rtmps?:\/\/[^\s]+/gi, '[RTMP_TARGET_REDACTED]').trim().slice(0, 220);
+      if (/error|failed|connection refused|timed out|broken pipe|403|404|unauthorized|cannot open connection|slave .* failed/i.test(text)) {
+        const sanitized = text.replace(/rtmps?:\/\/[^\s|]+/gi, '[RTMP_TARGET_REDACTED]').trim().slice(0, 220);
         if (sanitized && !this.telemetry.warnings.includes(sanitized)) {
           this.telemetry.warnings = [...this.telemetry.warnings.slice(-4), sanitized];
+        }
+        if (/connection refused|cannot open connection|failed to connect|unauthorized|403|404|slave .* failed|broken pipe/i.test(text)) {
+          for (const t of targets) {
+            if (text.includes(t.url) || targets.length === 1) {
+              failedDestIds.add(t.id);
+              updateDestinationRuntimeStatus(t.id, 'error', sanitized.slice(0, 140));
+            }
+          }
+          if (failedDestIds.size >= dests.length || targets.length === 1) {
+            fatalRtmpError = sanitized;
+          }
         }
       }
     });
 
     proc.on('close', (code) => {
-      const wasLive = this.telemetry.streamStatus === 'live' || this.telemetry.streamStatus === 'starting';
+      const wasActive = this.telemetry.streamStatus === 'live' || this.telemetry.streamStatus === 'starting';
       this.ffmpegProc = null;
       const dur = this.streamStartMs ? Math.floor((Date.now() - this.streamStartMs) / 1000) : 0;
       const avgBitrate =
@@ -420,7 +623,8 @@ class StudioBroadcastEngine {
         }
       }
 
-      const finalStatus = code === 0 || !wasLive ? 'stopped' : 'failed';
+      const rtmpFailed = Boolean(fatalRtmpError) || (code !== 0 && wasActive);
+      const finalStatus = rtmpFailed ? 'failed' : 'stopped';
       finalizeBroadcastSession(sessionId, {
         durationSec: dur,
         peakBitrateKbps: this.peakBitrate,
@@ -428,22 +632,25 @@ class StudioBroadcastEngine {
         droppedFrames: this.telemetry.droppedFrames,
         status: finalStatus,
         recordingId,
-        notes: code && code !== 0 && wasLive ? `FFmpeg exited with code ${code}` : '',
+        notes: rtmpFailed
+          ? (fatalRtmpError || `FFmpeg exited with code ${code}`)
+          : '',
       });
 
       for (const d of dests) {
         updateDestinationRuntimeStatus(
           d.id,
-          finalStatus === 'failed' ? 'error' : 'idle',
-          finalStatus === 'failed' ? 'Stream process ended unexpectedly' : ''
+          finalStatus === 'failed' || failedDestIds.has(d.id) ? 'error' : 'idle',
+          finalStatus === 'failed' || failedDestIds.has(d.id) ? (fatalRtmpError || 'Stream process ended unexpectedly') : ''
         );
       }
 
-      this.telemetry.streamStatus = finalStatus === 'failed' && wasLive ? 'error' : 'idle';
+      this.telemetry.streamStatus = finalStatus === 'failed' && wasActive ? 'error' : 'idle';
       this.telemetry.networkQuality = 'offline';
       this.telemetry.activeDestinations = [];
-      if (finalStatus === 'failed' && wasLive && !this.telemetry.lastError) {
+      if (finalStatus === 'failed' && wasActive && !this.telemetry.lastError) {
         this.telemetry.lastError =
+          fatalRtmpError ||
           this.telemetry.warnings[this.telemetry.warnings.length - 1] ||
           `Stream terminated (exit code ${code})`;
       }
@@ -451,17 +658,7 @@ class StudioBroadcastEngine {
       this.stopTelemetryTicker();
     });
 
-    this.telemetry.streamStatus = 'live';
-    for (const d of dests) {
-      updateDestinationRuntimeStatus(d.id, 'live', '');
-    }
-    this.telemetry.activeDestinations = dests.map((d) => ({
-      id: d.id,
-      name: d.name,
-      platform: d.platform,
-      status: 'live',
-    }));
-    recordStudioAudit('operator', actorName, 'BROADCAST_STARTED', `Session #${sessionId} (${dests.length} targets)`);
+    recordStudioAudit('operator', actorName, 'BROADCAST_STARTED', `Session #${sessionId} (${dests.length} targets, audio=${opts?.hasAudio !== false})`);
     this.startTelemetryTicker();
     this.sendHealth();
     return this.getHealth();
@@ -470,14 +667,14 @@ class StudioBroadcastEngine {
   ingestMediaChunk(chunk: Buffer): void {
     this.bytesWindow += chunk.length;
     this.telemetry.bytesSent += chunk.length;
-    if (this.ffmpegProc && this.ffmpegProc.stdin.writable) {
+    if (this.ffmpegProc && !this.ffmpegProc.stdin.destroyed && this.ffmpegProc.stdin.writable) {
       try {
         this.ffmpegProc.stdin.write(chunk);
       } catch {
         // ignore write race on shutdown
       }
     }
-    if (this.activeRecordingStream && this.activeRecordingStream.writable) {
+    if (this.activeRecordingStream && !this.activeRecordingStream.destroyed && this.activeRecordingStream.writable) {
       try {
         this.activeRecordingStream.write(chunk);
       } catch {

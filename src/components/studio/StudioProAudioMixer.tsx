@@ -261,7 +261,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 onClick={() => onUpdateChannel(ch.id, { muted: !ch.muted })}
                 title={isAr ? 'كتم' : 'Mute'}
                 className={`min-h-[34px] rounded-md text-[11px] font-bold flex items-center justify-center cursor-pointer disabled:opacity-50 ${
-                  ch.muted ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
+                  ch.muted ? 'bg-[var(--semantic-danger-solid)] text-white' : 'studio-btn-secondary'
                 }`}
               >
                 {ch.muted ? <VolumeX className="w-3 h-3" /> : 'M'}
@@ -305,7 +305,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 onClick={() => setExpandedChannelId(isExpanded ? null : ch.id)}
                 title={isAr ? 'إعدادات المعالجة DSP' : 'Channel DSP & Input'}
                 className={`min-h-[34px] rounded-md flex items-center justify-center cursor-pointer ${
-                  isExpanded ? 'bg-[var(--accent-secondary)] text-white' : 'studio-btn-secondary'
+                  isExpanded ? 'bg-[var(--accent-secondary-solid)] text-white' : 'studio-btn-secondary'
                 }`}
               >
                 <Sliders className="w-3 h-3" />
@@ -319,7 +319,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 data-testid={`audio-mute-${ch.id}`}
                 onClick={() => onUpdateChannel(ch.id, { muted: !ch.muted })}
                 className={`flex-1 min-h-[38px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
-                  ch.muted ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
+                  ch.muted ? 'bg-[var(--semantic-danger-solid)] text-white' : 'studio-btn-secondary'
                 }`}
               >
                 <VolumeX className="w-3.5 h-3.5" />

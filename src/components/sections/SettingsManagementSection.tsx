@@ -7,6 +7,7 @@ import { MobileRemoteSetupView } from '../MobileRemoteSetupView';
 import { DatabaseView } from '../DatabaseView';
 import { ReportsAnalyticsView } from '../ReportsAnalyticsView';
 import { AboutView } from '../AboutView';
+import { StudioSystemReliabilityPanel } from '../studio/StudioSystemReliabilityPanel';
 import { AnimatedTabBar, SectionTransition } from '../ui/MotionPrimitives';
 import { formatBytes } from '../../shared/mediaUtils';
 import type { DetectedDisplayInfo } from '../../hooks/usePresentationSync';
@@ -213,6 +214,7 @@ export const SettingsManagementSection: React.FC<SettingsManagementSectionProps>
                 </div>
               </div>
             )}
+            <StudioSystemReliabilityPanel lang={lang} />
             <DatabaseView lang={lang} />
           </div>
         )}

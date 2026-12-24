@@ -47,7 +47,6 @@ import {
   previewMediaItem,
   removePlaylistCue,
   restoreFullSnapshot,
-  sendPreviewToSecondary,
   updatePresentationControls,
   updateSettings,
   updateStageDisplayState,
@@ -78,6 +77,16 @@ import {
   setStudioSettingJson,
   updateActiveLowerThird,
 } from './studioService';
+import {
+  runSimulationReadinessReport,
+  suggestSmartDirectingAction,
+} from './productionOsService';
+import {
+  detectHymnStructure,
+  findHymnsForVerseOrTopic,
+  generateScriptureSlideDeck,
+} from './contentIntelligenceService';
+import { getSystemHealthDiagnostics } from './reliabilityService';
 import {
   learnFromActionExecution,
   listAiMemories,
@@ -191,6 +200,12 @@ export const AGENT_ACTION_REGISTRY: AgentActionRegistryEntry[] = [
   { tool: 'fetch_online_hymn_lyrics', category: 'read_documents', titleAr: 'جلب ومعاينة كلمات الترنيمة من المصدر', titleEn: 'Fetch Online Hymn Lyrics', descriptionAr: 'استخراج الكلمات والمقاطع ومعلومات الترخيص من صفحة المصدر الموثوقة.', descriptionEn: 'Retrieve full structured stanzas, source link, and license info.', riskLevel: 'safe', supportsUndo: false, offline: false, payloadFields: ['sourceUrl', 'providerId', 'resultItem'] },
   { tool: 'present_online_hymn', category: 'display_hymns', titleAr: 'عرض أو معاينة ترنيمة أونلاين', titleEn: 'Present or Preview Online Hymn', descriptionAr: 'تقسيم الترنيمة إلى شرائح واضحة RTL وعرضها في المعاينة أو على الشاشة.', descriptionEn: 'Format retrieved lyrics into clean slides and present or preview.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId', 'target', 'maxLinesPerSlide'] },
   { tool: 'import_online_hymn', category: 'edit_service_plans', titleAr: 'استيراد الترنيمة إلى المكتبة المحلية', titleEn: 'Import Hymn to Local Library', descriptionAr: 'حفظ الترنيمة المصرح بها مع المصدر والترخيص ومنع التكرار.', descriptionEn: 'Save legally permitted hymn to local SQLite library with duplicate prevention.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId'] },
+  { tool: 'suggest_smart_directing', category: 'read_documents', titleAr: 'اقتراح مشهد وكاميرا بالإخراج الذكي', titleEn: 'Smart Directing Suggestion', descriptionAr: 'تحليل الفقرة الحالية واقتراح أفضل مشهد وكاميرا وانتقال للمخرج.', descriptionEn: 'Analyze live service context and suggest scene, camera, and transition.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['segmentHint', 'activeTitle'] },
+  { tool: 'run_simulation_readiness', category: 'read_documents', titleAr: 'تشغيل بروفة الجاهزية المعزولة', titleEn: 'Run Readiness Simulation Report', descriptionAr: 'فحص جميع أنظمة العرض والصوت والبث وقاعدة البيانات في وضع المحاكاة المعزول.', descriptionEn: 'Execute isolated pre-service readiness diagnostics without affecting live output.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
+  { tool: 'get_system_health', category: 'read_documents', titleAr: 'فحص صحة وأداء الخادم', titleEn: 'Get System Health Diagnostics', descriptionAr: 'قراءة استهلاك الذاكرة وقاعدة البيانات وFFmpeg وسرعة الاستجابة.', descriptionEn: 'Report CPU, RAM, DB integrity, disk space, and FFmpeg availability.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
+  { tool: 'detect_hymn_structure', category: 'read_documents', titleAr: 'تحليل بنية الترنيمة', titleEn: 'Detect Hymn Structure', descriptionAr: 'تحديد المقاطع والقرار والجسر والمقدمة تلقائياً للمراجعة قبل العرض.', descriptionEn: 'Classify Verse, Chorus, Bridge, Intro, and Outro sections for review.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['lyrics'] },
+  { tool: 'find_hymns_for_verse', category: 'search_hymns', titleAr: 'ربط آية أو موضوع بالترانيم', titleEn: 'Link Scripture to Hymns', descriptionAr: 'البحث عن ترانيم محلية متوافقة موضوعياً مع الآية أو الموضوع.', descriptionEn: 'Find thematically linked hymns from local SQLite for a verse or topic.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['text', 'bookCode', 'chapter', 'verse'] },
+  { tool: 'generate_scripture_slides', category: 'read_documents', titleAr: 'تجهيز شرائح كتابية من النص الأصلي', titleEn: 'Generate Exact Scripture Slides', descriptionAr: 'إنشاء مسودة شرائح من نص الكتاب المحلي مع الحفاظ الكامل على الترجمة والمصدر.', descriptionEn: 'Build reviewable Scripture slide draft preserving exact local text and attribution.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd'] },
 ];
 
 export interface TranslationGroundingResult {
@@ -527,6 +542,12 @@ const READ_ONLY_TOOLS = new Set<AgentToolName>([
   'search_church_members',
   'fetch_online_hymn_lyrics',
   'navigate_app_view',
+  'suggest_smart_directing',
+  'run_simulation_readiness',
+  'get_system_health',
+  'detect_hymn_structure',
+  'find_hymns_for_verse',
+  'generate_scripture_slides',
 ]);
 
 const GRAPHICS_BLOCKED_TOOLS = new Set<AgentToolName>([
@@ -1135,16 +1156,9 @@ export async function executeAgentActionV2(params: {
         const item = getMediaById(mediaId);
         if (!item) throw new Error('Media item not found');
         undoId = createUndoSnapshot(`Display media ${item.title}`);
-        if (payload.targetDisplay === 'secondary') {
-          previewMediaItem(item, Number(payload.slideIndex || 0));
-          sendPreviewToSecondary();
-          resultSummary = `تم عرض "${item.title}" على الشاشة الثانية.`;
-          data = { mediaId: item.id, activeTitle: item.title, targetDisplay: 'secondary' };
-        } else {
-          presentMediaItem(item, Number(payload.slideIndex || 0), 'agent-v2');
-          resultSummary = `تم عرض "${item.title}" على شاشة الجمهور.`;
-          data = { mediaId: item.id, activeTitle: item.title, targetDisplay: 'primary' };
-        }
+        presentMediaItem(item, Number(payload.slideIndex || 0), 'agent-v2');
+        resultSummary = `تم عرض "${item.title}" على شاشة الجمهور.`;
+        data = { mediaId: item.id, activeTitle: item.title };
         break;
       }
 
@@ -1196,26 +1210,12 @@ export async function executeAgentActionV2(params: {
           throw new Error(imported.job?.error_message || 'Failed to present video from URL');
         }
         undoId = createUndoSnapshot(`Present video ${imported.item.title}`);
-        if (payload.targetDisplay === 'secondary') {
-          previewMediaItem(imported.item, 0);
-          sendPreviewToSecondary();
-        } else {
-          presentMediaItem(imported.item, 0, 'agent-v2-video-url');
-        }
+        presentMediaItem(imported.item, 0, 'agent-v2-video-url');
         const caps = getProviderCapabilities(imported.item.provider, imported.item.playback_strategy, {
           isLocalFile: imported.item.storage_status === 'local',
         });
-        data = {
-          mediaId: imported.item.id,
-          activeTitle: imported.item.title,
-          provider: imported.item.provider,
-          targetDisplay: payload.targetDisplay === 'secondary' ? 'secondary' : 'primary',
-          capabilities: caps,
-        };
-        resultSummary =
-          payload.targetDisplay === 'secondary'
-            ? `تم عرض الفيديو "${imported.item.title}" (${imported.item.provider}) على الشاشة الثانية.`
-            : `تم عرض الفيديو "${imported.item.title}" (${imported.item.provider}) على البروجكتور.`;
+        data = { mediaId: imported.item.id, activeTitle: imported.item.title, provider: imported.item.provider, capabilities: caps };
+        resultSummary = `تم عرض الفيديو "${imported.item.title}" (${imported.item.provider}) على البروجكتور.`;
         break;
       }
 
@@ -1269,10 +1269,6 @@ export async function executeAgentActionV2(params: {
           resultSummary = `تم الانتقال إلى ${formatDurationClock(after.currentTimeSec)} في "${after.activeTitle}".`;
         } else if (nextRate !== undefined) {
           resultSummary = `تم ضبط سرعة التشغيل على ${after.playbackRate}x.`;
-        } else if (typeof payload.loop === 'boolean') {
-          resultSummary = after.loop
-            ? `تم تفعيل تكرار "${after.activeTitle}".`
-            : `تم إيقاف تكرار "${after.activeTitle}".`;
         } else if (typeof payload.muted === 'boolean') {
           resultSummary = after.muted ? 'تم كتم صوت الفيديو.' : 'تم إلغاء كتم صوت الفيديو.';
         } else if (typeof payload.volume === 'number' || typeof payload.volumeDelta === 'number') {
@@ -1949,6 +1945,72 @@ export async function executeAgentActionV2(params: {
           ? `تم كتم قناة الصوت "${chLabel}" في الاستوديو.`
           : `تم تحديث قناة الصوت "${chLabel}" (مستوى ${Math.round((targetCh?.gain ?? 1) * 100)}%).`;
         data = { channels: saved };
+        break;
+      }
+
+      case 'suggest_smart_directing': {
+        const liveState = getState();
+        const suggestion = suggestSmartDirectingAction({
+          activeItemType: liveState.activeItemType,
+          activeTitle: payload.activeTitle ? String(payload.activeTitle) : liveState.activeTitle,
+          segmentHint: payload.segmentHint as any,
+          isPresenting: liveState.isPresenting,
+        });
+        resultSummary = `اقتراح الإخراج الذكي: ${suggestion.recommendedSceneName} (${suggestion.recommendedTransition}) — ${suggestion.reasonAr}`;
+        data = { suggestion };
+        break;
+      }
+
+      case 'run_simulation_readiness': {
+        let dbOk = true;
+        try {
+          const qc = getDb().prepare('PRAGMA quick_check').get() as { quick_check?: string } | undefined;
+          dbOk = qc?.quick_check === 'ok';
+        } catch {
+          dbOk = false;
+        }
+        const report = runSimulationReadinessReport({ dbIntegrityOk: dbOk });
+        resultSummary = `تقرير الجاهزية المعزول: ${report?.overallScorePct ?? 0}% (${report?.passed ?? 0} ناجح · ${report?.warnings ?? 0} تحذير · ${report?.failed ?? 0} خطأ).`;
+        data = { report };
+        break;
+      }
+
+      case 'get_system_health': {
+        const health = await getSystemHealthDiagnostics(0);
+        resultSummary = `حالة النظام: ${health.status} · الذاكرة ${health.memory.usedPct}% · قاعدة البيانات ${health.database.integrity} · FFmpeg ${health.ffmpeg.available ? 'متاح' : 'غير متاح'}.`;
+        data = { health };
+        break;
+      }
+
+      case 'detect_hymn_structure': {
+        const sections = detectHymnStructure(String(payload.lyrics || ''));
+        resultSummary = `تم تحليل بنية الترنيمة إلى ${sections.length} قسم (${sections.map((s) => s.labelAr).join('، ')}).`;
+        data = { sections };
+        break;
+      }
+
+      case 'find_hymns_for_verse': {
+        const matches = findHymnsForVerseOrTopic({
+          text: payload.text ? String(payload.text) : undefined,
+          bookCode: payload.bookCode ? String(payload.bookCode) : undefined,
+          chapter: payload.chapter ? Number(payload.chapter) : undefined,
+          verse: payload.verse ? Number(payload.verse) : undefined,
+        });
+        resultSummary = `تم العثور على ${matches.length} ترنيمة مرتبطة موضوعياً.`;
+        data = { matches };
+        break;
+      }
+
+      case 'generate_scripture_slides': {
+        const draft = generateScriptureSlideDeck({
+          translation: payload.translation === 'WEB' ? 'WEB' : 'SVD',
+          bookCode: String(payload.bookCode || ''),
+          chapter: Number(payload.chapter || 1),
+          verseStart: Number(payload.verseStart || 1),
+          verseEnd: payload.verseEnd ? Number(payload.verseEnd) : undefined,
+        });
+        resultSummary = `تم تجهيز مسودة من ${draft.slides.length} شريحة (${draft.sourceReference} · ${draft.translationCode}) للمراجعة قبل العرض.`;
+        data = { draft };
         break;
       }
 
@@ -3221,43 +3283,7 @@ export async function planAgentTaskV2(params: {
     const activeOnline = sessionCtx?.activeOnlineHymn || getActiveUniversalResult();
     const activeBible = contextUsed.activeBibleContext;
     const firstCand = sessionCtx?.lastCandidates?.[0];
-    const videoSummary = getVideoPlaybackStateSummary();
-    const targetMediaId = videoSummary.previewMediaId || (parsed.targetDisplay === 'secondary' ? videoSummary.mediaId : undefined);
-    const targetMediaTitle = videoSummary.previewMediaId
-      ? videoSummary.previewTitle
-      : videoSummary.activeTitle;
-    if ((videoSummary.hasPreviewMedia && videoSummary.previewMediaId) || (parsed.targetDisplay === 'secondary' && videoSummary.hasActiveMedia && targetMediaId)) {
-      const toSecondary = parsed.targetDisplay === 'secondary';
-      pushAction({
-        id: `${taskId}_disp_prev_media`,
-        tool: 'display_media',
-        category: 'change_presentation',
-        titleAr: toSecondary
-          ? `عرض "${targetMediaTitle || 'الفيديو'}" على الشاشة الثانية`
-          : `عرض "${targetMediaTitle || 'الفيديو'}" على البروجكتور`,
-        titleEn: toSecondary
-          ? `Present "${targetMediaTitle || 'Media'}" on Secondary Screen`
-          : `Present "${targetMediaTitle || 'Media'}" Live`,
-        descriptionAr: toSecondary
-          ? 'بث الوسائط المُجهزة في المعاينة إلى الشاشة الثانية.'
-          : 'بث الوسائط المُجهزة في المعاينة إلى شاشة الجمهور.',
-        descriptionEn: toSecondary
-          ? 'Project prepared Preview media onto Secondary display.'
-          : 'Project prepared Preview media onto Audience display.',
-        payload: {
-          mediaId: targetMediaId,
-          slideIndex: 0,
-          targetDisplay: toSecondary ? 'secondary' : 'primary',
-        },
-        confidence: 0.96,
-      });
-      responseAr = toSecondary
-        ? `جاهز لعرض **"${targetMediaTitle || 'الفيديو'}"** على الشاشة الثانية الآن.`
-        : `جاهز لعرض **"${targetMediaTitle || 'الفيديو'}"** على شاشة البروجكتور الآن.`;
-      responseEn = toSecondary
-        ? `Ready to present **"${targetMediaTitle || 'Media'}"** on the Secondary screen.`
-        : `Ready to present **"${targetMediaTitle || 'Media'}"** on the Projector.`;
-    } else if (activeOnline && (activeOnline.slides?.length || activeOnline.sourceUrl)) {
+    if (activeOnline && (activeOnline.slides?.length || activeOnline.sourceUrl)) {
       pushAction({
         id: `${taskId}_disp_online_hymn`,
         tool: 'present_online_hymn',
@@ -3645,31 +3671,19 @@ export async function planAgentTaskV2(params: {
       responseAr = 'جاهز لفحص الرابط وتحديد المزود والقدرات المدعومة.';
       responseEn = 'Ready to inspect the video URL and detect supported controls.';
     } else if (parsed.wantsLiveDisplay) {
-      const toSecondary = parsed.targetDisplay === 'secondary';
       pushAction({
         id: `${taskId}_present_url`,
         tool: 'present_video_from_url',
         category: 'change_presentation',
-        titleAr: toSecondary ? 'عرض الفيديو على الشاشة الثانية' : 'عرض الفيديو من الرابط مباشرة',
-        titleEn: toSecondary ? 'Present Video on Secondary Screen' : 'Present Video from URL',
-        descriptionAr: toSecondary
-          ? `استيراد وعرض الرابط على الشاشة الثانية: ${parsed.extractedUrl}`
-          : `استيراد وعرض الرابط على البروجكتور: ${parsed.extractedUrl}`,
-        descriptionEn: toSecondary
-          ? `Import and present URL on Secondary display: ${parsed.extractedUrl}`
-          : `Import and present URL live on Projector: ${parsed.extractedUrl}`,
-        payload: {
-          url: parsed.extractedUrl,
-          targetDisplay: toSecondary ? 'secondary' : 'primary',
-        },
+        titleAr: 'عرض الفيديو من الرابط مباشرة',
+        titleEn: 'Present Video from URL',
+        descriptionAr: `استيراد وعرض الرابط على البروجكتور: ${parsed.extractedUrl}`,
+        descriptionEn: `Import and present URL live on Projector: ${parsed.extractedUrl}`,
+        payload: { url: parsed.extractedUrl },
         confidence: parsed.confidence,
       });
-      responseAr = toSecondary
-        ? 'جاهز لتحليل الرابط وعرض الفيديو على الشاشة الثانية بعد التأكيد.'
-        : 'جاهز لتحليل الرابط وعرض الفيديو على البروجكتور بعد التأكيد.';
-      responseEn = toSecondary
-        ? 'Ready to prepare and present the video on the Secondary screen.'
-        : 'Ready to prepare and present the video on the Projector.';
+      responseAr = 'جاهز لتحليل الرابط وعرض الفيديو على البروجكتور بعد التأكيد.';
+      responseEn = 'Ready to prepare and present the video on the Projector.';
     } else {
       pushAction({
         id: `${taskId}_prepare_url`,
@@ -3702,29 +3716,8 @@ export async function planAgentTaskV2(params: {
   } else if (parsed.kind === 'media_playback_control') {
     const summary = getVideoPlaybackStateSummary();
     if (!summary.hasActiveMedia && parsed.mediaTarget !== 'hymn') {
-      if (summary.hasPreviewMedia && summary.previewMediaId) {
-        if (parsed.mediaAction === 'play') {
-          pushAction({
-            id: `${taskId}_disp_prev_play`,
-            tool: 'display_media',
-            category: 'change_presentation',
-            titleAr: `عرض وتشغيل "${summary.previewTitle || 'الفيديو'}" على البروجكتور`,
-            titleEn: `Present & Play "${summary.previewTitle || 'Media'}"`,
-            descriptionAr: 'الفيديو جاهز في المعاينة؛ عرضه مباشرة للجمهور.',
-            descriptionEn: 'Video is prepared in Preview; project it live on Projector.',
-            payload: { mediaId: summary.previewMediaId, slideIndex: 0 },
-            confidence: 0.92,
-          });
-          responseAr = `الفيديو "${summary.previewTitle}" مُجهز في المعاينة — جاهز لعرضه وتشغيله على البروجكتور بعد التأكيد.`;
-          responseEn = `Video "${summary.previewTitle}" is in Preview — ready to project and play live after confirmation.`;
-        } else {
-          responseAr = `الفيديو "${summary.previewTitle}" مُجهز في المعاينة فقط ولم يُعرض على البروجكتور بعد. قل "اعرضه" أولاً للتحكم في التشغيل المباشر.`;
-          responseEn = `Video "${summary.previewTitle}" is only prepared in Preview and not live yet. Say "present it" first to control live playback.`;
-        }
-      } else {
-        responseAr = 'لا يوجد فيديو نشط أو مُجهز حالياً. أرسل رابط الفيديو أو اختر فيديو من المكتبة أولاً.';
-        responseEn = 'No active or prepared video is loaded right now. Share a video URL or select one from the Library first.';
-      }
+      responseAr = 'لا يوجد فيديو نشط أو مُجهز حالياً. أرسل رابط الفيديو أو اختر فيديو من المكتبة أولاً.';
+      responseEn = 'No active or prepared video is loaded right now. Share a video URL or select one from the Library first.';
     } else {
       const cat = contextUsed.activeItemType === 'audio' ? 'play_audio' : 'play_video';
       const actionPayload: Record<string, unknown> = {};
@@ -3762,10 +3755,6 @@ export async function planAgentTaskV2(params: {
         if (parsed.speedDelta) actionPayload.speedDelta = parsed.speedDelta;
         titleAr = 'تغيير سرعة تشغيل الفيديو';
         titleEn = 'Change Playback Speed';
-      } else if (parsed.mediaAction === 'loop') {
-        actionPayload.loop = typeof parsed.loopEnabled === 'boolean' ? parsed.loopEnabled : !summary.loop;
-        titleAr = actionPayload.loop ? 'تفعيل تكرار الفيديو' : 'إيقاف تكرار الفيديو';
-        titleEn = actionPayload.loop ? 'Enable Video Loop' : 'Disable Video Loop';
       } else {
         actionPayload.playing = parsed.mediaAction !== 'pause';
         titleAr = parsed.mediaAction === 'pause' ? 'إيقاف التشغيل مؤقتاً' : 'تشغيل الوسائط';

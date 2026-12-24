@@ -14,6 +14,8 @@ import {
   openStageWindow,
   type DetectedDisplayInfo,
 } from '../hooks/usePresentationSync';
+import { DisplayCalibrationAndProfiles } from './DisplayCalibrationAndProfiles';
+import { MultiRoomPanel } from './MultiRoomPanel';
 import type { DisplayConfig, PresentationState, UILanguage } from '../shared/types';
 
 interface MultiDisplayPanelProps {
@@ -263,26 +265,40 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
         </div>
       </div>
 
-      {/* Dedicated Stage Display Output (/stage) */}
+      {/* Dedicated Stage Display Output (/stage & /stage?mode=musician) */}
       <div className="studio-well rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs font-semibold text-[var(--semantic-success)]">
-            {lang === 'ar' ? 'شاشة المنصة / المتكلم (/stage)' : 'Stage Display Output (/stage)'}
+            {lang === 'ar'
+              ? 'شاشة المنصة: المتكلم والموسيقيين (/stage)'
+              : 'Stage Display Output: Speaker & Musician (/stage)'}
           </div>
           <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
             {lang === 'ar'
-              ? 'تعرض الشريحة الحالية والتالية ومؤقت الخدمة والملاحظات الخاصة للمتكلم (معزولة تماماً عن شاشة الجمهور).'
-              : 'Shows Current & Next slide, countdown timer, and private speaker notes (strictly isolated from Audience SHOWSCREEN).'}
+              ? 'تعرض وضع المتكلم (الشريحة الحالية/التالية + المؤقت + الملاحظات) أو وضع الموسيقيين (الكوردات + الإيقاع BPM + قائمة الترانيم)، معزولة تماماً عن الجمهور.'
+              : 'Supports Speaker Stage (Current/Next slide, timer, notes) and Musician Stage (ChordPro chords, BPM, worship set), strictly isolated from Audience.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openStageWindow({ display: secondaryDisplay })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[var(--semantic-success)] text-white rounded-lg hover:opacity-90 whitespace-nowrap cursor-pointer"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          <span>{lang === 'ar' ? 'فتح شاشة المنصة' : 'Open Stage Display'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="open-speaker-stage-btn"
+            onClick={() => openStageWindow({ display: secondaryDisplay, mode: 'speaker' })}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[var(--semantic-success)] text-white rounded-lg hover:opacity-90 whitespace-nowrap cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>{lang === 'ar' ? 'فتح شاشة المتكلم' : 'Open Stage Display'}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="open-musician-stage-btn"
+            onClick={() => openStageWindow({ display: secondaryDisplay, mode: 'musician' })}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] rounded-lg hover:opacity-90 whitespace-nowrap cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>{lang === 'ar' ? 'فتح شاشة الموسيقيين' : 'Open Musician Stage'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Remember Displays + Browser Multi-Monitor Limitation Explanation */}
@@ -307,6 +323,10 @@ export const MultiDisplayPanel: React.FC<MultiDisplayPanelProps> = ({
               : `Browser note (permission: ${permState}): Enable Windows Extend mode (Win+P). If browser security blocks automatic screen placement or fullscreen, drag the Audience window onto the projector and press F or double-click for fullscreen.`}
           </span>
         </div>
+      </div>
+      <div className="pt-2 space-y-5">
+        <DisplayCalibrationAndProfiles lang={lang} />
+        <MultiRoomPanel lang={lang} state={state} />
       </div>
     </section>
   );

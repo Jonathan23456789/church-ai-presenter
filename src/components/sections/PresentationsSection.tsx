@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Film, LayoutTemplate, Megaphone, Palette, Presentation } from 'lucide-react';
+import { Film, Globe, LayoutTemplate, Megaphone, Palette, Presentation, Users } from 'lucide-react';
 import { PresentationControlView } from '../PresentationControlView';
 import { TransitionSettingsPanel } from '../TransitionSettingsPanel';
 import { MediaCenterView } from '../MediaCenterView';
 import { AnnouncementsView } from '../AnnouncementsView';
 import { TemplatesStudioView } from '../TemplatesStudioView';
+import { CongregationPanel } from '../CongregationPanel';
+import { ConnectPublishPanel } from '../ConnectPublishPanel';
 import { AnimatedTabBar, SectionTransition } from '../ui/MotionPrimitives';
 import type { ActiveAudioTrack } from '../media/AudioPlayerView';
 import type {
@@ -15,7 +17,7 @@ import type {
   UILanguage,
 } from '../../shared/types';
 
-export type PresentationsSubTab = 'stage' | 'announcements' | 'templatesStudio' | 'transitions' | 'decksMedia';
+export type PresentationsSubTab = 'stage' | 'announcements' | 'interaction' | 'connect' | 'templatesStudio' | 'transitions' | 'decksMedia';
 
 interface PresentationsSectionProps {
   lang: UILanguage;
@@ -138,6 +140,18 @@ export const PresentationsSection: React.FC<PresentationsSectionProps> = ({
             label: lang === 'ar' ? 'الإعلانات الكنسية' : 'Announcements',
           },
           {
+            id: 'interaction',
+            testId: 'presentations-subtab-interaction',
+            icon: Users,
+            label: lang === 'ar' ? 'تفاعل الجماعة والمنصة' : 'Audience & Stage',
+          },
+          {
+            id: 'connect',
+            testId: 'presentations-subtab-connect',
+            icon: Globe,
+            label: lang === 'ar' ? 'نشر Churchly Connect' : 'Churchly Connect',
+          },
+          {
             id: 'templatesStudio',
             testId: 'presentations-subtab-templatesStudio',
             icon: LayoutTemplate,
@@ -183,6 +197,10 @@ export const PresentationsSection: React.FC<PresentationsSectionProps> = ({
             onRefreshPresentation={onRefreshPresentation}
             onAddPlaylistCue={onAddPlaylistCue}
           />
+        ) : activeSubTab === 'interaction' ? (
+          <CongregationPanel lang={lang} />
+        ) : activeSubTab === 'connect' ? (
+          <ConnectPublishPanel lang={lang} />
         ) : activeSubTab === 'templatesStudio' ? (
           <TemplatesStudioView
             lang={lang}

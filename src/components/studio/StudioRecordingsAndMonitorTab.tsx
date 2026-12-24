@@ -295,7 +295,7 @@ export const StudioRecordingsAndMonitorTab: React.FC<StudioRecordingsAndMonitorT
                   disabled={!canManageRecordings}
                   data-testid="studio-tab-stop-btn"
                   onClick={onStopLocalRecording}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--semantic-danger)] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--semantic-danger-solid)] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   <Square className="w-4 h-4" />
                   <span>{isAr ? 'إيقاف وحفظ' : 'Stop & Save'}</span>

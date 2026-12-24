@@ -29,6 +29,7 @@ interface SlideCanvasProps {
   compact?: boolean;
   isFrozen?: boolean;
   previewPulse?: number;
+  ambientActive?: boolean;
 }
 
 export const SlideCanvas: React.FC<SlideCanvasProps> = ({
@@ -43,8 +44,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   compact = false,
   isFrozen = false,
   previewPulse = 0,
+  ambientActive = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const trackRef = useRef<HTMLTrackElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastSeqAppliedRef = useRef<number>(-1);
   const lastTelemetrySentRef = useRef<number>(0);
@@ -57,6 +60,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const [imageError, setImageError] = useState(false);
   const [navigationDelta, setNavigationDelta] = useState<number>(1);
   const [transitionStep, setTransitionStep] = useState<number>(0);
+  const [activeSubtitleText, setActiveSubtitleText] = useState<string>('');
 
   const systemReducedMotion =
     typeof window !== 'undefined' &&
@@ -131,8 +135,43 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     setImageError(false);
     setVideoError(null);
     setVideoBuffering(false);
+    setActiveSubtitleText('');
     lastSeqAppliedRef.current = -1;
-  }, [slide?.id, slide?.videoUrl, slide?.audioUrl, slide?.imageUrl]);
+  }, [slide?.id, slide?.videoUrl, slide?.audioUrl, slide?.imageUrl, slide?.subtitleUrl]);
+
+  // Synchronize WebVTT active cue overlay cleanly across browsers including headless Chromium
+  useEffect(() => {
+    if (compact || slide?.itemType !== 'video' || !slide.subtitleUrl) {
+      setActiveSubtitleText('');
+      return;
+    }
+    const trackEl = trackRef.current;
+    const textTrack = trackEl?.track || videoRef.current?.textTracks?.[0];
+    if (!textTrack) return;
+    textTrack.mode = 'hidden';
+    const onCueChange = () => {
+      const cues = textTrack.activeCues;
+      if (!cues || cues.length === 0) {
+        setActiveSubtitleText('');
+        return;
+      }
+      const lines: string[] = [];
+      for (let i = 0; i < cues.length; i += 1) {
+        const c = cues[i] as VTTCue;
+        if (c && typeof c.text === 'string' && c.text.trim()) {
+          lines.push(c.text.trim());
+        }
+      }
+      setActiveSubtitleText(lines.join('\n'));
+    };
+    onCueChange();
+    textTrack.addEventListener('cuechange', onCueChange);
+    trackEl?.addEventListener('load', onCueChange);
+    return () => {
+      textTrack.removeEventListener('cuechange', onCueChange);
+      trackEl?.removeEventListener('load', onCueChange);
+    };
+  }, [compact, slide?.itemType, slide?.subtitleUrl, slide?.videoUrl]);
 
   // Apply remote video/audio commands on the Audience / Projector canvas (only when non-compact)
   useEffect(() => {
@@ -666,6 +705,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             >
               {s.subtitleUrl && (
                 <track
+                  ref={trackRef}
                   kind="subtitles"
                   src={s.subtitleUrl}
                   srcLang="ar"
@@ -674,6 +714,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 />
               )}
             </video>
+          )}
+          {activeSubtitleText && !videoError && (
+            <div
+              data-testid="projector-subtitle-overlay"
+              dir={/[\u0600-\u06FF]/.test(activeSubtitleText) ? 'rtl' : 'ltr'}
+              className="pointer-events-none absolute bottom-10 inset-x-8 z-20 flex justify-center"
+            >
+              <span className="max-w-4xl whitespace-pre-line rounded-xl bg-black/80 px-5 py-2.5 text-center text-xl md:text-3xl font-semibold text-white shadow-2xl border border-white/15">
+                {activeSubtitleText}
+              </span>
+            </div>
           )}
           {videoBuffering && !videoError && compact && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
@@ -898,19 +949,19 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       data-frozen={isFrozen ? 'true' : 'false'}
       data-transition-type={effective.type}
       data-transition-duration={effective.durationMs}
-      className="relative w-full h-full bg-black flex items-center justify-center overflow-hidden select-none"
+      className={`relative w-full h-full ${ambientActive ? 'bg-transparent' : 'bg-black'} flex items-center justify-center overflow-hidden select-none`}
     >
       {persistentAudioElement}
 
       <div
         className={`relative overflow-hidden ${aspectFrameClass}`}
         style={{
-          backgroundColor: theme.backgroundColor || '#101A38',
+          backgroundColor: ambientActive ? 'transparent' : theme.backgroundColor || '#101A38',
           perspective: animSpec.perspective ? `${animSpec.perspective}px` : undefined,
         }}
       >
         {/* Persistent Sanctuary Background Base (prevents flickering between text/worship slides) */}
-        {hasBgImage && (
+        {!ambientActive && hasBgImage && (
           <img
             src={theme.backgroundImage}
             alt=""
@@ -918,15 +969,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             className="absolute inset-0 w-full h-full object-cover pointer-events-none"
           />
         )}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: `radial-gradient(circle at center, rgba(6,9,16,${Math.max(
-              0.18,
-              overlayOp - 0.16
-            )}) 0%, rgba(4,6,12,${Math.min(0.92, overlayOp + 0.34)}) 100%)`,
-          }}
-        />
+        {!ambientActive && (
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `radial-gradient(circle at center, rgba(6,9,16,${Math.max(
+                0.18,
+                overlayOp - 0.16
+              )}) 0%, rgba(4,6,12,${Math.min(0.92, overlayOp + 0.34)}) 100%)`,
+            }}
+          />
+        )}
 
         {/* Unified Animated Foreground Stage */}
         {!isBlankScreen && slide ? (

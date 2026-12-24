@@ -81,6 +81,12 @@ const SAFE_AUTO_LOOKUP_TOOLS = new Set<string>([
   'translate_text',
   'search_hymns_online',
   'fetch_online_hymn_lyrics',
+  'suggest_smart_directing',
+  'run_simulation_readiness',
+  'get_system_health',
+  'detect_hymn_structure',
+  'find_hymns_for_verse',
+  'generate_scripture_slides',
 ]);
 
 export function getProviderDefinitions(): Omit<AiProviderDescriptor, 'configured' | 'status' | 'statusDetail'>[] {
@@ -123,6 +129,14 @@ export function getProviderDefinitions(): Omit<AiProviderDescriptor, 'configured
           label: 'Gemini 3.5 Flash Lite',
           descriptionAr: 'نموذج خفيف وسريع للاستجابات القصيرة والبحث السريع.',
           descriptionEn: 'Lightweight low-latency Gemini model.',
+          supportsStreaming: true,
+          supportsTools: true,
+        },
+        {
+          id: 'gemini-helium',
+          label: 'Gemini Helium (Deep Production Reasoning)',
+          descriptionAr: 'نموذج متقدم للتخطيط المعقد والإنتاج الكنسي وإعداد العظات.',
+          descriptionEn: 'Advanced reasoning model for complex production planning and sermon prep.',
           supportsStreaming: true,
           supportsTools: true,
         },

@@ -57,6 +57,19 @@ import {
   updateRecordingSettings,
   updateScene,
 } from './studioService';
+import {
+  clearSessionCookie,
+  createStudioSession,
+  getStudioSessionFromRequest,
+  isTrustedBootstrapRequest,
+  parseCookies,
+  revokeStudioSessionToken,
+  rotateStudioSession,
+  sanitizeSessionResponse,
+  SESSION_COOKIE_NAME,
+  setSessionCookie,
+  verifyCsrfForMutation,
+} from './studioSessionService';
 import type { BroadcastPermissionAction, BroadcastRoleKey } from '../src/shared/studioTypes';
 
 const logoUpload = multer({
@@ -81,44 +94,68 @@ const recordingUpload = multer({
 
 const VALID_ROLES = new Set<BroadcastRoleKey>(['director', 'operator', 'graphics', 'viewer']);
 
-function extractRoleContext(req: express.Request): {
-  role: BroadcastRoleKey;
-  actorName: string;
-  pin?: string;
-} {
-  const rawRole = String(req.headers['x-studio-role'] || 'director').toLowerCase() as BroadcastRoleKey;
-  const role: BroadcastRoleKey = VALID_ROLES.has(rawRole) ? rawRole : 'viewer';
-  const actorName = String(req.headers['x-studio-actor'] || role).slice(0, 64);
-  const pin = req.headers['x-studio-pin'] ? String(req.headers['x-studio-pin']) : undefined;
-  return { role, actorName, pin };
-}
-
 function requireStudioPermission(
   req: express.Request,
   res: express.Response,
   action: BroadcastPermissionAction
 ): { role: BroadcastRoleKey; actorName: string } | null {
-  const ctx = extractRoleContext(req);
-  const check = checkBroadcastPermission(ctx.role, action, ctx.pin);
+  // SECURITY: Never trust client-supplied x-studio-role header.
+  // Role and authority come strictly from the server-validated HttpOnly session.
+  const session = getStudioSessionFromRequest(req);
+  if (!session) {
+    res.status(401).json({
+      error: 'Valid server-issued studio session required',
+      requiredPermission: action,
+    });
+    return null;
+  }
+
+  const csrf = verifyCsrfForMutation(req, session);
+  if (!csrf.ok) {
+    recordStudioAudit(session.role, session.actorName, 'CSRF_REJECTED', `${req.method} ${req.path}`);
+    res.status(403).json({
+      error: csrf.reason || 'CSRF verification failed',
+    });
+    return null;
+  }
+
+  const pin = req.headers['x-studio-pin'] ? String(req.headers['x-studio-pin']) : undefined;
+  const check = checkBroadcastPermission(session.role, action, pin);
   if (!check.allowed) {
     res.status(403).json({
       error: check.reason || 'Permission denied',
       requiredPermission: action,
-      role: ctx.role,
+      role: session.role,
     });
     return null;
   }
-  return { role: ctx.role, actorName: ctx.actorName };
+  return { role: session.role, actorName: session.actorName };
 }
 
 export function createBroadcastWebSocketServer(): WebSocketServer {
-  const broadcastWss = new WebSocketServer({ noServer: true });
-  broadcastWss.on('connection', (ws) => {
+  const broadcastWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+  broadcastWss.on('connection', (ws, req) => {
     studioBroadcastEngine.registerClient(ws);
+    ws.on('error', () => {
+      studioBroadcastEngine.unregisterClient(ws);
+    });
     ws.on('message', (data, isBinary) => {
       if (isBinary) {
+        const liveSession = getStudioSessionFromRequest(req);
+        if (!liveSession) {
+          ws.close(1008, 'Unauthorized broadcast ingest session');
+          return;
+        }
+        const canBroadcast = checkBroadcastPermission(liveSession.role, 'control_broadcast').allowed;
+        const canRecord = checkBroadcastPermission(liveSession.role, 'manage_recordings').allowed;
+        if (!canBroadcast && !canRecord) {
+          ws.close(1008, 'Forbidden: insufficient session permissions');
+          return;
+        }
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
-        studioBroadcastEngine.ingestMediaChunk(buf);
+        if (buf.length > 0 && buf.length <= 16 * 1024 * 1024) {
+          studioBroadcastEngine.ingestMediaChunk(buf);
+        }
         return;
       }
       try {
@@ -139,6 +176,72 @@ export function createBroadcastWebSocketServer(): WebSocketServer {
 
 export function registerStudioRoutes(app: express.Application): void {
   ensureStudioDirs();
+
+  // --- Automatic Server-Issued Studio Sessions (Zero Login / PIN / Password UX) ---
+  app.get('/api/studio/session', (req, res) => {
+    const existing = getStudioSessionFromRequest(req);
+    if (existing) {
+      res.json(sanitizeSessionResponse(existing));
+      return;
+    }
+    if (!isTrustedBootstrapRequest(req, 'api')) {
+      res.status(403).json({
+        authenticated: false,
+        role: 'viewer',
+        error: 'Untrusted origin cannot automatically bootstrap a studio operator session.',
+      });
+      return;
+    }
+    const { rawToken, session } = createStudioSession({
+      role: 'director',
+      actorName: 'Church Studio Operator',
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
+    setSessionCookie(res, rawToken, req);
+    recordStudioAudit(session.role, session.actorName, 'SESSION_ISSUED', 'Automatic server-issued session');
+    res.json(sanitizeSessionResponse(session));
+  });
+
+  app.post('/api/studio/session/rotate', (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Valid studio session required' });
+      return;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'CSRF verification failed' });
+      return;
+    }
+    const cookies = parseCookies(req.headers.cookie);
+    const rotated = rotateStudioSession(cookies[SESSION_COOKIE_NAME], String(req.headers['user-agent'] || ''));
+    if (!rotated) {
+      res.status(401).json({ error: 'Unable to rotate session' });
+      return;
+    }
+    setSessionCookie(res, rotated.rawToken, req);
+    recordStudioAudit(rotated.session.role, rotated.session.actorName, 'SESSION_ROTATED', 'Session ID rotated');
+    res.json(sanitizeSessionResponse(rotated.session));
+  });
+
+  app.post('/api/studio/session/revoke', (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      clearSessionCookie(res, req);
+      res.json({ ok: true, revoked: false });
+      return;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'CSRF verification failed' });
+      return;
+    }
+    const cookies = parseCookies(req.headers.cookie);
+    revokeStudioSessionToken(cookies[SESSION_COOKIE_NAME]);
+    clearSessionCookie(res, req);
+    recordStudioAudit(session.role, session.actorName, 'SESSION_REVOKED', 'Operator session ended');
+    res.json({ ok: true, revoked: true });
+  });
 
   app.get('/api/studio/overview', (_req, res) => {
     try {
@@ -440,7 +543,8 @@ export function registerStudioRoutes(app: express.Application): void {
     if (!actor) return;
     try {
       const title = String(req.body?.title || 'Churchly Live Worship Service');
-      const health = studioBroadcastEngine.startBroadcast(title, actor.actorName);
+      const hasAudio = req.body?.hasAudio !== false;
+      const health = studioBroadcastEngine.startBroadcast(title, actor.actorName, { hasAudio });
       res.json(health);
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });

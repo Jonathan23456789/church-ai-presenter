@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
 import { ServicePlaylistPanel } from './ServicePlaylistPanel';
+import { ServiceFlowPanel } from './ServiceFlowPanel';
 import { LiveVideoRemoteStrip } from './LiveVideoRemoteStrip';
 import { LiveBeacon, PrevNextPager } from './ui/MotionPrimitives';
 import { useSequentialNavigation } from '../hooks/useSequentialNavigation';
@@ -45,10 +46,13 @@ interface DashboardViewProps {
   onAddPlaylistCue?: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
   onActivatePlaylistCue: (cueId: string, target: 'live' | 'preview') => void;
   onMovePlaylistCue: (cueId: string, direction: 'up' | 'down') => void;
+  onDuplicatePlaylistCue?: (cueId: string) => void;
+  onToggleSkipPlaylistCue?: (cueId: string) => void;
   onRemovePlaylistCue: (cueId: string) => void;
   onClearPlaylist: () => void;
   onOpenEditor?: (target: 'live' | 'preview') => void;
   onOpenAiAssistant: () => void;
+  onRefreshState?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -66,10 +70,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onClearPreview,
   onActivatePlaylistCue,
   onMovePlaylistCue,
+  onDuplicatePlaylistCue,
+  onToggleSkipPlaylistCue,
   onRemovePlaylistCue,
   onClearPlaylist,
   onOpenEditor,
   onOpenAiAssistant,
+  onRefreshState,
 }) => {
   const isAr = lang === 'ar';
   const { pushToast } = useToast();
@@ -154,7 +161,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onClick={() => setDisplayTab('preview')}
                   className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     displayTab === 'preview'
-                      ? 'bg-[var(--accent-secondary)] text-white shadow-[var(--shadow-sm)]'
+                      ? 'bg-[var(--accent-secondary-solid)] text-white shadow-[var(--shadow-sm)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -319,7 +326,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => onUpdateControls({ isBlackScreen: !state.isBlackScreen })}
                 className={`inline-flex items-center gap-1.5 px-3 min-h-[42px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                   state.isBlackScreen
-                    ? 'bg-[var(--semantic-danger)] border-[var(--semantic-danger)] text-white'
+                    ? 'bg-[var(--semantic-danger-solid)] border-[var(--semantic-danger-solid)] text-white'
                     : 'bg-[color-mix(in_srgb,var(--semantic-danger)_8%,var(--bg-surface-subtle))] border-[color-mix(in_srgb,var(--semantic-danger)_35%,var(--border-hairline))] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_14%,transparent)]'
                 }`}
               >
@@ -403,13 +410,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <ServicePlaylistPanel
             lang={lang}
             items={state.servicePlaylist || []}
+            activeCueId={state.activeCueId}
             onActivateCue={onActivatePlaylistCue}
             onMoveCue={onMovePlaylistCue}
+            onDuplicateCue={onDuplicatePlaylistCue}
+            onToggleSkipCue={onToggleSkipPlaylistCue}
             onRemoveCue={onRemovePlaylistCue}
             onClearAll={onClearPlaylist}
           />
         </div>
       </div>
+
+      {/* Live Service Flow: Timeline, Speaker Handoff, Discreet Cues, Emergency Controls & Autosaved Live Notes */}
+      <ServiceFlowPanel
+        lang={lang}
+        state={state}
+        onRefreshState={onRefreshState || (() => {})}
+      />
 
       {/* Integrated AI Service Assistant Strip & Actionable Pending Confirmations */}
       <section className="studio-surface rounded-2xl p-4 space-y-3" data-testid="direct-ai-strip">

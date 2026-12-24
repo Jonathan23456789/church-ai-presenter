@@ -5,13 +5,12 @@ Exits non-zero if any book, chapter, or translation is incomplete.
 """
 
 import json
-import os
 import sqlite3
 import sys
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = Path(os.environ.get("CHURCHLY_DB_PATH") or (ROOT_DIR / "data" / "database" / "church_presenter.db")).resolve()
+DB_PATH = ROOT_DIR / "data" / "database" / "church_presenter.db"
 
 
 def verify(db_path: Path = DB_PATH) -> dict:

@@ -140,7 +140,7 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
     assert.match(String(forbiddenMsg.message || ''), /Forbidden/i);
   });
 
-  await t.test('5. Unauthorized Studio recording upload rejects with 403 and leaves zero stranded temp files', async () => {
+  await t.test('5. Unauthenticated Studio recording upload rejects with 401 and leaves zero stranded temp files', async () => {
     const tmpRecDir = path.join(os.tmpdir(), 'churchly-studio-recordings');
     const beforeFiles = fs.existsSync(tmpRecDir) ? fs.readdirSync(tmpRecDir).length : 0;
 
@@ -148,10 +148,10 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
     recForm.append('recording', new Blob([Buffer.alloc(2048, 0)], { type: 'video/webm' }), 'unauth_rec.webm');
     const res = await fetch(`${BASE_URL}/api/studio/recording/upload`, {
       method: 'POST',
-      headers: { 'x-studio-role': 'viewer' },
+      headers: { 'x-studio-role': 'director' },
       body: recForm,
     });
-    assert.equal(res.status, 403);
+    assert.equal(res.status, 401);
 
     const afterFiles = fs.existsSync(tmpRecDir) ? fs.readdirSync(tmpRecDir).length : 0;
     assert.equal(afterFiles, beforeFiles, 'Unauthorized upload must not leak temp files');

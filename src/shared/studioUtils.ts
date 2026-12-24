@@ -544,6 +544,9 @@ export function validateRtmpUrl(rawUrl: string): { valid: boolean; normalized: s
   if (!trimmed) {
     return { valid: false, normalized: '', error: 'RTMP server URL is required' };
   }
+  if (/[\r\n\0|]/.test(trimmed)) {
+    return { valid: false, normalized: '', error: 'RTMP URL contains forbidden control or separator characters' };
+  }
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
@@ -556,16 +559,21 @@ export function validateRtmpUrl(rawUrl: string): { valid: boolean; normalized: s
   if (!parsed.hostname) {
     return { valid: false, normalized: '', error: 'RTMP hostname is required' };
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const normalizedHost = host.startsWith('::ffff:') ? host.slice(7) : host;
   if (
     host === 'localhost' ||
-    host === '127.0.0.1' ||
     host === '::1' ||
-    host === '0.0.0.0' ||
-    host.startsWith('169.254.') ||
-    host.startsWith('10.') ||
-    host.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    normalizedHost === '127.0.0.1' ||
+    normalizedHost === '0.0.0.0' ||
+    normalizedHost.startsWith('127.') ||
+    normalizedHost.startsWith('169.254.') ||
+    normalizedHost.startsWith('10.') ||
+    normalizedHost.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(normalizedHost) ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd')
   ) {
     return { valid: false, normalized: '', error: 'Private or loopback RTMP destinations are blocked for safety' };
   }
@@ -574,7 +582,10 @@ export function validateRtmpUrl(rawUrl: string): { valid: boolean; normalized: s
 
 export function buildFullRtmpTarget(rtmpUrl: string, streamKey: string): string {
   const base = rtmpUrl.trim().replace(/\/+$/, '');
-  const key = streamKey.trim().replace(/^\/+/, '');
+  const key = streamKey.trim().replace(/^\/+/, '').replace(/[\r\n\0]/g, '');
+  if (/[\r\n\0]/.test(base) || /[|]/.test(base) || /[|]/.test(key)) {
+    throw new Error('RTMP URL or stream key contains forbidden separator/control characters');
+  }
   return `${base}/${key}`;
 }
 

@@ -84,9 +84,12 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setThemeState(next);
       });
 
-      transition.finished.finally(() => {
-        root.classList.remove('theme-vt-active');
-      });
+      transition.ready.catch(() => {});
+      transition.finished
+        .catch(() => {})
+        .finally(() => {
+          root.classList.remove('theme-vt-active');
+        });
       return;
     }
 

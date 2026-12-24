@@ -5,7 +5,9 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Eye,
+  EyeOff,
   FileText,
   Film,
   Image as ImageIcon,
@@ -23,6 +25,8 @@ interface ServicePlaylistPanelProps {
   activeCueId?: string | null;
   onActivateCue: (cueId: string, target: 'live' | 'preview') => void;
   onMoveCue: (cueId: string, direction: 'up' | 'down') => void;
+  onDuplicateCue?: (cueId: string) => void;
+  onToggleSkipCue?: (cueId: string) => void;
   onRemoveCue: (cueId: string) => void;
   onClearAll: () => void;
 }
@@ -33,6 +37,8 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
   activeCueId,
   onActivateCue,
   onMoveCue,
+  onDuplicateCue,
+  onToggleSkipCue,
   onRemoveCue,
   onClearAll,
 }) => {
@@ -46,11 +52,17 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
       ? items.findIndex((i) => i.id === activeCueId)
       : Math.min(selectedIndex, items.length - 1);
 
+  const nextActiveIndex = items.findIndex((c, i) => i > safeIndex && !c.skipped);
+
   const stepProgram = (delta: -1 | 1) => {
     if (items.length === 0) return;
-    const nextIdx = Math.max(0, Math.min(items.length - 1, safeIndex + delta));
-    setSelectedIndex(nextIdx);
-    const cue = items[nextIdx];
+    let cursor = safeIndex + delta;
+    while (cursor >= 0 && cursor < items.length && items[cursor].skipped) {
+      cursor += delta;
+    }
+    if (cursor < 0 || cursor >= items.length) return;
+    setSelectedIndex(cursor);
+    const cue = items[cursor];
     if (cue) {
       onActivateCue(cue.id, 'preview');
     }
@@ -129,14 +141,20 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
       ) : (
         <div className="space-y-2 max-h-[420px] overflow-y-auto pe-1">
           {items.map((cue, idx) => {
+            const isLiveCue = Boolean(activeCueId && cue.id === activeCueId);
             const isSelected = idx === safeIndex;
+            const isNextCue = idx === nextActiveIndex;
             return (
               <div
                 key={cue.id}
                 onClick={() => setSelectedIndex(idx)}
                 className={`p-3 rounded-xl border transition-colors flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 cursor-pointer ${
-                  isSelected
+                  cue.skipped
+                    ? 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] opacity-55'
+                    : isLiveCue || isSelected
                     ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                    : isNextCue
+                    ? 'bg-[var(--bg-surface-subtle)] border-[var(--accent-secondary)]'
                     : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                 }`}
               >
@@ -146,44 +164,92 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                   </span>
                   {iconFor(cue.itemType)}
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{cue.title}</div>
-                    {cue.subtitle && (
-                      <div className="text-[11px] text-[var(--text-secondary)] truncate">{cue.subtitle}</div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-xs font-semibold text-[var(--text-primary)] truncate ${
+                          cue.skipped ? 'line-through' : ''
+                        }`}
+                      >
+                        {cue.title}
+                      </span>
+                      {isLiveCue && (
+                        <span className="text-[10px] font-bold uppercase text-[var(--semantic-live)] shrink-0">
+                          {isAr ? 'مباشر' : 'LIVE'}
+                        </span>
+                      )}
+                      {!isLiveCue && isNextCue && !cue.skipped && (
+                        <span className="text-[10px] font-semibold uppercase text-[var(--accent-ink)] shrink-0">
+                          {isAr ? 'التالي' : 'NEXT'}
+                        </span>
+                      )}
+                    </div>
+                    {(cue.subtitle || cue.speakerName) && (
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                        {[cue.speakerName, cue.subtitle].filter(Boolean).join(' · ')}
+                      </div>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
+                    disabled={cue.skipped}
                     onClick={() => {
                       setSelectedIndex(idx);
                       onActivateCue(cue.id, 'preview');
                     }}
                     title={isAr ? 'تحميل للمعاينة' : 'Load to Preview'}
-                    className="inline-flex items-center gap-1 px-2.5 min-h-[38px] text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-hairline)] text-[var(--text-primary)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 min-h-[38px] text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-hairline)] text-[var(--text-primary)] rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'معاينة' : 'Preview'}</span>
+                    <span className="hidden xl:inline">{isAr ? 'معاينة' : 'Preview'}</span>
                   </button>
                   <button
                     type="button"
+                    disabled={cue.skipped}
                     onClick={() => {
                       setSelectedIndex(idx);
                       onActivateCue(cue.id, 'live');
                     }}
                     title={isAr ? 'بث مباشر فوراً' : 'Send Live'}
-                    className="studio-btn-primary inline-flex items-center gap-1 px-3 min-h-[38px] text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer"
+                    className="studio-btn-primary inline-flex items-center gap-1 px-2.5 min-h-[38px] text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer disabled:opacity-40"
                   >
                     <MonitorPlay className="w-3.5 h-3.5" />
                     <span>{isAr ? 'بث' : 'Live'}</span>
                   </button>
+                  {onToggleSkipCue && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleSkipCue(cue.id)}
+                      title={cue.skipped ? (isAr ? 'إلغاء التخطي' : 'Include in flow') : isAr ? 'تخطي الفقرة' : 'Skip cue'}
+                      aria-label={cue.skipped ? 'Unskip cue' : 'Skip cue'}
+                      className={`min-h-[38px] min-w-[32px] flex items-center justify-center rounded-lg cursor-pointer ${
+                        cue.skipped
+                          ? 'text-[var(--semantic-warning)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <EyeOff className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {onDuplicateCue && (
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateCue(cue.id)}
+                      title={isAr ? 'تكرار الفقرة' : 'Duplicate cue'}
+                      aria-label={isAr ? 'تكرار الفقرة' : 'Duplicate cue'}
+                      className="min-h-[38px] min-w-[32px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={idx === 0}
                     onClick={() => onMoveCue(cue.id, 'up')}
                     aria-label={isAr ? 'تحريك لأعلى' : 'Move cue up'}
-                    className="min-h-[38px] min-w-[34px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 cursor-pointer"
+                    className="min-h-[38px] min-w-[30px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 cursor-pointer"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
                   </button>
@@ -192,7 +258,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                     disabled={idx === items.length - 1}
                     onClick={() => onMoveCue(cue.id, 'down')}
                     aria-label={isAr ? 'تحريك لأسفل' : 'Move cue down'}
-                    className="min-h-[38px] min-w-[34px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 cursor-pointer"
+                    className="min-h-[38px] min-w-[30px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 cursor-pointer"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
@@ -200,7 +266,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                     type="button"
                     onClick={() => onRemoveCue(cue.id)}
                     aria-label={isAr ? 'حذف من البرنامج' : 'Remove cue'}
-                    className="min-h-[38px] min-w-[34px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--semantic-danger)] transition-colors cursor-pointer"
+                    className="min-h-[38px] min-w-[30px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--semantic-danger)] transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

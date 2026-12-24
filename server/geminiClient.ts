@@ -635,3 +635,22 @@ export function getServerGeminiClient(): GoogleGenAI | null {
   }
   return singletonAiClient;
 }
+
+// Audio transcription and TTS require v1beta (SDK >= 3.0.0 defaults to v1).
+let singletonAudioAiClient: GoogleGenAI | null = null;
+export function getServerGeminiAudioClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  if (!singletonAudioAiClient) {
+    singletonAudioAiClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return singletonAudioAiClient;
+}

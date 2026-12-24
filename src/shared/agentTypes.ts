@@ -318,6 +318,12 @@ export type AgentToolName =
   | 'prepare_backup_snapshot'
   | 'translate_text'
   | 'navigate_app_view'
+  | 'suggest_smart_directing'
+  | 'run_simulation_readiness'
+  | 'get_system_health'
+  | 'detect_hymn_structure'
+  | 'find_hymns_for_verse'
+  | 'generate_scripture_slides'
   | 'undo_last_action';
 
 export interface AgentActionRegistryEntry {

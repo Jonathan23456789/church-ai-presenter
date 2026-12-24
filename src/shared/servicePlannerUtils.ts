@@ -5,6 +5,7 @@ import type {
   ServicePlanV2,
   ServicePlaylistItem,
   ServiceSectionType,
+  ServiceTimelineState,
   StageTimerState,
   UILanguage,
 } from './types';
@@ -35,6 +36,7 @@ export function getSectionTypeMeta(type: ServiceSectionType, lang: UILanguage): 
 
 export function calculateTotalDurationSec(sections: ServicePlanSection[]): number {
   return sections.reduce((sum, s) => {
+    if (s.skipped) return sum;
     const val = Number(s.durationSec);
     return sum + (Number.isFinite(val) && val > 0 ? Math.round(val) : 0);
   }, 0);
@@ -92,17 +94,78 @@ export function computeLiveTimerDisplaySec(timer: StageTimerState, nowMs = Date.
   };
 }
 
+export function computeServiceTimelineMetrics(
+  timeline: ServiceTimelineState | undefined,
+  nowMs = Date.now()
+): {
+  actualElapsedSec: number;
+  totalPlannedSec: number;
+  remainingSec: number;
+  varianceSec: number;
+  activeSegmentElapsedSec: number;
+  activeSegmentPlannedSec: number;
+  activeSegmentVarianceSec: number;
+} {
+  if (!timeline) {
+    return {
+      actualElapsedSec: 0,
+      totalPlannedSec: 0,
+      remainingSec: 0,
+      varianceSec: 0,
+      activeSegmentElapsedSec: 0,
+      activeSegmentPlannedSec: 0,
+      activeSegmentVarianceSec: 0,
+    };
+  }
+  const actualElapsedSec = timeline.serviceStartedAtMs
+    ? Math.max(0, Math.floor((nowMs - timeline.serviceStartedAtMs) / 1000))
+    : 0;
+  const activeSegmentElapsedSec = timeline.activeSegmentStartedAtMs
+    ? Math.max(0, Math.floor((nowMs - timeline.activeSegmentStartedAtMs) / 1000))
+    : 0;
+  const totalPlannedSec = Math.max(0, Math.round(timeline.totalPlannedSec || 0));
+  const activeSegmentPlannedSec = Math.max(0, Math.round(timeline.activeSegmentPlannedSec || 0));
+  const completedPlannedSec = Math.max(0, Math.round(timeline.completedPlannedSec || 0));
+  const remainingSec = Math.max(0, totalPlannedSec - actualElapsedSec);
+  const expectedByNowSec = completedPlannedSec + activeSegmentPlannedSec;
+  const varianceSec =
+    expectedByNowSec > 0 && timeline.serviceStartedAtMs
+      ? actualElapsedSec - expectedByNowSec
+      : 0;
+  const activeSegmentVarianceSec =
+    activeSegmentPlannedSec > 0 && timeline.activeSegmentStartedAtMs
+      ? activeSegmentElapsedSec - activeSegmentPlannedSec
+      : 0;
+
+  return {
+    actualElapsedSec,
+    totalPlannedSec,
+    remainingSec,
+    varianceSec,
+    activeSegmentElapsedSec,
+    activeSegmentPlannedSec,
+    activeSegmentVarianceSec,
+  };
+}
+
 export function convertSectionsToPlaylistCues(
   sections: ServicePlanSection[],
   nowIso = new Date().toISOString()
 ): ServicePlaylistItem[] {
   return sections.map((sec, idx) => {
+    const sharedMeta = {
+      sectionType: sec.sectionType,
+      durationSec: sec.durationSec,
+      speakerName: sec.speakerName?.trim() || undefined,
+      cueNote: (sec.cueNote || sec.notes || '').trim() || undefined,
+      cueKind: sec.cueKind || 'general',
+      skipped: Boolean(sec.skipped),
+    };
     if (sec.cue) {
       return {
         ...sec.cue,
+        ...sharedMeta,
         id: `cue-${sec.id || idx}-${idx}`,
-        sectionType: sec.sectionType,
-        durationSec: sec.durationSec,
         addedAt: nowIso,
       };
     }
@@ -123,8 +186,7 @@ export function convertSectionsToPlaylistCues(
       itemType: itemTypeMap[sec.sectionType] || 'custom',
       title: sec.title,
       subtitle: sec.subtitle || sec.notes || '',
-      sectionType: sec.sectionType,
-      durationSec: sec.durationSec,
+      ...sharedMeta,
       customSlide: {
         title: sec.title,
         subtitle: sec.subtitle || '',
@@ -146,10 +208,13 @@ export function formatServicePlanAsText(plan: Pick<ServicePlanV2, 'name' | 'sche
   ].filter(Boolean);
 
   plan.sections.forEach((sec, idx) => {
+    const speakerStr = sec.speakerName ? ` · Speaker: ${sec.speakerName}` : '';
+    const skippedStr = sec.skipped ? ' [SKIPPED]' : '';
     lines.push(
-      `${idx + 1}. [${sec.sectionType.toUpperCase()}] ${sec.title} (${formatMinutesSeconds(sec.durationSec)})`
+      `${idx + 1}. [${sec.sectionType.toUpperCase()}] ${sec.title} (${formatMinutesSeconds(sec.durationSec)})${speakerStr}${skippedStr}`
     );
     if (sec.subtitle) lines.push(`   ${sec.subtitle}`);
+    if (sec.cueNote) lines.push(`   Cue (${sec.cueKind || 'general'}): ${sec.cueNote}`);
     if (sec.notes) lines.push(`   Notes: ${sec.notes}`);
   });
 

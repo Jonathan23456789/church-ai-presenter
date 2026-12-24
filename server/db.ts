@@ -9,9 +9,28 @@ import AdmZip from 'adm-zip';
 const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db');
 const PACKAGE_ZIP_PATH = path.resolve(process.cwd(), 'dist-package', 'church-ai-presenter.zip');
 
+export interface DatabaseBootProtectionState {
+  status: 'HEALTHY' | 'SAFE_RECOVERY_INCOMPLETE_DB';
+  isCustomTestPath: boolean;
+  dbPath: string;
+  integrityOk: boolean;
+  requiredTablesOk: boolean;
+  booksCount: number;
+  versesCount: number;
+  hymnsCount: number;
+  preservedBackupPath: string | null;
+  warning: string | null;
+  checkedAt: string;
+}
+
 let dbInstance: DatabaseSync | null = null;
 let activeDbPath: string | null = null;
 let migrated = false;
+let bootProtectionState: DatabaseBootProtectionState | null = null;
+
+export function getDatabaseBootProtectionState(): DatabaseBootProtectionState | null {
+  return bootProtectionState ? { ...bootProtectionState } : null;
+}
 
 function getResolvedDbPath(): string {
   return process.env.CHURCHLY_DB_PATH
@@ -577,10 +596,9 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
       translation_code TEXT NOT NULL,
       book_code TEXT NOT NULL,
       chapter INTEGER NOT NULL,
-      verse_start INTEGER NOT NULL,
-      verse_end INTEGER NOT NULL,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      added_at TEXT NOT NULL DEFAULT (datetime('now'))
+      verse_start INTEGER NOT NULL DEFAULT 1,
+      verse_end INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS hymn_collections (
@@ -720,45 +738,19 @@ export function ensureExpansionSchema(db: DatabaseSync): void {
     );
   `);
 
-  // Ensure legacy verse_collection_items (verse-only) migrates non-destructively to (verse_start, verse_end, sort_order)
   const vciCols = new Set(
-    (db.prepare('PRAGMA table_info(verse_collection_items)').all() as Array<{ name: string }>).map((c) => c.name)
+    (db.prepare('PRAGMA table_info(verse_collection_items)').all() as Array<{ name: string }>).map(
+      (c) => c.name
+    )
   );
-  if (!vciCols.has('verse_start') || !vciCols.has('verse_end') || !vciCols.has('sort_order')) {
-    const existingRows = db.prepare('SELECT * FROM verse_collection_items').all() as Array<Record<string, any>>;
-    db.exec(`
-      DROP TABLE IF EXISTS verse_collection_items;
-      CREATE TABLE verse_collection_items (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        collection_id INTEGER NOT NULL REFERENCES verse_collections(id) ON DELETE CASCADE,
-        translation_code TEXT NOT NULL,
-        book_code TEXT NOT NULL,
-        chapter INTEGER NOT NULL,
-        verse_start INTEGER NOT NULL,
-        verse_end INTEGER NOT NULL,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        added_at TEXT NOT NULL DEFAULT (datetime('now'))
-      );
-    `);
-    const insVci = db.prepare(
-      `INSERT INTO verse_collection_items (id, collection_id, translation_code, book_code, chapter, verse_start, verse_end, sort_order, added_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const r of existingRows) {
-      const vs = Number(r.verse_start ?? r.verse ?? 1);
-      const ve = Number(r.verse_end ?? r.verse ?? vs);
-      insVci.run(
-        Number(r.id),
-        Number(r.collection_id),
-        String(r.translation_code || 'SVD'),
-        String(r.book_code || 'GEN'),
-        Number(r.chapter || 1),
-        vs,
-        ve,
-        Number(r.sort_order ?? 0),
-        String(r.added_at || new Date().toISOString())
-      );
-    }
+  if (!vciCols.has('verse_start')) {
+    db.exec('ALTER TABLE verse_collection_items ADD COLUMN verse_start INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!vciCols.has('verse_end')) {
+    db.exec('ALTER TABLE verse_collection_items ADD COLUMN verse_end INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!vciCols.has('sort_order')) {
+    db.exec('ALTER TABLE verse_collection_items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;');
   }
 
   // Seed default church servants and attendance sample if table is newly created
@@ -1653,6 +1645,199 @@ export function ensureLocalAiSchema(db: DatabaseSync): void {
   `);
 }
 
+export function ensureServiceFlowSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS live_service_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_plan_id INTEGER,
+      segment_id TEXT NOT NULL DEFAULT '',
+      segment_title TEXT NOT NULL DEFAULT '',
+      note_text TEXT NOT NULL DEFAULT '',
+      timestamp_sec INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_live_service_notes_plan_seg
+      ON live_service_notes(service_plan_id, segment_id);
+    CREATE INDEX IF NOT EXISTS idx_live_service_notes_updated
+      ON live_service_notes(updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS service_recovery_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_key TEXT NOT NULL UNIQUE,
+      service_plan_id INTEGER,
+      service_title TEXT NOT NULL DEFAULT '',
+      active_cue_id TEXT,
+      active_section_index INTEGER NOT NULL DEFAULT 0,
+      active_item_type TEXT NOT NULL DEFAULT 'none',
+      active_title TEXT NOT NULL DEFAULT '',
+      bible_ref_json TEXT NOT NULL DEFAULT '',
+      hymn_id INTEGER,
+      media_id INTEGER,
+      slide_index INTEGER NOT NULL DEFAULT 0,
+      playback_sec REAL NOT NULL DEFAULT 0,
+      slides_json TEXT NOT NULL DEFAULT '[]',
+      playlist_json TEXT NOT NULL DEFAULT '[]',
+      stage_snapshot_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','resolved','clean_exit')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_service_recovery_status
+      ON service_recovery_sessions(status, updated_at DESC);
+  `);
+}
+
+export function ensureBibleStudySchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bible_reading_plans (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title_ar TEXT NOT NULL,
+      title_en TEXT NOT NULL,
+      description_ar TEXT NOT NULL DEFAULT '',
+      description_en TEXT NOT NULL DEFAULT '',
+      cadence TEXT NOT NULL DEFAULT 'daily' CHECK(cadence IN ('daily','weekly','monthly')),
+      total_days INTEGER NOT NULL DEFAULT 1,
+      category TEXT NOT NULL DEFAULT 'devotional',
+      is_custom INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS bible_reading_plan_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      plan_id INTEGER NOT NULL REFERENCES bible_reading_plans(id) ON DELETE CASCADE,
+      day_number INTEGER NOT NULL,
+      title_ar TEXT NOT NULL DEFAULT '',
+      title_en TEXT NOT NULL DEFAULT '',
+      book_code TEXT NOT NULL,
+      chapter_start INTEGER NOT NULL,
+      verse_start INTEGER NOT NULL DEFAULT 1,
+      chapter_end INTEGER NOT NULL,
+      verse_end INTEGER NOT NULL DEFAULT 999,
+      completed INTEGER NOT NULL DEFAULT 0,
+      completed_at TEXT,
+      UNIQUE(plan_id, day_number)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reading_plan_entries_plan
+      ON bible_reading_plan_entries(plan_id, day_number);
+
+    CREATE TABLE IF NOT EXISTS bible_cross_references (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      from_book_code TEXT NOT NULL,
+      from_chapter INTEGER NOT NULL,
+      from_verse INTEGER NOT NULL,
+      to_book_code TEXT NOT NULL,
+      to_chapter INTEGER NOT NULL,
+      to_verse_start INTEGER NOT NULL,
+      to_verse_end INTEGER NOT NULL,
+      relation_kind TEXT NOT NULL DEFAULT 'parallel'
+        CHECK(relation_kind IN ('parallel','prophecy','quotation','thematic','contrast')),
+      confidence_kind TEXT NOT NULL DEFAULT 'verified_dataset'
+        CHECK(confidence_kind IN ('verified_dataset','thematic_suggestion')),
+      source_name TEXT NOT NULL DEFAULT 'Treasury of Scripture Knowledge (Public Domain)',
+      note_ar TEXT NOT NULL DEFAULT '',
+      note_en TEXT NOT NULL DEFAULT '',
+      UNIQUE(from_book_code, from_chapter, from_verse, to_book_code, to_chapter, to_verse_start)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bible_cross_refs_from
+      ON bible_cross_references(from_book_code, from_chapter, from_verse);
+
+    CREATE TABLE IF NOT EXISTS bible_commentaries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_code TEXT NOT NULL,
+      chapter INTEGER NOT NULL,
+      verse_start INTEGER NOT NULL DEFAULT 1,
+      verse_end INTEGER NOT NULL DEFAULT 1,
+      language TEXT NOT NULL DEFAULT 'en' CHECK(language IN ('ar','en')),
+      title TEXT NOT NULL,
+      commentary_text TEXT NOT NULL,
+      source_name TEXT NOT NULL,
+      author TEXT NOT NULL,
+      edition TEXT NOT NULL DEFAULT 'Concise Edition',
+      license TEXT NOT NULL DEFAULT 'Public Domain',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bible_commentaries_ref
+      ON bible_commentaries(book_code, chapter, verse_start, verse_end);
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS bible_commentaries_fts USING fts5(
+      commentary_id UNINDEXED,
+      book_code,
+      title,
+      commentary_text,
+      author,
+      source_name
+    );
+
+    CREATE TABLE IF NOT EXISTS bible_dictionary (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      term_ar TEXT NOT NULL,
+      term_en TEXT NOT NULL,
+      aliases TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'term'
+        CHECK(category IN ('person','place','term','concept','event')),
+      summary_ar TEXT NOT NULL,
+      summary_en TEXT NOT NULL,
+      related_refs_json TEXT NOT NULL DEFAULT '[]',
+      source_name TEXT NOT NULL DEFAULT 'Easton Bible Dictionary / Study Reference',
+      edition TEXT NOT NULL DEFAULT 'Public Domain Revised',
+      license TEXT NOT NULL DEFAULT 'Public Domain',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS bible_dictionary_fts USING fts5(
+      entry_id UNINDEXED,
+      term_ar,
+      term_en,
+      aliases,
+      summary_ar,
+      summary_en
+    );
+  `);
+}
+
+export function ensureWorshipSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS hymn_chord_sheets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      hymn_id INTEGER NOT NULL UNIQUE REFERENCES hymns(id) ON DELETE CASCADE,
+      format TEXT NOT NULL DEFAULT 'chordpro',
+      content_chordpro TEXT NOT NULL DEFAULT '',
+      bpm INTEGER NOT NULL DEFAULT 0,
+      time_signature TEXT NOT NULL DEFAULT '4/4',
+      arrangement_notes TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS worship_sets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      service_plan_id INTEGER,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS worship_set_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      set_id INTEGER NOT NULL REFERENCES worship_sets(id) ON DELETE CASCADE,
+      hymn_id INTEGER NOT NULL REFERENCES hymns(id) ON DELETE CASCADE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      target_bpm INTEGER NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_worship_set_items_order ON worship_set_items(set_id, sort_order);
+    CREATE INDEX IF NOT EXISTS idx_hymn_collection_items_order ON hymn_collection_items(collection_id, sort_order);
+  `);
+}
+
 function preserveCorruptFileIfNonEmpty(dbPath: string): void {
   try {
     if (fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0) {
@@ -1704,6 +1889,32 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
     }
 
     if (!isCustomTestPath) {
+      // Never accept an unverified or incomplete backup file; validate integrity, FKs, and Scripture completeness first.
+      const validateFullCandidate = (candidatePath: string): boolean => {
+        const stagePath = path.join(
+          os.tmpdir(),
+          `churchly_cand_verify_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`
+        );
+        try {
+          fs.copyFileSync(candidatePath, stagePath);
+          assertVerifiedChurchlySqliteFile(stagePath, 'Candidate backup check');
+          const probe = new DatabaseSync(stagePath, { readOnly: true });
+          try {
+            const b = (probe.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c;
+            const v = (probe.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c: number }).c;
+            return b >= 66 && v >= 62000;
+          } finally {
+            probe.close();
+          }
+        } catch {
+          return false;
+        } finally {
+          if (fs.existsSync(stagePath)) {
+            try { fs.unlinkSync(stagePath); } catch { /* ignore */ }
+          }
+        }
+      };
+
       const backupsDir = path.resolve(process.cwd(), 'data', 'backups');
       if (fs.existsSync(backupsDir)) {
         const candidates = fs
@@ -1716,11 +1927,13 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
           })
           .filter((item) => item.size > 1024 * 1024)
           .sort((a, b) => b.mtimeMs - a.mtimeMs);
-        if (candidates.length > 0) {
-          fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
-          removeSqliteSidecars(targetDbPath);
-          fs.copyFileSync(candidates[0].full, targetDbPath);
-          return true;
+        for (const cand of candidates) {
+          if (validateFullCandidate(cand.full)) {
+            fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
+            removeSqliteSidecars(targetDbPath);
+            fs.copyFileSync(cand.full, targetDbPath);
+            return true;
+          }
         }
       }
 
@@ -1749,9 +1962,15 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
       if (pythonSuccess) {
         return true;
       }
+
+      // Permanent boot protection: NEVER overwrite an existing healthy production DB with a minimal 3-verse stub.
+      if (fs.existsSync(targetDbPath) && fs.statSync(targetDbPath).size > 0) {
+        console.error('Refusing to overwrite existing production database with minimal TS stub.');
+        return false;
+      }
     }
 
-    // Ultimate pure TypeScript DB self-heal fallback (schema-compatible with all services)
+    // Ultimate pure TypeScript DB self-heal fallback (isolated test DBs or empty brand-new container with no existing file)
     try {
       fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
       if (fs.existsSync(targetDbPath)) fs.unlinkSync(targetDbPath);
@@ -1833,10 +2052,9 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
             translation_code TEXT NOT NULL,
             book_code TEXT NOT NULL,
             chapter INTEGER NOT NULL,
-            verse_start INTEGER NOT NULL,
-            verse_end INTEGER NOT NULL,
-            sort_order INTEGER NOT NULL DEFAULT 0,
-            added_at TEXT NOT NULL DEFAULT (datetime('now'))
+            verse_start INTEGER NOT NULL DEFAULT 1,
+            verse_end INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS hymns (
@@ -1944,6 +2162,9 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
       ensureExpansionSchema(freshDb);
       ensureBroadcastSchema(freshDb);
       ensureLocalAiSchema(freshDb);
+      ensureServiceFlowSchema(freshDb);
+      ensureBibleStudySchema(freshDb);
+      ensureWorshipSchema(freshDb);
 
       freshDb.close();
       if (fs.existsSync(targetDbPath) && fs.statSync(targetDbPath).size > 1024) {
@@ -1972,6 +2193,76 @@ export function closeDb(): void {
   }
   activeDbPath = null;
   migrated = false;
+  bootProtectionState = null;
+}
+
+function evaluateBootProtection(db: DatabaseSync, targetDbPath: string): DatabaseBootProtectionState {
+  const isCustomTestPath = path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
+  const enforceGuard = !isCustomTestPath || process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION === '1';
+
+  const requiredTables = ['translations', 'books', 'verses', 'hymns', 'hymn_slides', 'app_settings'];
+  const presentTables = new Set(
+    (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
+      (r) => r.name
+    )
+  );
+  const requiredTablesOk = requiredTables.every((t) => presentTables.has(t));
+  const qcRow = db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+  const integrityOk = qcRow?.quick_check === 'ok';
+
+  const booksCount = presentTables.has('books')
+    ? (db.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c
+    : 0;
+  const versesCount = presentTables.has('verses')
+    ? (db.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c: number }).c
+    : 0;
+  const hymnsCount = presentTables.has('hymns')
+    ? (db.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c: number }).c
+    : 0;
+
+  if (enforceGuard && (booksCount < 66 || versesCount < 62000 || hymnsCount < 20)) {
+    let preservedBackupPath: string | null = null;
+    try {
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      const snapTarget = isCustomTestPath
+        ? `${targetDbPath}.incomplete-${ts}.sqlite.bak`
+        : path.resolve(process.cwd(), 'data', 'backups', `incomplete_preserved_${ts}.sqlite.bak`);
+      fs.mkdirSync(path.dirname(snapTarget), { recursive: true });
+      db.exec(`VACUUM INTO '${snapTarget.replace(/'/g, "''")}'`);
+      preservedBackupPath = snapTarget;
+    } catch {
+      preservedBackupPath = null;
+    }
+    const warning = `Unexpectedly low Scripture/Hymn counts detected at startup (books=${booksCount}/66, verses=${versesCount}/62202, hymns=${hymnsCount}). Existing database was preserved in safe recovery state without stub overwrite.`;
+    console.warn('[DB BOOT PROTECTION]', warning);
+    return {
+      status: 'SAFE_RECOVERY_INCOMPLETE_DB',
+      isCustomTestPath,
+      dbPath: targetDbPath,
+      integrityOk,
+      requiredTablesOk,
+      booksCount,
+      versesCount,
+      hymnsCount,
+      preservedBackupPath,
+      warning,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    status: 'HEALTHY',
+    isCustomTestPath,
+    dbPath: targetDbPath,
+    integrityOk,
+    requiredTablesOk,
+    booksCount,
+    versesCount,
+    hymnsCount,
+    preservedBackupPath: null,
+    warning: null,
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 export function getDb(): DatabaseSync {
@@ -1985,11 +2276,17 @@ export function getDb(): DatabaseSync {
       dbInstance = new DatabaseSync(targetDbPath);
       activeDbPath = targetDbPath;
       configureConnectionPragmas(dbInstance);
-      const hasBooks = dbInstance
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='books'")
-        .get();
-      if (!hasBooks) {
+      const present = new Set(
+        (dbInstance.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
+          (r) => r.name
+        )
+      );
+      if (!present.has('books') || !present.has('verses') || !present.has('hymns')) {
         throw new Error('Database schema missing (empty or truncated database file)');
+      }
+      const qc = dbInstance.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+      if (qc?.quick_check !== 'ok') {
+        throw new Error(`Database quick_check failed: ${qc?.quick_check || 'unknown'}`);
       }
     } catch (err) {
       closeDb();
@@ -2014,6 +2311,9 @@ export function getDb(): DatabaseSync {
       ensureExpansionSchema(dbInstance);
       ensureBroadcastSchema(dbInstance);
       ensureLocalAiSchema(dbInstance);
+      ensureServiceFlowSchema(dbInstance);
+      ensureBibleStudySchema(dbInstance);
+      ensureWorshipSchema(dbInstance);
       migrated = true;
     }
   }
@@ -2022,7 +2322,13 @@ export function getDb(): DatabaseSync {
     ensureExpansionSchema(dbInstance);
     ensureBroadcastSchema(dbInstance);
     ensureLocalAiSchema(dbInstance);
+    ensureServiceFlowSchema(dbInstance);
+    ensureBibleStudySchema(dbInstance);
+    ensureWorshipSchema(dbInstance);
     migrated = true;
+  }
+  if (!bootProtectionState || activeDbPath !== targetDbPath) {
+    bootProtectionState = evaluateBootProtection(dbInstance, targetDbPath);
   }
   return dbInstance;
 }
@@ -2041,6 +2347,29 @@ export function reopenDb(): DatabaseSync {
  * validates in a temp file, backs up existing DB, closes open handle before writing,
  * and rolls back automatically if the restored DB fails schema verification).
  */
+function assertVerifiedChurchlySqliteFile(filePath: string, label: string): void {
+  const probe = new DatabaseSync(filePath, { readOnly: true });
+  try {
+    const integrityRows = probe.prepare('PRAGMA integrity_check').all() as Array<{ integrity_check?: string }>;
+    if (integrityRows.length !== 1 || integrityRows[0]?.integrity_check !== 'ok') {
+      const detail = integrityRows.map((r) => r.integrity_check).filter(Boolean).join('; ') || 'unknown';
+      throw new Error(`${label}: SQLite integrity check failed: ${detail}`);
+    }
+    const fkRows = probe.prepare('PRAGMA foreign_key_check').all() as Array<unknown>;
+    if (fkRows.length > 0) {
+      throw new Error(`${label}: SQLite foreign key check failed (${fkRows.length} violation(s))`);
+    }
+    const hasBooks = probe
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='books'")
+      .get();
+    if (!hasBooks) {
+      throw new Error(`${label}: Uploaded SQLite file is missing required Churchly Bible/Hymns tables`);
+    }
+  } finally {
+    probe.close();
+  }
+}
+
 export function replaceDatabaseFile(buffer: Buffer): { preRestoreBackupPath: string | null } {
   if (!buffer || buffer.length < 1024 || !buffer.subarray(0, 16).toString('utf8').startsWith('SQLite format 3')) {
     throw new Error('Uploaded file is not a valid SQLite 3 database');
@@ -2052,25 +2381,7 @@ export function replaceDatabaseFile(buffer: Buffer): { preRestoreBackupPath: str
   );
   try {
     fs.writeFileSync(tmpVerifyPath, buffer);
-    const probe = new DatabaseSync(tmpVerifyPath, { readOnly: true });
-    try {
-      const quickCheck = probe.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
-      if (quickCheck && quickCheck.quick_check && quickCheck.quick_check !== 'ok') {
-        throw new Error(`SQLite integrity check failed: ${quickCheck.quick_check}`);
-      }
-      const requiredTables = ['translations', 'books', 'verses', 'hymns', 'app_settings'];
-      const presentTables = new Set(
-        (probe.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
-          (r) => r.name
-        )
-      );
-      const missing = requiredTables.filter((t) => !presentTables.has(t));
-      if (missing.length > 0) {
-        throw new Error(`Uploaded SQLite file is missing required Churchly tables: ${missing.join(', ')}`);
-      }
-    } finally {
-      probe.close();
-    }
+    assertVerifiedChurchlySqliteFile(tmpVerifyPath, 'Pre-restore check');
   } finally {
     if (fs.existsSync(tmpVerifyPath)) {
       try { fs.unlinkSync(tmpVerifyPath); } catch { /* ignore */ }
@@ -2079,19 +2390,55 @@ export function replaceDatabaseFile(buffer: Buffer): { preRestoreBackupPath: str
 
   const dbPath = getResolvedDbPath();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  const preRestoreBackupPath = fs.existsSync(dbPath) ? `${dbPath}.pre-restore.bak` : null;
+  const defaultPreRestorePath = `${dbPath}.pre-restore.bak`;
+  // NEVER delete or overwrite an existing valid pre-restore.bak; create a timestamped snapshot alongside it instead.
+  const preRestoreBackupPath = fs.existsSync(dbPath)
+    ? fs.existsSync(defaultPreRestorePath)
+      ? `${dbPath}.pre-restore-${Date.now()}-${process.pid}.bak`
+      : defaultPreRestorePath
+    : null;
   if (preRestoreBackupPath) {
-    fs.copyFileSync(dbPath, preRestoreBackupPath);
+    try {
+      const snapDb = getDb();
+      const escapedTarget = preRestoreBackupPath.replace(/'/g, "''");
+      snapDb.exec(`VACUUM INTO '${escapedTarget}'`);
+    } catch {
+      // Fallback if DB is not currently open or VACUUM INTO fails
+      fs.copyFileSync(dbPath, preRestoreBackupPath);
+    }
   }
+
+  // Write incoming verified buffer to a same-filesystem temp file & fsync before swapping
+  const tmpSwapPath = `${dbPath}.restore_tmp_${process.pid}_${Date.now()}`;
+  const fd = fs.openSync(tmpSwapPath, 'w');
+  try {
+    fs.writeSync(fd, buffer);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  // Verify the swapped temp file passes full integrity & FK check before touching active DB
+  assertVerifiedChurchlySqliteFile(tmpSwapPath, 'Temp restore verification');
 
   // Close open SQLite connection FIRST so Windows does not throw EBUSY on file replacement
   closeDb();
   removeSqliteSidecars(dbPath);
   try {
-    fs.writeFileSync(dbPath, buffer);
-    reopenDb();
+    fs.renameSync(tmpSwapPath, dbPath);
+    try {
+      const dirFd = fs.openSync(path.dirname(dbPath), 'r');
+      try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+    } catch {
+      // Directory fsync may be unsupported on some platforms (e.g., Windows)
+    }
+    const reopened = reopenDb();
+    reopened.prepare('SELECT COUNT(*) as c FROM books').get();
     return { preRestoreBackupPath };
   } catch (err) {
+    if (fs.existsSync(tmpSwapPath)) {
+      try { fs.unlinkSync(tmpSwapPath); } catch { /* ignore */ }
+    }
     closeDb();
     removeSqliteSidecars(dbPath);
     if (preRestoreBackupPath && fs.existsSync(preRestoreBackupPath)) {

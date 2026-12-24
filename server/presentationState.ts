@@ -30,6 +30,14 @@ import {
   normalizeTransitionType,
 } from '../src/shared/slideTransitions';
 import type { IntentClassificationOutput } from './intentService';
+import {
+  getPendingRecoverySession,
+  markRecoverySessionStatus,
+  safeParseJson,
+  upsertRecoveryCheckpoint,
+} from './serviceFlowService';
+import { getHymnChordSheet, getWorshipSetById } from './worshipService';
+import { extractNextWordsPreview, stripChordProTags } from '../src/shared/chordProUtils';
 import type {
   AiRequestStatus,
   BibleTranslationCode,
@@ -37,6 +45,7 @@ import type {
   DisplayConfig,
   Hymn,
   MediaItem,
+  MusicianStageState,
   PendingSuggestion,
   PresentationSlide,
   PresentationState,
@@ -44,8 +53,12 @@ import type {
   PreviewDeckState,
   ProviderStatusInfo,
   SecondaryOutputState,
+  ServiceCueItem,
+  ServiceCueKind,
   ServicePlaylistItem,
+  ServiceTimelineState,
   SlideTransitionOverride,
+  SpeakerHandoffState,
   StageDisplayState,
   ThemePresetId,
   TransitionPresetId,
@@ -106,6 +119,26 @@ const state: PresentationState = {
   secondaryOutput: null,
   displayConfig: { ...DEFAULT_DISPLAY_CONFIG },
   servicePlaylist: [],
+  activeCueId: null,
+  serviceCues: [],
+  speakerHandoff: {
+    currentSpeaker: '',
+    nextSpeaker: '',
+    nextSegmentTitle: '',
+    activeHandoff: null,
+  },
+  serviceTimeline: {
+    serviceStartedAtMs: null,
+    activeSegmentStartedAtMs: null,
+    totalPlannedSec: 0,
+    activeSegmentPlannedSec: 0,
+    currentSegmentIndex: 0,
+    previousSegmentTitle: '',
+    currentSegmentTitle: '',
+    nextSegmentTitle: '',
+    completedPlannedSec: 0,
+  },
+  emergencyInterruptedCount: 0,
   stageDisplay: {
     timer: {
       running: false,
@@ -120,6 +153,28 @@ const state: PresentationState = {
     activeServiceTitle: '',
     currentSectionIndex: 0,
     sectionsSummary: [],
+    speakerHandoff: {
+      currentSpeaker: '',
+      nextSpeaker: '',
+      nextSegmentTitle: '',
+      activeHandoff: null,
+    },
+  },
+  musicianStage: {
+    activeWorshipSetId: null,
+    activeWorshipSetTitle: '',
+    items: [],
+    currentItemIndex: 0,
+    currentHymnId: null,
+    currentHymnTitle: '',
+    nextHymnTitle: '',
+    bpm: 0,
+    timeSignature: '4/4',
+    chordSheet: null,
+    cuePreviewMode: 'next3words',
+    nextWordsPreview: '',
+    nextSectionLabel: '',
+    nextSectionPreview: '',
   },
   theme: { ...DEFAULT_THEME },
   pairingCode: generatePairingCode(),
@@ -128,6 +183,26 @@ const state: PresentationState = {
   pendingSuggestions: [],
   lastTranscript: '',
 };
+
+interface EmergencyInterruptedSnapshot {
+  id: string;
+  reason: string;
+  interruptedAt: string;
+  activeCueId: string | null;
+  currentSlideIndex: number;
+  activeTitle: string;
+  activeItemType: PresentationState['activeItemType'];
+  slides: PresentationSlide[];
+  activeHymnId?: number;
+  activeMediaId?: number;
+  activeBibleContext?: PresentationState['activeBibleContext'];
+  isPresenting: boolean;
+  isBlackScreen: boolean;
+  isBlankScreen: boolean;
+}
+
+const interruptionStack: EmergencyInterruptedSnapshot[] = [];
+let suppressRecoveryCheckpoint = false;
 
 const recentTranscripts: string[] = [];
 let lastUniversalSearch: UniversalSearchResponse | null = null;
@@ -284,14 +359,57 @@ export function getProjectorSafeState(): PresentationState {
   return {
     ...full,
     stageDisplay: undefined,
+    musicianStage: undefined,
+    activeCueId: undefined,
+    serviceCues: [],
+    speakerHandoff: undefined,
+    serviceTimeline: undefined,
+    emergencyInterruptedCount: undefined,
     pendingSuggestions: [],
     lastTranscript: '',
   };
 }
 
+function maybePersistRecoveryCheckpoint() {
+  if (suppressRecoveryCheckpoint) return;
+  const hasMeaningful =
+    Boolean(state.stageDisplay?.activeServicePlanId) ||
+    state.servicePlaylist.length > 0 ||
+    Boolean(state.activeHymnId) ||
+    Boolean(state.activeMediaId) ||
+    Boolean(state.activeBibleContext) ||
+    (state.slides.length > 0 && state.slides[0]?.id !== 'welcome-slide');
+  if (!hasMeaningful) return;
+
+  upsertRecoveryCheckpoint({
+    servicePlanId: state.stageDisplay?.activeServicePlanId ?? null,
+    serviceTitle: state.stageDisplay?.activeServiceTitle || state.activeTitle || '',
+    activeCueId: state.activeCueId ?? null,
+    activeSectionIndex: state.stageDisplay?.currentSectionIndex ?? 0,
+    activeItemType: state.activeItemType,
+    activeTitle: state.activeTitle,
+    activeBibleContext: state.activeBibleContext,
+    activeHymnId: state.activeHymnId,
+    activeMediaId: state.activeMediaId,
+    slideIndex: state.currentSlideIndex,
+    playbackSec: state.videoControl?.currentTimeSec || 0,
+    slides: state.slides,
+    playlist: state.servicePlaylist,
+    stageDisplay: state.stageDisplay,
+  });
+}
+
 export function broadcastState() {
   state.syncVersion += 1;
   state.updatedAt = new Date().toISOString();
+  state.emergencyInterruptedCount = interruptionStack.length;
+  if (state.stageDisplay) {
+    state.stageDisplay = {
+      ...state.stageDisplay,
+      speakerHandoff: state.speakerHandoff,
+    };
+  }
+  maybePersistRecoveryCheckpoint();
   const snapshot = getState();
   const fullPayload = JSON.stringify({ type: 'state:sync', state: snapshot });
   const projectorPayload = JSON.stringify({
@@ -299,6 +417,12 @@ export function broadcastState() {
     state: {
       ...snapshot,
       stageDisplay: undefined,
+      musicianStage: undefined,
+      activeCueId: undefined,
+      serviceCues: [],
+      speakerHandoff: undefined,
+      serviceTimeline: undefined,
+      emergencyInterruptedCount: undefined,
       pendingSuggestions: [],
       lastTranscript: '',
     },
@@ -344,6 +468,15 @@ export function broadcastAiStatus(aiStatus: AiRequestStatus) {
   const payload = JSON.stringify({ type: 'ai:status', aiStatus });
   for (const client of sockets) {
     if (client.ws.readyState === 1 && client.role === 'operator') {
+      client.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastVisualSync(data: { ambientBackground?: unknown; calibration?: unknown; subtitleSettings?: unknown }) {
+  const payload = JSON.stringify({ type: 'visual:sync', ...data });
+  for (const client of sockets) {
+    if (client.ws.readyState === 1) {
       client.ws.send(payload);
     }
   }
@@ -437,8 +570,8 @@ export function buildHymnSlides(hymn: Hymn): PresentationSlide[] {
     hymnId: hymn.id,
     title: hymn.title,
     subtitle: s.label,
-    body: s.text_primary,
-    secondaryBody: s.text_secondary || undefined,
+    body: stripChordProTags(s.text_primary),
+    secondaryBody: s.text_secondary ? stripChordProTags(s.text_secondary) : undefined,
     direction: dir,
     reference: `${hymn.title} · ${s.label}`,
     label: s.label,
@@ -711,6 +844,7 @@ export function presentHymn(
     { hymnId: hymn.id, slideIndex: state.currentSlideIndex },
     sourceTrigger
   );
+  syncMusicianStageState();
   broadcastState();
   return getState();
 }
@@ -742,6 +876,7 @@ export function refreshLiveHymnIfActive(updatedHymn: Hymn): boolean {
   }
 
   if (changed) {
+    syncMusicianStageState();
     broadcastState();
   }
   return changed;
@@ -1274,6 +1409,7 @@ export function sendPreviewLive() {
     { fromPreview: true, hymnId: prev.hymnId, mediaId: prev.mediaId },
     'preview-go-live'
   );
+  syncMusicianStageState();
   broadcastState();
   return getState();
 }
@@ -1624,18 +1760,8 @@ export function getVideoPlaybackStateSummary() {
     slide?.itemType === 'video' ||
     slide?.itemType === 'audio' ||
     slide?.storageStatus === 'external_embed';
-  const prevSlide = state.preview?.slides?.[state.preview.currentSlideIndex];
-  const isPreviewMedia =
-    state.preview?.activeItemType === 'video' ||
-    state.preview?.activeItemType === 'audio' ||
-    prevSlide?.itemType === 'video' ||
-    prevSlide?.itemType === 'audio' ||
-    prevSlide?.storageStatus === 'external_embed';
   return {
     hasActiveMedia: Boolean(isMedia && (state.activeMediaId || slide?.embedUrl || slide?.videoUrl || slide?.audioUrl)),
-    hasPreviewMedia: Boolean(isPreviewMedia && (state.preview?.mediaId || prevSlide?.embedUrl || prevSlide?.videoUrl || prevSlide?.audioUrl)),
-    previewMediaId: state.preview?.mediaId ?? prevSlide?.mediaId ?? null,
-    previewTitle: state.preview?.activeTitle ?? null,
     activeItemType: state.activeItemType,
     activeTitle: state.activeTitle,
     mediaId: state.activeMediaId ?? slide?.mediaId ?? null,
@@ -1692,7 +1818,129 @@ export function updateVideoTelemetry(telemetry: {
   return getState();
 }
 
-// --- Service Playlist / Cue List ---
+// --- Service Playlist / Cue List & Service Flow ---
+
+function findNextActiveCueIndex(cues: ServicePlaylistItem[], afterIndex: number): number {
+  for (let i = afterIndex + 1; i < cues.length; i++) {
+    if (!cues[i].skipped) return i;
+  }
+  return -1;
+}
+
+function findPrevActiveCueIndex(cues: ServicePlaylistItem[], beforeIndex: number): number {
+  for (let i = beforeIndex - 1; i >= 0; i--) {
+    if (!cues[i].skipped) return i;
+  }
+  return -1;
+}
+
+function syncServiceFlowState(
+  activeCueId: string | null,
+  options?: { startServiceIfUnstarted?: boolean; preserveSegmentStart?: boolean }
+) {
+  const cues = state.servicePlaylist || [];
+  const totalPlannedSec = cues.reduce((sum, c) => sum + (c.skipped ? 0 : Math.max(0, Number(c.durationSec) || 0)), 0);
+  const idx = activeCueId ? cues.findIndex((c) => c.id === activeCueId) : -1;
+  const effectiveIdx = idx >= 0 ? idx : 0;
+  const currentCue = cues[effectiveIdx];
+  const prevIdx = idx >= 0 ? findPrevActiveCueIndex(cues, idx) : -1;
+  const nextIdx = idx >= 0 ? findNextActiveCueIndex(cues, idx) : cues.findIndex((c) => !c.skipped && c.id !== currentCue?.id);
+  const prevCue = prevIdx >= 0 ? cues[prevIdx] : undefined;
+  const nextCue = nextIdx >= 0 ? cues[nextIdx] : undefined;
+
+  let completedPlannedSec = 0;
+  if (idx > 0) {
+    for (let i = 0; i < idx; i++) {
+      if (!cues[i].skipped) completedPlannedSec += Math.max(0, Number(cues[i].durationSec) || 0);
+    }
+  }
+
+  const nowMs = Date.now();
+  const prevTimeline: ServiceTimelineState = state.serviceTimeline || {
+    serviceStartedAtMs: null,
+    activeSegmentStartedAtMs: null,
+    totalPlannedSec: 0,
+    activeSegmentPlannedSec: 0,
+    currentSegmentIndex: 0,
+    previousSegmentTitle: '',
+    currentSegmentTitle: '',
+    nextSegmentTitle: '',
+    completedPlannedSec: 0,
+  };
+
+  const serviceStartedAtMs =
+    prevTimeline.serviceStartedAtMs ??
+    (options?.startServiceIfUnstarted ? nowMs : null);
+  const activeSegmentStartedAtMs =
+    options?.preserveSegmentStart && prevTimeline.activeSegmentStartedAtMs
+      ? prevTimeline.activeSegmentStartedAtMs
+      : activeCueId
+      ? nowMs
+      : prevTimeline.activeSegmentStartedAtMs;
+
+  state.activeCueId = activeCueId;
+  state.serviceTimeline = {
+    serviceStartedAtMs,
+    activeSegmentStartedAtMs,
+    totalPlannedSec,
+    activeSegmentPlannedSec: currentCue && !currentCue.skipped ? Math.max(0, Number(currentCue.durationSec) || 0) : 0,
+    currentSegmentIndex: Math.max(0, effectiveIdx),
+    previousSegmentTitle: prevCue?.title || '',
+    currentSegmentTitle: currentCue?.title || '',
+    nextSegmentTitle: nextCue?.title || '',
+    completedPlannedSec,
+  };
+
+  const prevHandoff = state.speakerHandoff || {
+    currentSpeaker: '',
+    nextSpeaker: '',
+    nextSegmentTitle: '',
+    activeHandoff: null,
+  };
+
+  state.speakerHandoff = {
+    ...prevHandoff,
+    currentSpeaker: currentCue?.speakerName || '',
+    nextSpeaker: nextCue?.speakerName || '',
+    nextSegmentTitle: nextCue?.title || '',
+  };
+
+  if (state.stageDisplay) {
+    state.stageDisplay = {
+      ...state.stageDisplay,
+      currentSectionIndex:
+        state.stageDisplay.sectionsSummary.length > 0
+          ? Math.max(0, Math.min(state.stageDisplay.sectionsSummary.length - 1, effectiveIdx))
+          : 0,
+      speakerHandoff: state.speakerHandoff,
+    };
+  }
+
+  // Generate discreet operator cues for active & next cue if they carry a cueNote (never auto-executes)
+  const existingCues = [...(state.serviceCues || [])];
+  const maybeQueueCueReminder = (cueItem: ServicePlaylistItem | undefined, prefix: string) => {
+    if (!cueItem?.cueNote || !cueItem.cueNote.trim()) return;
+    const dup = existingCues.some((c) => c.segmentId === cueItem.id && c.note === cueItem.cueNote && !c.dismissed);
+    if (!dup) {
+      existingCues.unshift({
+        id: `scue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        segmentId: cueItem.id,
+        title: `${prefix}${cueItem.title}`,
+        note: cueItem.cueNote.trim(),
+        cueKind: cueItem.cueKind || 'general',
+        triggeredAt: new Date().toISOString(),
+        dismissed: false,
+      });
+    }
+  };
+  if (idx >= 0) {
+    maybeQueueCueReminder(currentCue, '');
+    if (nextCue?.cueNote) {
+      maybeQueueCueReminder(nextCue, 'Up Next · ');
+    }
+  }
+  state.serviceCues = existingCues.slice(0, 12);
+}
 
 export function addPlaylistCue(input: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) {
   const cue: ServicePlaylistItem = {
@@ -1702,13 +1950,53 @@ export function addPlaylistCue(input: Omit<ServicePlaylistItem, 'id' | 'addedAt'
   };
   state.servicePlaylist = [...state.servicePlaylist, cue];
   persistPlaylistCues(state.servicePlaylist);
+  syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
+  broadcastState();
+  return getState();
+}
+
+export function duplicatePlaylistCue(cueId: string) {
+  const idx = state.servicePlaylist.findIndex((c) => c.id === cueId);
+  if (idx === -1) throw new Error('Playlist cue not found');
+  const orig = state.servicePlaylist[idx];
+  const copy: ServicePlaylistItem = {
+    ...JSON.parse(JSON.stringify(orig)),
+    id: `cue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: `${orig.title} (Copy)`,
+    addedAt: new Date().toISOString(),
+  };
+  const next = [...state.servicePlaylist];
+  next.splice(idx + 1, 0, copy);
+  state.servicePlaylist = next;
+  persistPlaylistCues(state.servicePlaylist);
+  syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
+  broadcastState();
+  return getState();
+}
+
+export function togglePlaylistCueSkipped(cueId: string, skipped?: boolean) {
+  const idx = state.servicePlaylist.findIndex((c) => c.id === cueId);
+  if (idx === -1) throw new Error('Playlist cue not found');
+  const next = [...state.servicePlaylist];
+  const current = next[idx];
+  next[idx] = {
+    ...current,
+    skipped: typeof skipped === 'boolean' ? skipped : !current.skipped,
+  };
+  state.servicePlaylist = next;
+  persistPlaylistCues(state.servicePlaylist);
+  syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
   broadcastState();
   return getState();
 }
 
 export function removePlaylistCue(cueId: string) {
   state.servicePlaylist = state.servicePlaylist.filter((c) => c.id !== cueId);
+  if (state.activeCueId === cueId) {
+    state.activeCueId = null;
+  }
   persistPlaylistCues(state.servicePlaylist);
+  syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
   broadcastState();
   return getState();
 }
@@ -1723,13 +2011,16 @@ export function movePlaylistCue(cueId: string, direction: 'up' | 'down') {
   arr.splice(target, 0, item);
   state.servicePlaylist = arr;
   persistPlaylistCues(state.servicePlaylist);
+  syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
   broadcastState();
   return getState();
 }
 
 export function clearServicePlaylist() {
   state.servicePlaylist = [];
+  state.activeCueId = null;
   persistPlaylistCues([]);
+  syncServiceFlowState(null);
   broadcastState();
   return getState();
 }
@@ -1737,6 +2028,10 @@ export function clearServicePlaylist() {
 export function activatePlaylistCue(cueId: string, target: 'live' | 'preview' = 'live') {
   const cue = state.servicePlaylist.find((c) => c.id === cueId);
   if (!cue) throw new Error('Playlist cue not found');
+
+  if (target === 'live') {
+    syncServiceFlowState(cue.id, { startServiceIfUnstarted: true });
+  }
 
   if (cue.itemType === 'hymn' && cue.hymnId) {
     const hymn = getHymnById(cue.hymnId);
@@ -1816,6 +2111,7 @@ export function navigateSlide(delta: number) {
   if (state.slides[state.currentSlideIndex]) {
     state.activeTitle = state.slides[state.currentSlideIndex].title;
   }
+  syncMusicianStageState();
   broadcastState();
   return getState();
 }
@@ -1826,6 +2122,7 @@ export function goToSlideIndex(index: number) {
   if (state.slides[state.currentSlideIndex]) {
     state.activeTitle = state.slides[state.currentSlideIndex].title;
   }
+  syncMusicianStageState();
   broadcastState();
   return getState();
 }
@@ -2548,6 +2845,8 @@ export function launchPreparedServicePlan(
       sectionType: s.sectionType,
       title: s.title,
       durationSec: s.durationSec,
+      speakerName: s.speakerName,
+      skipped: s.skipped,
     })),
     operatorNotes: plan.notes || currentStage.operatorNotes,
     timer: {
@@ -2560,6 +2859,25 @@ export function launchPreparedServicePlan(
     },
   };
 
+  state.serviceCues = [];
+  state.speakerHandoff = {
+    currentSpeaker: cues.find((c) => !c.skipped)?.speakerName || '',
+    nextSpeaker: cues.filter((c) => !c.skipped)[1]?.speakerName || '',
+    nextSegmentTitle: cues.filter((c) => !c.skipped)[1]?.title || '',
+    activeHandoff: null,
+  };
+  state.serviceTimeline = {
+    serviceStartedAtMs: Date.now(),
+    activeSegmentStartedAtMs: null,
+    totalPlannedSec: cues.reduce((sum, c) => sum + (c.skipped ? 0 : Math.max(0, Number(c.durationSec) || 0)), 0),
+    activeSegmentPlannedSec: 0,
+    currentSegmentIndex: 0,
+    previousSegmentTitle: '',
+    currentSegmentTitle: cues[0]?.title || '',
+    nextSegmentTitle: cues[1]?.title || '',
+    completedPlannedSec: 0,
+  };
+
   recordServiceHistoryEntry({
     service_plan_id: plan.id,
     title: plan.name,
@@ -2570,13 +2888,16 @@ export function launchPreparedServicePlan(
     notes: plan.notes,
   });
 
-  if (options?.presentFirst && cues[0]) {
+  const firstActiveCue = cues.find((c) => !c.skipped) || cues[0];
+  if (options?.presentFirst && firstActiveCue) {
     try {
-      activatePlaylistCue(cues[0].id, 'live');
+      activatePlaylistCue(firstActiveCue.id, 'live');
     } catch {
-      // keep loaded even if first cue lacks linked asset
+      syncServiceFlowState(firstActiveCue.id, { startServiceIfUnstarted: true });
+      broadcastState();
     }
   } else {
+    syncServiceFlowState(firstActiveCue?.id ?? null, { startServiceIfUnstarted: true });
     broadcastState();
   }
   return getState();
@@ -2588,3 +2909,623 @@ export function applyPresentationTemplateToLive(templateId: number): Presentatio
   return updatePresentationControls({ theme: tpl.config });
 }
 
+// --- Service Cue System (#3), Speaker Handoff (#4), Emergency Control (#5), Crash Recovery (#7) ---
+
+export function triggerServiceCue(input: {
+  segmentId?: string;
+  title: string;
+  note?: string;
+  cueKind?: ServiceCueKind;
+  targetTimeOffsetSec?: number;
+}): PresentationState {
+  const item: ServiceCueItem = {
+    id: `scue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    segmentId: input.segmentId,
+    title: String(input.title || 'Service Cue').trim(),
+    note: String(input.note || '').trim(),
+    cueKind: input.cueKind || 'general',
+    targetTimeOffsetSec:
+      typeof input.targetTimeOffsetSec === 'number' ? Math.max(0, Math.round(input.targetTimeOffsetSec)) : undefined,
+    triggeredAt: new Date().toISOString(),
+    dismissed: false,
+    dismissedAt: null,
+  };
+  state.serviceCues = [item, ...(state.serviceCues || [])].slice(0, 16);
+  broadcastState();
+  return getState();
+}
+
+export function dismissServiceCue(cueId: string): PresentationState {
+  const nowIso = new Date().toISOString();
+  state.serviceCues = (state.serviceCues || []).map((c) =>
+    c.id === cueId ? { ...c, dismissed: true, dismissedAt: nowIso } : c
+  );
+  broadcastState();
+  return getState();
+}
+
+export function triggerSpeakerHandoff(input: {
+  toSpeaker?: string;
+  fromSpeaker?: string;
+  segmentTitle?: string;
+  message?: string;
+}): PresentationState {
+  const prev = state.speakerHandoff || {
+    currentSpeaker: '',
+    nextSpeaker: '',
+    nextSegmentTitle: '',
+    activeHandoff: null,
+  };
+  const toSpeaker = (input.toSpeaker || prev.nextSpeaker || '').trim() || 'Next Speaker';
+  const fromSpeaker = (input.fromSpeaker || prev.currentSpeaker || '').trim();
+  const segmentTitle = (input.segmentTitle || prev.nextSegmentTitle || state.activeTitle || '').trim();
+  state.speakerHandoff = {
+    ...prev,
+    currentSpeaker: prev.currentSpeaker || fromSpeaker,
+    nextSpeaker: toSpeaker,
+    nextSegmentTitle: segmentTitle,
+    activeHandoff: {
+      id: `hoff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fromSpeaker,
+      toSpeaker,
+      segmentTitle,
+      message: (input.message || '').trim(),
+      triggeredAt: new Date().toISOString(),
+      acknowledged: false,
+      acknowledgedAt: null,
+    },
+  };
+  broadcastState();
+  return getState();
+}
+
+export function acknowledgeSpeakerHandoff(): PresentationState {
+  const prev = state.speakerHandoff;
+  if (!prev || !prev.activeHandoff) {
+    return getState();
+  }
+  const ackedSpeaker = prev.activeHandoff.toSpeaker || prev.currentSpeaker;
+  state.speakerHandoff = {
+    ...prev,
+    currentSpeaker: ackedSpeaker,
+    activeHandoff: {
+      ...prev.activeHandoff,
+      acknowledged: true,
+      acknowledgedAt: new Date().toISOString(),
+    },
+  };
+  broadcastState();
+  return getState();
+}
+
+function captureInterruptionSnapshot(reason: string) {
+  interruptionStack.push({
+    id: `int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    reason,
+    interruptedAt: new Date().toISOString(),
+    activeCueId: state.activeCueId ?? null,
+    currentSlideIndex: state.currentSlideIndex,
+    activeTitle: state.activeTitle,
+    activeItemType: state.activeItemType,
+    slides: JSON.parse(JSON.stringify(state.slides || [])),
+    activeHymnId: state.activeHymnId,
+    activeMediaId: state.activeMediaId,
+    activeBibleContext: state.activeBibleContext ? { ...state.activeBibleContext } : undefined,
+    isPresenting: state.isPresenting,
+    isBlackScreen: state.isBlackScreen,
+    isBlankScreen: state.isBlankScreen,
+  });
+}
+
+export function emergencySkipCurrent(): PresentationState {
+  const cues = state.servicePlaylist || [];
+  if (cues.length === 0) throw new Error('No program items in service flow');
+  const currentIdx = state.activeCueId ? cues.findIndex((c) => c.id === state.activeCueId) : 0;
+  const nextIdx = findNextActiveCueIndex(cues, Math.max(-1, currentIdx));
+  if (nextIdx === -1) throw new Error('No remaining unskipped segment to skip to');
+  return activatePlaylistCue(cues[nextIdx].id, 'live');
+}
+
+export function emergencyJumpToCue(cueId: string): PresentationState {
+  return activatePlaylistCue(cueId, 'live');
+}
+
+export function emergencyInsertUnscheduled(input: {
+  title: string;
+  body?: string;
+  subtitle?: string;
+  speakerName?: string;
+}): PresentationState {
+  const title = String(input.title || '').trim();
+  if (!title) throw new Error('Emergency slide title is required');
+  captureInterruptionSnapshot(title);
+  const body = String(input.body || title).trim();
+  const dir: 'rtl' | 'ltr' = /[\u0600-\u06FF]/.test(`${title} ${body}`) ? 'rtl' : 'ltr';
+  const slide: PresentationSlide = {
+    id: `emg-${Date.now()}`,
+    itemType: 'custom',
+    title,
+    subtitle: input.subtitle?.trim() || undefined,
+    body,
+    direction: dir,
+    reference: title,
+  };
+  state.slides = [slide];
+  state.currentSlideIndex = 0;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = 'custom';
+  state.activeHymnId = undefined;
+  state.activeMediaId = undefined;
+  state.activeTitle = title;
+  state.activeBibleContext = undefined;
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  if (input.speakerName && state.speakerHandoff) {
+    state.speakerHandoff = {
+      ...state.speakerHandoff,
+      currentSpeaker: input.speakerName.trim(),
+    };
+  }
+  broadcastState();
+  return getState();
+}
+
+export function emergencyReturnToInterrupted(): PresentationState {
+  const prev = interruptionStack.pop();
+  if (!prev) {
+    throw new Error('No interrupted live item to return to');
+  }
+  state.slides = prev.slides;
+  state.currentSlideIndex = Math.max(0, Math.min(Math.max(0, prev.slides.length - 1), prev.currentSlideIndex));
+  state.activeTitle = prev.activeTitle;
+  state.activeItemType = prev.activeItemType;
+  state.activeHymnId = prev.activeHymnId;
+  state.activeMediaId = prev.activeMediaId;
+  state.activeBibleContext = prev.activeBibleContext;
+  state.isPresenting = prev.isPresenting;
+  state.isBlackScreen = prev.isBlackScreen;
+  state.isBlankScreen = prev.isBlankScreen;
+  syncServiceFlowState(prev.activeCueId, { preserveSegmentStart: true });
+  broadcastState();
+  return getState();
+}
+
+export function emergencyBlackoutStop(input: { confirm?: boolean }): PresentationState {
+  if (!input?.confirm) {
+    throw new Error('Explicit confirmation is required for Emergency Blackout & Stop');
+  }
+  return updatePresentationControls({ emergencyStop: true });
+}
+
+export function getRecoverySessionInfo() {
+  return getPendingRecoverySession();
+}
+
+export function resolvePendingRecoverySession(input: {
+  sessionId?: number;
+  action: 'resume' | 'return_to_prep' | 'start_new';
+  confirm?: boolean;
+}): {
+  action: 'resume' | 'return_to_prep' | 'start_new';
+  servicePlanId: number | null;
+  state: PresentationState;
+} {
+  if (!input?.confirm) {
+    throw new Error('Explicit confirmation is required to resolve a recovery session');
+  }
+  const session = getPendingRecoverySession();
+  const action = input.action;
+
+  if (action === 'resume' && session) {
+    const recoveredSlides = safeParseJson<PresentationSlide[]>(session.slides_json, []);
+    const recoveredPlaylist = safeParseJson<ServicePlaylistItem[]>(session.playlist_json, []);
+    const recoveredBibleRef = safeParseJson<PresentationState['activeBibleContext'] | undefined>(
+      session.bible_ref_json,
+      undefined
+    );
+    const recoveredStage = safeParseJson<StageDisplayState | null>(session.stage_snapshot_json, null);
+
+    suppressRecoveryCheckpoint = true;
+    try {
+      if (recoveredSlides.length > 0) {
+        state.slides = recoveredSlides;
+        state.currentSlideIndex = Math.max(0, Math.min(recoveredSlides.length - 1, session.slide_index || 0));
+      }
+      state.activeTitle = session.active_title || state.slides[state.currentSlideIndex]?.title || state.activeTitle;
+      state.activeItemType = (session.active_item_type as PresentationState['activeItemType']) || state.activeItemType;
+      state.activeHymnId = session.hymn_id ?? undefined;
+      state.activeMediaId = session.media_id ?? undefined;
+      state.activeBibleContext = recoveredBibleRef;
+      state.servicePlaylist = recoveredPlaylist;
+      persistPlaylistCues(recoveredPlaylist);
+
+      // Hardware safety: NEVER auto-restart mic/camera/broadcast/recording/playback
+      state.isMicListening = false;
+      state.isPresenting = true;
+      state.isBlackScreen = false;
+      state.isBlankScreen = false;
+      state.videoControl = {
+        ...state.videoControl,
+        playing: false,
+        currentTimeSec: session.playback_sec || 0,
+      };
+      if (recoveredStage) {
+        state.stageDisplay = {
+          ...recoveredStage,
+          timer: {
+            ...recoveredStage.timer,
+            running: false,
+            startedAtMs: null,
+          },
+        };
+      }
+      syncServiceFlowState(session.active_cue_id || null, { startServiceIfUnstarted: true });
+      markRecoverySessionStatus('resolved', input.sessionId ?? session.id);
+      broadcastState();
+    } finally {
+      suppressRecoveryCheckpoint = false;
+    }
+    return {
+      action,
+      servicePlanId: session.service_plan_id ?? null,
+      state: getState(),
+    };
+  }
+
+  if (action === 'return_to_prep' && session) {
+    const recoveredPlaylist = safeParseJson<ServicePlaylistItem[]>(session.playlist_json, []);
+    suppressRecoveryCheckpoint = true;
+    try {
+      state.servicePlaylist = recoveredPlaylist;
+      persistPlaylistCues(recoveredPlaylist);
+      state.isMicListening = false;
+      state.isPresenting = false;
+      state.videoControl = { ...state.videoControl, playing: false };
+      if (state.stageDisplay) {
+        state.stageDisplay = {
+          ...state.stageDisplay,
+          activeServicePlanId: session.service_plan_id ?? state.stageDisplay.activeServicePlanId,
+          activeServiceTitle: session.service_title || state.stageDisplay.activeServiceTitle,
+          timer: {
+            ...state.stageDisplay.timer,
+            running: false,
+            startedAtMs: null,
+          },
+        };
+      }
+      syncServiceFlowState(null);
+      markRecoverySessionStatus('resolved', input.sessionId ?? session.id);
+      broadcastState();
+    } finally {
+      suppressRecoveryCheckpoint = false;
+    }
+    return {
+      action,
+      servicePlanId: session.service_plan_id ?? null,
+      state: getState(),
+    };
+  }
+
+  // 'start_new'
+  suppressRecoveryCheckpoint = true;
+  try {
+    interruptionStack.length = 0;
+    state.servicePlaylist = [];
+    persistPlaylistCues([]);
+    state.activeCueId = null;
+    state.serviceCues = [];
+    state.activeHymnId = undefined;
+    state.activeMediaId = undefined;
+    state.activeBibleContext = undefined;
+    state.isMicListening = false;
+    state.isBlackScreen = false;
+    state.isBlankScreen = false;
+    state.isFrozen = false;
+    state.isPresenting = true;
+    state.activeItemType = 'custom';
+    state.activeTitle = 'Church AI Presenter';
+    state.currentSlideIndex = 0;
+    state.slides = [
+      {
+        id: 'welcome-slide',
+        itemType: 'custom',
+        title: 'Church AI Presenter',
+        subtitle: 'ترنيمة وآية — عرض ذكي للكنيسة',
+        body: '«كَلِمَتُكَ سِرَاجٌ لِرِجْلِي وَنُورٌ لِسَبِيلِي»\nمزمور ١١٩ : ١٠٥',
+        secondaryBody: 'Your word is a lamp to my feet, and a light for my path. — Psalm 119:105',
+        direction: 'rtl',
+        reference: 'مزمور ١١٩:١٠٥ · SVD / WEB',
+      },
+    ];
+    state.videoControl = { ...state.videoControl, playing: false, currentTimeSec: 0, mediaId: undefined };
+    state.speakerHandoff = {
+      currentSpeaker: '',
+      nextSpeaker: '',
+      nextSegmentTitle: '',
+      activeHandoff: null,
+    };
+    state.serviceTimeline = {
+      serviceStartedAtMs: null,
+      activeSegmentStartedAtMs: null,
+      totalPlannedSec: 0,
+      activeSegmentPlannedSec: 0,
+      currentSegmentIndex: 0,
+      previousSegmentTitle: '',
+      currentSegmentTitle: '',
+      nextSegmentTitle: '',
+      completedPlannedSec: 0,
+    };
+    if (state.stageDisplay) {
+      state.stageDisplay = {
+        ...state.stageDisplay,
+        activeServicePlanId: null,
+        activeServiceTitle: '',
+        currentSectionIndex: 0,
+        sectionsSummary: [],
+        timer: {
+          ...state.stageDisplay.timer,
+          running: false,
+          elapsedSec: 0,
+          startedAtMs: null,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    }
+    markRecoverySessionStatus('clean_exit', input.sessionId ?? session?.id);
+    broadcastState();
+  } finally {
+    suppressRecoveryCheckpoint = false;
+  }
+  return {
+    action: 'start_new',
+    servicePlanId: null,
+    state: getState(),
+  };
+}
+
+// --- Musician Stage & Worship Sets (#18, #19, #20) ---
+
+function syncMusicianStageState(): void {
+  const prev: MusicianStageState = state.musicianStage || {
+    activeWorshipSetId: null,
+    activeWorshipSetTitle: '',
+    items: [],
+    currentItemIndex: 0,
+    currentHymnId: null,
+    currentHymnTitle: '',
+    nextHymnTitle: '',
+    bpm: 0,
+    timeSignature: '4/4',
+    chordSheet: null,
+    cuePreviewMode: 'next3words',
+    nextWordsPreview: '',
+    nextSectionLabel: '',
+    nextSectionPreview: '',
+  };
+
+  let setId = prev.activeWorshipSetId;
+  let setTitle = prev.activeWorshipSetTitle;
+  let items = prev.items;
+  let currentItemIndex = prev.currentItemIndex;
+
+  if (setId) {
+    const freshSet = getWorshipSetById(setId);
+    if (freshSet) {
+      setTitle = freshSet.name;
+      items = freshSet.items.map((it) => ({
+        id: it.id,
+        hymnId: it.hymn_id,
+        title: it.hymn_title,
+        targetBpm: it.target_bpm,
+        hasChordSheet: it.has_chord_sheet,
+        sortOrder: it.sort_order,
+        notes: it.notes,
+      }));
+      currentItemIndex = Math.max(0, Math.min(Math.max(0, items.length - 1), currentItemIndex));
+    } else {
+      setId = null;
+      setTitle = '';
+      items = [];
+      currentItemIndex = 0;
+    }
+  }
+
+  let effectiveHymnId: number | null =
+    state.activeItemType === 'hymn' && state.activeHymnId ? state.activeHymnId : null;
+
+  if (effectiveHymnId && items.length > 0) {
+    const matchedIdx = items.findIndex((it) => it.hymnId === effectiveHymnId);
+    if (matchedIdx >= 0) {
+      currentItemIndex = matchedIdx;
+    }
+  } else if (!effectiveHymnId && items[currentItemIndex]) {
+    effectiveHymnId = items[currentItemIndex].hymnId;
+  }
+
+  const activeSetItem = items[currentItemIndex];
+  const nextSetItem = items[currentItemIndex + 1];
+
+  let chordSheet = null;
+  let resolvedHymnTitle = activeSetItem?.title || (state.activeItemType === 'hymn' ? state.activeTitle : '');
+  if (effectiveHymnId) {
+    try {
+      chordSheet = getHymnChordSheet(effectiveHymnId);
+      if (!resolvedHymnTitle) {
+        resolvedHymnTitle = getHymnById(effectiveHymnId)?.title || '';
+      }
+    } catch {
+      chordSheet = null;
+    }
+  }
+
+  const effectiveBpm =
+    (activeSetItem?.targetBpm && activeSetItem.targetBpm > 0
+      ? activeSetItem.targetBpm
+      : chordSheet?.bpm || 0);
+  const timeSignature = chordSheet?.time_signature || '4/4';
+
+  const nextSlide = state.slides[state.currentSlideIndex + 1];
+  const nextWordsPreview = nextSlide ? extractNextWordsPreview(nextSlide.body || nextSlide.title, 3) : '';
+  const nextSectionLabel = nextSlide ? (nextSlide.label || nextSlide.subtitle || nextSlide.title) : '';
+  const nextSectionPreview = nextSlide ? stripChordProTags(nextSlide.body || nextSlide.title) : '';
+
+  state.musicianStage = {
+    activeWorshipSetId: setId,
+    activeWorshipSetTitle: setTitle,
+    items,
+    currentItemIndex,
+    currentHymnId: effectiveHymnId,
+    currentHymnTitle: resolvedHymnTitle,
+    nextHymnTitle: nextSetItem?.title || '',
+    bpm: effectiveBpm,
+    timeSignature,
+    chordSheet,
+    cuePreviewMode: prev.cuePreviewMode || 'next3words',
+    nextWordsPreview,
+    nextSectionLabel,
+    nextSectionPreview,
+  };
+}
+
+export function refreshMusicianChordSheetIfActive(): PresentationState {
+  syncMusicianStageState();
+  broadcastState();
+  return getState();
+}
+
+export function setMusicianStageCueMode(mode: 'next3words' | 'nextSection'): PresentationState {
+  syncMusicianStageState();
+  if (state.musicianStage) {
+    state.musicianStage = {
+      ...state.musicianStage,
+      cuePreviewMode: mode === 'nextSection' ? 'nextSection' : 'next3words',
+    };
+  }
+  broadcastState();
+  return getState();
+}
+
+export function activateWorshipSet(
+  setId: number,
+  options?: { startIndex?: number; presentHymnLive?: boolean }
+): PresentationState {
+  const worshipSet = getWorshipSetById(setId);
+  if (!worshipSet) {
+    throw new Error('Worship set not found');
+  }
+  const items = worshipSet.items.map((it) => ({
+    id: it.id,
+    hymnId: it.hymn_id,
+    title: it.hymn_title,
+    targetBpm: it.target_bpm,
+    hasChordSheet: it.has_chord_sheet,
+    sortOrder: it.sort_order,
+    notes: it.notes,
+  }));
+  const startIdx = Math.max(0, Math.min(Math.max(0, items.length - 1), options?.startIndex ?? 0));
+  const currentItem = items[startIdx];
+
+  state.musicianStage = {
+    ...(state.musicianStage || {
+      cuePreviewMode: 'next3words',
+    }),
+    activeWorshipSetId: worshipSet.id,
+    activeWorshipSetTitle: worshipSet.name,
+    items,
+    currentItemIndex: startIdx,
+    currentHymnId: currentItem?.hymnId ?? null,
+    currentHymnTitle: currentItem?.title ?? '',
+    nextHymnTitle: items[startIdx + 1]?.title ?? '',
+    bpm: currentItem?.targetBpm || 0,
+    timeSignature: '4/4',
+    chordSheet: null,
+    cuePreviewMode: state.musicianStage?.cuePreviewMode || 'next3words',
+    nextWordsPreview: '',
+    nextSectionLabel: '',
+    nextSectionPreview: '',
+  };
+
+  if (options?.presentHymnLive && currentItem) {
+    const hymn = getHymnById(currentItem.hymnId);
+    if (hymn) {
+      return presentHymn(hymn, 0, 'worship-set');
+    }
+  }
+
+  syncMusicianStageState();
+  broadcastState();
+  return getState();
+}
+
+export function stepWorshipSet(options: {
+  delta?: number;
+  index?: number;
+  present?: boolean;
+}): PresentationState {
+  syncMusicianStageState();
+  const ms = state.musicianStage;
+  if (!ms || !ms.activeWorshipSetId || ms.items.length === 0) {
+    throw new Error('No active worship set loaded for musician stage');
+  }
+  const targetIdx =
+    typeof options.index === 'number'
+      ? Math.max(0, Math.min(ms.items.length - 1, options.index))
+      : Math.max(0, Math.min(ms.items.length - 1, ms.currentItemIndex + (options.delta ?? 1)));
+
+  const targetItem = ms.items[targetIdx];
+  state.musicianStage = {
+    ...ms,
+    currentItemIndex: targetIdx,
+    currentHymnId: targetItem.hymnId,
+    currentHymnTitle: targetItem.title,
+    nextHymnTitle: ms.items[targetIdx + 1]?.title || '',
+  };
+
+  if (options.present !== false) {
+    const hymn = getHymnById(targetItem.hymnId);
+    if (hymn) {
+      return presentHymn(hymn, 0, 'worship-set');
+    }
+  }
+
+  syncMusicianStageState();
+  broadcastState();
+  return getState();
+}
+
+export function queueWorshipSetToService(
+  setId: number,
+  options: { confirm?: boolean }
+): { addedCount: number; state: PresentationState } {
+  if (!options?.confirm) {
+    throw new Error('Explicit operator confirmation is required to queue a worship set to the service playlist');
+  }
+  const worshipSet = getWorshipSetById(setId);
+  if (!worshipSet) {
+    throw new Error('Worship set not found');
+  }
+  if (worshipSet.items.length === 0) {
+    throw new Error('Worship set has no hymns to queue');
+  }
+
+  const nowIso = new Date().toISOString();
+  const additions: ServicePlaylistItem[] = worshipSet.items.map((item, idx) => ({
+    id: `cue-ws-${worshipSet.id}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+    itemType: 'hymn',
+    title: item.hymn_title,
+    subtitle: `${worshipSet.name} · #${idx + 1}${item.target_bpm > 0 ? ` · ${item.target_bpm} BPM` : ''}`,
+    hymnId: item.hymn_id,
+    sectionType: 'hymns',
+    cueKind: 'stage',
+    cueNote: item.notes || undefined,
+    addedAt: nowIso,
+  }));
+
+  state.servicePlaylist = [...state.servicePlaylist, ...additions];
+  persistPlaylistCues(state.servicePlaylist);
+  syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
+  broadcastState();
+  return { addedCount: additions.length, state: getState() };
+}

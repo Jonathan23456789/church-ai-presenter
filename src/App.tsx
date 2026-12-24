@@ -37,7 +37,9 @@ import {
 import { useT } from './i18n';
 import { ThemeProvider, useUITheme } from './context/ThemeContext';
 import { ToastProvider } from './components/ui/ToastProvider';
+import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
 import {
+  AnimatedModal,
   EDITORIAL_EASE,
   INDICATOR_SPRING,
   LiveBeacon,
@@ -69,6 +71,8 @@ import type { ActiveAudioTrack } from './components/media/AudioPlayerView';
 import { ProjectorPage } from './pages/ProjectorPage';
 import { MobileRemotePage } from './pages/MobileRemotePage';
 import { StageDisplayPage } from './pages/StageDisplayPage';
+import { AudiencePage } from './pages/AudiencePage';
+import { ConnectPage } from './pages/ConnectPage';
 import { formatDurationClock } from './shared/mediaUtils';
 import type {
   AIMode,
@@ -79,6 +83,7 @@ import type {
   Hymn,
   MediaItem,
   ServicePlaylistItem,
+  ServiceRecoverySession,
   SlideTransitionOverride,
   UILanguage,
 } from './shared/types';
@@ -99,39 +104,75 @@ type MainSectionKey =
 export default function App() {
   const pathname = window.location.pathname;
   if (pathname === '/present') {
-    return <ProjectorPage />;
+    return (
+      <AppErrorBoundary surfaceName="projector">
+        <ProjectorPage />
+      </AppErrorBoundary>
+    );
   }
   if (pathname === '/remote') {
     return (
-      <ThemeProvider>
-        <ToastProvider>
-          <MotionConfig reducedMotion="user">
-            <MobileRemotePage />
-          </MotionConfig>
-        </ToastProvider>
-      </ThemeProvider>
+      <AppErrorBoundary surfaceName="remote">
+        <ThemeProvider>
+          <ToastProvider>
+            <MotionConfig reducedMotion="user">
+              <MobileRemotePage />
+            </MotionConfig>
+          </ToastProvider>
+        </ThemeProvider>
+      </AppErrorBoundary>
     );
   }
   if (pathname === '/stage') {
     return (
-      <ThemeProvider>
-        <ToastProvider>
-          <MotionConfig reducedMotion="user">
-            <StageDisplayPage />
-          </MotionConfig>
-        </ToastProvider>
-      </ThemeProvider>
+      <AppErrorBoundary surfaceName="stage">
+        <ThemeProvider>
+          <ToastProvider>
+            <MotionConfig reducedMotion="user">
+              <StageDisplayPage />
+            </MotionConfig>
+          </ToastProvider>
+        </ThemeProvider>
+      </AppErrorBoundary>
+    );
+  }
+  if (pathname === '/audience') {
+    return (
+      <AppErrorBoundary surfaceName="audience">
+        <ThemeProvider>
+          <ToastProvider>
+            <MotionConfig reducedMotion="user">
+              <AudiencePage />
+            </MotionConfig>
+          </ToastProvider>
+        </ThemeProvider>
+      </AppErrorBoundary>
+    );
+  }
+  if (pathname === '/connect') {
+    return (
+      <AppErrorBoundary surfaceName="connect">
+        <ThemeProvider>
+          <ToastProvider>
+            <MotionConfig reducedMotion="user">
+              <ConnectPage />
+            </MotionConfig>
+          </ToastProvider>
+        </ThemeProvider>
+      </AppErrorBoundary>
     );
   }
 
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <MotionConfig reducedMotion="user">
-          <OperatorConsole />
-        </MotionConfig>
-      </ToastProvider>
-    </ThemeProvider>
+    <AppErrorBoundary surfaceName="studio">
+      <ThemeProvider>
+        <ToastProvider>
+          <MotionConfig reducedMotion="user">
+            <OperatorConsole />
+          </MotionConfig>
+        </ToastProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }
 
@@ -157,6 +198,8 @@ function OperatorConsole() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [projectorMenuOpen, setProjectorMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [pendingRecovery, setPendingRecovery] = useState<ServiceRecoverySession | null>(null);
+  const [resolvingRecovery, setResolvingRecovery] = useState(false);
 
   const { theme: uiTheme, toggleTheme } = useUITheme();
   const [lang, setLang] = useState<UILanguage>('ar');
@@ -268,7 +311,42 @@ function OperatorConsole() {
         setStoreTranscripts(s.privacy_store_transcripts === 'true');
       })
       .catch(() => {});
+
+    fetch('/api/service-recovery/pending')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { hasPending?: boolean; session?: ServiceRecoverySession | null } | null) => {
+        if (data?.hasPending && data.session) {
+          setPendingRecovery(data.session);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleResolveRecovery = async (action: 'resume' | 'return_to_prep' | 'start_new') => {
+    if (!pendingRecovery) return;
+    setResolvingRecovery(true);
+    try {
+      const res = await fetch('/api/service-recovery/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: pendingRecovery.id,
+          action,
+          confirm: true,
+        }),
+      });
+      if (res.ok) {
+        setPendingRecovery(null);
+        refresh();
+        if (action === 'return_to_prep') {
+          setMediaLibrarySubTab('planner');
+          setActiveSection('mediaLibrary');
+        }
+      }
+    } finally {
+      setResolvingRecovery(false);
+    }
+  };
 
   const persistSetting = async (updates: Record<string, string | boolean>) => {
     await fetch('/api/settings', {
@@ -567,6 +645,20 @@ function OperatorConsole() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ direction }),
+    });
+    refresh();
+  };
+
+  const handleDuplicatePlaylistCue = async (cueId: string) => {
+    await fetch(`/api/presentation/playlist/${cueId}/duplicate`, {
+      method: 'POST',
+    });
+    refresh();
+  };
+
+  const handleToggleSkipPlaylistCue = async (cueId: string) => {
+    await fetch(`/api/presentation/playlist/${cueId}/skip`, {
+      method: 'POST',
     });
     refresh();
   };
@@ -1074,10 +1166,13 @@ function OperatorConsole() {
               onAddPlaylistCue={handleAddPlaylistCue}
               onActivatePlaylistCue={handleActivatePlaylistCue}
               onMovePlaylistCue={handleMovePlaylistCue}
+              onDuplicatePlaylistCue={handleDuplicatePlaylistCue}
+              onToggleSkipPlaylistCue={handleToggleSkipPlaylistCue}
               onRemovePlaylistCue={handleRemovePlaylistCue}
               onClearPlaylist={handleClearPlaylist}
               onEditLiveSlide={handleEditLiveSlide}
               onEditPreviewSlide={handleEditPreviewSlide}
+              onRefreshState={refresh}
               onJumpToBible={() => {
                 setBibleHymnsSubTab('bible');
                 setActiveSection('bibleHymns');
@@ -1347,6 +1442,60 @@ function OperatorConsole() {
           onPreviewMedia={(m) => handlePreviewMedia(m, 0)}
           onAddPlaylistCue={handleAddPlaylistCue}
         />
+
+        {/* Crash Recovery / Session Continuation Confirmation Modal (#7) */}
+        <AnimatedModal
+          open={Boolean(pendingRecovery)}
+          onClose={() => {}}
+          ariaLabel={lang === 'ar' ? 'استعادة جلسة الخدمة السابقة' : 'Recover Previous Service Session'}
+        >
+          {pendingRecovery && (
+            <div className="p-5 space-y-4" data-testid="crash-recovery-modal">
+              <div className="space-y-1.5">
+                <h3 className="text-base font-bold text-[var(--text-primary)]">
+                  {lang === 'ar'
+                    ? 'تم اكتشاف جلسة خدمة سابقة قيد التشغيل'
+                    : 'Previous Live Service Session Detected'}
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {lang === 'ar'
+                    ? `آخر حالة محفوظة: "${pendingRecovery.service_title || pendingRecovery.active_title}" (شريحة #${pendingRecovery.slide_index + 1}). تبقى الكاميرات والميكروفونات والبث متوقفة تماماً حتى تبدأها يدوياً.`
+                    : `Last checkpoint: "${pendingRecovery.service_title || pendingRecovery.active_title}" (Slide #${pendingRecovery.slide_index + 1}). Cameras, microphones, and broadcasts remain strictly off unless you start them manually.`}
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+                <button
+                  type="button"
+                  data-testid="recovery-start-new-btn"
+                  disabled={resolvingRecovery}
+                  onClick={() => handleResolveRecovery('start_new')}
+                  className="studio-btn-secondary px-3.5 min-h-[42px] rounded-xl text-xs font-medium cursor-pointer"
+                >
+                  {lang === 'ar' ? 'بدء جلسة جديدة' : 'Start New Session'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="recovery-return-prep-btn"
+                  disabled={resolvingRecovery}
+                  onClick={() => handleResolveRecovery('return_to_prep')}
+                  className="studio-btn-secondary px-3.5 min-h-[42px] rounded-xl text-xs font-semibold text-[var(--accent-ink)] cursor-pointer"
+                >
+                  {lang === 'ar' ? 'العودة للتحضير' : 'Return to Prep'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="recovery-resume-btn"
+                  disabled={resolvingRecovery}
+                  onClick={() => handleResolveRecovery('resume')}
+                  className="studio-btn-primary px-4 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  {lang === 'ar' ? 'استئناف الجلسة الآن' : 'Resume Session'}
+                </button>
+              </div>
+            </div>
+          )}
+        </AnimatedModal>
 
         {/* Persistent Background Audio Engine & Mini-Player */}
         <audio

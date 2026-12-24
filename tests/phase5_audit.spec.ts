@@ -2,6 +2,14 @@ import { test, expect } from '@playwright/test';
 
 const BASE_URL = 'http://127.0.0.1:3000';
 
+async function dismissRecoveryIfOpen(page: import('@playwright/test').Page) {
+  const btn = page.getByTestId('recovery-start-new-btn');
+  if (await btn.isVisible({ timeout: 1200 }).catch(() => false)) {
+    await btn.click();
+    await page.waitForTimeout(250);
+  }
+}
+
 test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional Skips)', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -12,6 +20,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
     await projector.goto(`${BASE_URL}/present`, { waitUntil: 'networkidle' });
 
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await expect(page.getByTestId('nav-section-live')).toBeVisible();
 
     // Navigate to Presentations -> Custom slide & send live, verify /present updates
@@ -27,6 +36,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
 
   test('F5-02: Bible Library — Select Book/Chapter, Search, and Present Live', async ({ page }) => {
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-bibleHymns').click();
     await expect(page.getByTestId('bible-hymns-subtab-bible')).toBeVisible();
     await page.getByTestId('bible-hymns-subtab-bible').click();
@@ -60,6 +70,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
 
     try {
       await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+      await dismissRecoveryIfOpen(page);
       await page.getByTestId('nav-section-bibleHymns').click();
       await page.getByTestId('bible-hymns-subtab-hymns').click();
 
@@ -67,6 +78,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
 
       // Reload & navigate back to confirm persistence
       await page.reload({ waitUntil: 'networkidle' });
+      await dismissRecoveryIfOpen(page);
       await page.getByTestId('nav-section-bibleHymns').click();
       await page.getByTestId('bible-hymns-subtab-hymns').click();
       await expect(page.locator(`text=${testTitle}`).first()).toBeVisible({ timeout: 10000 });
@@ -86,6 +98,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
 
     try {
       await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+      await dismissRecoveryIfOpen(page);
       await page.getByTestId('nav-section-mediaLibrary').click();
       await expect(page.getByTestId('media-library-subtab-files')).toBeVisible();
       await expect(page.locator(`text=${folderName}`).first()).toBeVisible({ timeout: 10000 });
@@ -102,6 +115,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
   test('F5-05: Service Planner — Stage Note & Timer API Contract Propagate to /stage Display', async ({ page, context }) => {
     const testNote = `E2E Stage Note ${Date.now()}`;
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-mediaLibrary').click();
     await page.getByTestId('media-library-subtab-planner').click();
 
@@ -141,6 +155,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
     const fs = await import('node:fs');
     const path = await import('node:path');
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-liveStudio').click();
 
     for (const tabId of [
@@ -157,8 +172,24 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
       await page.getByTestId(tabId).click();
     }
 
-    // Upload an SVG with XSS via Live Studio logo API & verify response is sanitized + CSP/nosniff protected
-    const uploadRes = await request.post(`${BASE_URL}/api/studio/logos/upload`, {
+    // 1. Unauthenticated upload without session cookie must be rejected with 401
+    const unauthUploadRes = await request.post(`${BASE_URL}/api/studio/logos/upload`, {
+      multipart: {
+        logo: {
+          name: 'unauth_xss_test.svg',
+          mimeType: 'image/svg+xml',
+          buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="4"/></svg>'),
+        },
+      },
+    });
+    expect(unauthUploadRes.status()).toBe(401);
+
+    // 2. Authenticated automatic HttpOnly session + CSRF uploads SVG with XSS & verifies response is sanitized + CSP/nosniff protected
+    const sessRes = await page.request.get(`${BASE_URL}/api/studio/session`);
+    expect(sessRes.status()).toBe(200);
+    const sessData = await sessRes.json();
+    const uploadRes = await page.request.post(`${BASE_URL}/api/studio/logos/upload`, {
+      headers: { 'x-studio-csrf': String(sessData.csrfToken || '') },
       multipart: {
         logo: {
           name: 'xss_test.svg',
@@ -171,7 +202,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
     const { imageUrl, filename } = await uploadRes.json();
 
     try {
-      const servedRes = await request.get(`${BASE_URL}${imageUrl}`);
+      const servedRes = await page.request.get(`${BASE_URL}${imageUrl}`);
       expect(servedRes.status()).toBe(200);
       expect(servedRes.headers()['x-content-type-options']).toBe('nosniff');
       expect(servedRes.headers()['content-security-policy']).toContain("default-src 'none'");
@@ -189,6 +220,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
 
   test('F5-07: AI Assistant & Hardened Legacy Agent Execute Endpoint', async ({ page, request }) => {
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-aiAssistant').click();
 
     const promptInput = page.locator('textarea, input[type="text"]').first();
@@ -233,6 +265,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
 
   test('F5-08: Settings & Database Baseline Counts Verification', async ({ page, request }) => {
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-settings').click();
 
     for (const subId of [
@@ -254,7 +287,7 @@ test.describe('Churchly End-to-End Functional Acceptance Suite (Zero Conditional
     expect(stats.booksTotal).toBe(66);
     const totalVerses = (stats.translations || []).reduce((acc: number, t: any) => acc + Number(t.verse_count || 0), 0);
     expect(totalVerses).toBe(62202);
-    expect(stats.hymnsCount).toBeGreaterThanOrEqual(22);
+    expect(stats.hymnsCount).toBe(22);
 
     await page.screenshot({ path: 'test-results/phase5_08_settings.png' });
   });

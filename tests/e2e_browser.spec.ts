@@ -2,6 +2,14 @@ import { test, expect } from '@playwright/test';
 
 const BASE_URL = 'http://127.0.0.1:3000';
 
+async function dismissRecoveryIfOpen(page: import('@playwright/test').Page) {
+  const btn = page.getByTestId('recovery-start-new-btn');
+  if (await btn.isVisible({ timeout: 1200 }).catch(() => false)) {
+    await btn.click();
+    await page.waitForTimeout(250);
+  }
+}
+
 test.describe('Churchly Real Browser E2E — Responsive Viewports & Core Shell', () => {
   test('TC-01: Desktop (1920x1080) boot, zero horizontal overflow, console/network clean, search & quick service work', async ({ page }) => {
     const consoleErrors: string[] = [];
@@ -16,6 +24,7 @@ test.describe('Churchly Real Browser E2E — Responsive Viewports & Core Shell',
 
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
 
     await expect(page.getByTestId('nav-section-live')).toBeVisible();
     await expect(page.getByTestId('nav-section-settings')).toBeVisible();
@@ -49,6 +58,7 @@ test.describe('Churchly Real Browser E2E — Responsive Viewports & Core Shell',
   test('TC-02: Laptop (1366x768) navigation & viewport integrity', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await expect(page.getByTestId('nav-section-bibleHymns')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(2);
@@ -58,6 +68,7 @@ test.describe('Churchly Real Browser E2E — Responsive Viewports & Core Shell',
   test('TC-03: Tablet (768x1024) responsive mobile bottom bar & More sheet', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await expect(page.getByTestId('mobile-bottom-nav')).toBeVisible();
     await page.getByTestId('mobile-nav-more').click();
     await expect(page.getByTestId('mobile-nav-settings')).toBeVisible();
@@ -71,6 +82,7 @@ test.describe('Churchly Real Browser E2E — Responsive Viewports & Core Shell',
   test('TC-04: Mobile (390x844) layout & tab switching', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await expect(page.getByTestId('mobile-bottom-nav')).toBeVisible();
     await page.getByTestId('mobile-nav-bibleHymns').click();
     await expect(page.getByTestId('bible-hymns-subtab-bible')).toBeVisible();
@@ -82,6 +94,7 @@ test.describe('Churchly Real Browser E2E — Responsive Viewports & Core Shell',
   test('TC-05: Compact Mobile (360x800) layout & zero horizontal overflow', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await expect(page.getByTestId('mobile-bottom-nav')).toBeVisible();
     await page.getByTestId('mobile-nav-aiAssistant').click();
     await expect(page.locator('textarea, input[type="text"]').first()).toBeVisible();

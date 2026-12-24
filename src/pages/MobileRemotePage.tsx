@@ -25,6 +25,7 @@ import {
 import { usePresentationSync } from '../hooks/usePresentationSync';
 import { useUITheme } from '../context/ThemeContext';
 import { AnimatedTabBar } from '../components/ui/MotionPrimitives';
+import { UnifiedDeviceBar } from '../components/UnifiedDeviceBar';
 import { formatDurationClock } from '../shared/mediaUtils';
 import type { BibleVerse, Hymn } from '../shared/types';
 
@@ -174,29 +175,32 @@ export const MobileRemotePage: React.FC = () => {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-10">
       {/* Compact Header */}
-      <header className="sticky top-0 z-20 bg-[var(--bg-surface)]/95 backdrop-blur border-b border-[var(--border-hairline)] px-4 py-3 flex items-center justify-between gap-3">
-        <span className="text-sm font-bold text-[var(--text-primary)] whitespace-nowrap">Churchly Remote</span>
-        <div className="flex items-center gap-2 text-xs">
-          {connected ? (
-            <span className="inline-flex items-center gap-1 font-medium text-[var(--semantic-success)]">
-              <Wifi className="w-3.5 h-3.5" />
-              <span>متصل</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 font-medium text-[var(--semantic-warning)]">
-              <WifiOff className="w-3.5 h-3.5" />
-              <span>جاري الاتصال</span>
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="studio-btn-secondary p-1.5 rounded-lg cursor-pointer"
-          >
-            {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </button>
+      <header className="sticky top-0 z-20 bg-[var(--bg-surface)]/95 backdrop-blur border-b border-[var(--border-hairline)] px-4 py-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-bold text-[var(--text-primary)] whitespace-nowrap">Churchly Remote</span>
+          <div className="flex items-center gap-2 text-xs">
+            {connected ? (
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--semantic-success)]">
+                <Wifi className="w-3.5 h-3.5" />
+                <span>متصل</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--semantic-warning)]">
+                <WifiOff className="w-3.5 h-3.5" />
+                <span>جاري الاتصال</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="studio-btn-secondary p-1.5 rounded-lg cursor-pointer"
+            >
+              {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
+        <UnifiedDeviceBar active="remote" lang="ar" />
       </header>
 
       <main className="max-w-lg mx-auto p-4 space-y-4">

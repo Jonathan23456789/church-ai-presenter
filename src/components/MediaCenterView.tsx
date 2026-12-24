@@ -118,6 +118,14 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
   const [stats, setStats] = useState<MediaStorageStats | null>(null);
   const [browserQuotaFree, setBrowserQuotaFree] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [scanningHealth, setScanningHealth] = useState(false);
+  const [healthReport, setHealthReport] = useState<{
+    totalItems: number;
+    localOkCount: number;
+    externalCount: number;
+    missingFiles: Array<{ id: number; title: string; filePath: string; mediaType: string }>;
+    duplicates: Array<{ signature: string; count: number; items: Array<{ id: number; title: string }> }>;
+  } | null>(null);
 
   const [activeTab, setActiveTab] = useState<MediaTab>(initialTab);
   useEffect(() => {
@@ -599,6 +607,33 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
           />
           <button
             type="button"
+            data-testid="media-health-scan-btn"
+            disabled={scanningHealth}
+            onClick={async () => {
+              setScanningHealth(true);
+              try {
+                const res = await fetch('/api/media/health-scan');
+                if (res.ok) setHealthReport(await res.json());
+              } finally {
+                setScanningHealth(false);
+              }
+            }}
+            className="studio-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs rounded-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
+          >
+            <CheckSquare className="w-4 h-4 text-[var(--accent-ink)]" />
+            <span>
+              {scanningHealth
+                ? lang === 'ar'
+                  ? 'جاري الفحص...'
+                  : 'Scanning...'
+                : lang === 'ar'
+                ? 'فحص الملفات والمكرر'
+                : 'Health & Duplicate Scan'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
             className="studio-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs rounded-lg whitespace-nowrap"
           >
@@ -607,6 +642,51 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
           </button>
         </div>
       </div>
+
+      {healthReport && (
+        <div
+          data-testid="media-health-scan-report"
+          className="studio-surface rounded-xl px-4 py-3 text-xs space-y-1.5 border border-[var(--border-strong)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3 font-mono-tabular">
+              <span className="font-semibold text-[var(--text-primary)]">
+                {lang === 'ar' ? 'إجمالي:' : 'Total:'} {healthReport.totalItems}
+              </span>
+              <span className="text-[var(--semantic-success)]">
+                {lang === 'ar' ? 'محلي سليم:' : 'Local OK:'} {healthReport.localOkCount}
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                {lang === 'ar' ? 'خارجي:' : 'External:'} {healthReport.externalCount}
+              </span>
+              <span className={healthReport.missingFiles.length > 0 ? 'text-[var(--semantic-danger)]' : 'text-[var(--text-secondary)]'}>
+                {lang === 'ar' ? 'مفقود:' : 'Missing:'} {healthReport.missingFiles.length}
+              </span>
+              <span className={healthReport.duplicates.length > 0 ? 'text-[var(--semantic-warning)]' : 'text-[var(--text-secondary)]'}>
+                {lang === 'ar' ? 'مجموعات مكررة:' : 'Duplicate groups:'} {healthReport.duplicates.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHealthReport(null)}
+              aria-label="Close health scan"
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {healthReport.missingFiles.length > 0 && (
+            <div className="text-[11px] text-[var(--semantic-danger)]">
+              {healthReport.missingFiles.map((m) => `${m.title} (#${m.id})`).join(' · ')}
+            </div>
+          )}
+          {healthReport.duplicates.length > 0 && (
+            <div className="text-[11px] text-[var(--semantic-warning)]">
+              {healthReport.duplicates.map((g) => `${g.items.map((x) => x.title).join(' / ')} (${g.count}×)`).join(' · ')}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Dashboard Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -372,6 +372,8 @@ export interface PreviewDeckState {
   updatedAt: string;
 }
 
+export type ServiceCueKind = 'audio' | 'video' | 'speaker' | 'lighting' | 'stage' | 'general';
+
 export interface ServicePlaylistItem {
   id: string;
   itemType: 'bible' | 'hymn' | 'custom' | 'image' | 'video' | 'audio' | 'pptx' | 'pdf' | 'announcement';
@@ -382,6 +384,10 @@ export interface ServicePlaylistItem {
   announcementId?: number;
   sectionType?: ServiceSectionType;
   durationSec?: number;
+  speakerName?: string;
+  cueNote?: string;
+  cueKind?: ServiceCueKind;
+  skipped?: boolean;
   bibleRef?: {
     translation: BibleTranslationCode;
     bookCode: string;
@@ -636,7 +642,13 @@ export interface PresentationState {
   secondaryOutput: SecondaryOutputState | null;
   displayConfig: DisplayConfig;
   servicePlaylist: ServicePlaylistItem[];
+  activeCueId?: string | null;
+  serviceCues?: ServiceCueItem[];
+  speakerHandoff?: SpeakerHandoffState;
+  serviceTimeline?: ServiceTimelineState;
+  emergencyInterruptedCount?: number;
   stageDisplay?: StageDisplayState;
+  musicianStage?: MusicianStageState;
   theme: PresentationTheme;
   pairingCode: string;
   connectedProjectors: number;
@@ -1146,6 +1158,10 @@ export interface ServicePlanSection {
   subtitle?: string;
   durationSec: number;
   notes?: string;
+  speakerName?: string;
+  cueNote?: string;
+  cueKind?: ServiceCueKind;
+  skipped?: boolean;
   cue?: Omit<ServicePlaylistItem, 'id' | 'addedAt'>;
 }
 
@@ -1180,6 +1196,82 @@ export interface StageSectionSummary {
   sectionType: ServiceSectionType;
   title: string;
   durationSec: number;
+  speakerName?: string;
+  skipped?: boolean;
+}
+
+export interface ServiceCueItem {
+  id: string;
+  segmentId?: string;
+  title: string;
+  note: string;
+  cueKind: ServiceCueKind;
+  targetTimeOffsetSec?: number;
+  triggeredAt: string;
+  dismissed: boolean;
+  dismissedAt?: string | null;
+}
+
+export interface SpeakerHandoffAlert {
+  id: string;
+  fromSpeaker: string;
+  toSpeaker: string;
+  segmentTitle: string;
+  message: string;
+  triggeredAt: string;
+  acknowledged: boolean;
+  acknowledgedAt?: string | null;
+}
+
+export interface SpeakerHandoffState {
+  currentSpeaker: string;
+  nextSpeaker: string;
+  nextSegmentTitle: string;
+  activeHandoff: SpeakerHandoffAlert | null;
+}
+
+export interface ServiceTimelineState {
+  serviceStartedAtMs: number | null;
+  activeSegmentStartedAtMs: number | null;
+  totalPlannedSec: number;
+  activeSegmentPlannedSec: number;
+  currentSegmentIndex: number;
+  previousSegmentTitle: string;
+  currentSegmentTitle: string;
+  nextSegmentTitle: string;
+  completedPlannedSec: number;
+}
+
+export interface LiveServiceNote {
+  id: number;
+  service_plan_id: number | null;
+  segment_id: string;
+  segment_title: string;
+  note_text: string;
+  timestamp_sec: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServiceRecoverySession {
+  id: number;
+  session_key: string;
+  service_plan_id: number | null;
+  service_title: string;
+  active_cue_id: string | null;
+  active_section_index: number;
+  active_item_type: string;
+  active_title: string;
+  bible_ref_json: string;
+  hymn_id: number | null;
+  media_id: number | null;
+  slide_index: number;
+  playback_sec: number;
+  slides_json: string;
+  playlist_json: string;
+  stage_snapshot_json: string;
+  status: 'active' | 'resolved' | 'clean_exit';
+  updated_at: string;
 }
 
 export interface StageDisplayState {
@@ -1189,6 +1281,7 @@ export interface StageDisplayState {
   activeServiceTitle: string;
   currentSectionIndex: number;
   sectionsSummary: StageSectionSummary[];
+  speakerHandoff?: SpeakerHandoffState;
 }
 
 export type CalendarEventCategory =
@@ -1329,6 +1422,12 @@ export interface ChurchlyBackupBundle {
     verse_collections: number;
     media_items: number;
     app_settings: number;
+    connect_publications?: number;
+    connect_notifications?: number;
+    bible_verse_highlights?: number;
+    bible_study_collections?: number;
+    church_rooms?: number;
+    ecosystem_templates?: number;
   };
   data: {
     app_settings: Array<{ key: string; value: string }>;
@@ -1342,6 +1441,13 @@ export interface ChurchlyBackupBundle {
     verse_collections: Array<Record<string, unknown>>;
     verse_collection_items: Array<Record<string, unknown>>;
     custom_hymns: Array<Record<string, unknown>>;
+    connect_publications?: Array<Record<string, unknown>>;
+    connect_notifications?: Array<Record<string, unknown>>;
+    bible_verse_highlights?: Array<Record<string, unknown>>;
+    bible_study_collections?: Array<Record<string, unknown>>;
+    bible_study_collection_items?: Array<Record<string, unknown>>;
+    church_rooms?: Array<Record<string, unknown>>;
+    ecosystem_templates?: Array<Record<string, unknown>>;
   };
 }
 
@@ -1399,5 +1505,223 @@ export interface AttendanceRecord {
   created_at: string;
 }
 
+// --- Bible Reading & Study (#8 - #14) ---
 
+export type BibleReadingCadence = 'daily' | 'weekly' | 'monthly';
 
+export interface BibleReadingPlanEntry {
+  id: number;
+  plan_id: number;
+  day_number: number;
+  title_ar: string;
+  title_en: string;
+  book_code: string;
+  book_name_ar?: string;
+  book_name_en?: string;
+  chapter_start: number;
+  verse_start: number;
+  chapter_end: number;
+  verse_end: number;
+  completed: boolean;
+  completed_at: string | null;
+}
+
+export interface BibleReadingPlan {
+  id: number;
+  slug: string;
+  title_ar: string;
+  title_en: string;
+  description_ar: string;
+  description_en: string;
+  cadence: BibleReadingCadence;
+  total_days: number;
+  category: string;
+  is_custom: boolean;
+  completed_days: number;
+  percent_complete: number;
+  entries?: BibleReadingPlanEntry[];
+}
+
+export type CrossRefRelationKind = 'parallel' | 'prophecy' | 'quotation' | 'thematic' | 'contrast';
+export type CrossRefConfidenceKind = 'verified_dataset' | 'thematic_suggestion';
+
+export interface BibleCrossReference {
+  id: number;
+  from_book_code: string;
+  from_chapter: number;
+  from_verse: number;
+  to_book_code: string;
+  to_book_name_ar?: string;
+  to_book_name_en?: string;
+  to_chapter: number;
+  to_verse_start: number;
+  to_verse_end: number;
+  relation_kind: CrossRefRelationKind;
+  confidence_kind: CrossRefConfidenceKind;
+  source_name: string;
+  note_ar: string;
+  note_en: string;
+  preview_text?: string;
+}
+
+export interface BibleCommentaryEntry {
+  id: number;
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  language: 'ar' | 'en';
+  title: string;
+  commentary_text: string;
+  source_name: string;
+  author: string;
+  edition: string;
+  license: string;
+  is_scripture: false;
+}
+
+export type BibleDictionaryCategory = 'person' | 'place' | 'term' | 'concept' | 'event';
+
+export interface BibleDictionaryRelatedRef {
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  label_ar: string;
+  label_en: string;
+}
+
+export interface BibleDictionaryEntry {
+  id: number;
+  slug: string;
+  term_ar: string;
+  term_en: string;
+  aliases: string;
+  category: BibleDictionaryCategory;
+  summary_ar: string;
+  summary_en: string;
+  related_refs: BibleDictionaryRelatedRef[];
+  source_name: string;
+  edition: string;
+  license: string;
+}
+
+export type ParallelColumnStatus =
+  | 'ok'
+  | 'missing_translation'
+  | 'missing_book'
+  | 'missing_chapter';
+
+export interface ParallelBibleColumn {
+  translationCode: string;
+  nameAr: string;
+  nameEn: string;
+  language: string;
+  direction: 'rtl' | 'ltr';
+  status: ParallelColumnStatus;
+  statusMessageAr: string;
+  statusMessageEn: string;
+}
+
+export interface ParallelBibleCell {
+  verse: BibleVerse | null;
+  missing: boolean;
+}
+
+export interface ParallelBibleVerseRow {
+  verse: number;
+  cells: Record<string, ParallelBibleCell>;
+}
+
+export interface ParallelBibleResponse {
+  bookCode: string;
+  bookNameAr: string;
+  bookNameEn: string;
+  chapter: number;
+  availableTranslations: BibleTranslation[];
+  requestedTranslations: string[];
+  columns: ParallelBibleColumn[];
+  rows: ParallelBibleVerseRow[];
+}
+
+export interface BibleMeaningSearchHit {
+  verse: BibleVerse;
+  matchKind: 'exact' | 'phrase' | 'semantic';
+  confidence: number;
+  matchReasonAr: string;
+  matchReasonEn: string;
+  matchedConcept?: string;
+}
+
+// --- Worship Workspace, Chord Sheets & Musician Stage (#15, #16, #18, #19, #20) ---
+
+export interface HymnCollection {
+  id: number;
+  name: string;
+  description: string;
+  created_at: string;
+  hymnIds: number[];
+}
+
+export interface HymnChordSheet {
+  id: number;
+  hymn_id: number;
+  format: 'chordpro';
+  content_chordpro: string;
+  bpm: number;
+  time_signature: string;
+  arrangement_notes: string;
+  updated_at: string;
+}
+
+export interface WorshipSetItem {
+  id: number;
+  set_id: number;
+  hymn_id: number;
+  sort_order: number;
+  target_bpm: number;
+  notes: string;
+  hymn_title: string;
+  hymn_title_en?: string;
+  hymn_language: 'ar' | 'cop' | 'en' | 'bilingual';
+  hymn_category: string;
+  has_chord_sheet: boolean;
+  chord_bpm: number;
+}
+
+export interface WorshipSet {
+  id: number;
+  name: string;
+  service_plan_id: number | null;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+  items: WorshipSetItem[];
+}
+
+export interface MusicianStageSetSummaryItem {
+  id: number;
+  hymnId: number;
+  title: string;
+  targetBpm: number;
+  hasChordSheet: boolean;
+  sortOrder: number;
+  notes?: string;
+}
+
+export interface MusicianStageState {
+  activeWorshipSetId: number | null;
+  activeWorshipSetTitle: string;
+  items: MusicianStageSetSummaryItem[];
+  currentItemIndex: number;
+  currentHymnId: number | null;
+  currentHymnTitle: string;
+  nextHymnTitle: string;
+  bpm: number;
+  timeSignature: string;
+  chordSheet: HymnChordSheet | null;
+  cuePreviewMode: 'next3words' | 'nextSection';
+  nextWordsPreview: string;
+  nextSectionLabel: string;
+  nextSectionPreview: string;
+}

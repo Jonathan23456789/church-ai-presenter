@@ -301,7 +301,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={() => setMonitorMode('preview')}
               className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                 monitorMode === 'preview'
-                  ? 'bg-[var(--accent-secondary)] text-white shadow-[var(--shadow-sm)]'
+                  ? 'bg-[var(--accent-secondary-solid)] text-white shadow-[var(--shadow-sm)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -313,7 +313,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={() => setMonitorMode('program')}
               className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                 monitorMode === 'program'
-                  ? 'bg-[var(--semantic-live)] text-white shadow-[var(--shadow-sm)]'
+                  ? 'bg-[var(--semantic-live-solid)] text-white shadow-[var(--shadow-sm)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -335,7 +335,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
           </div>
 
           <div className="inline-flex items-center gap-1.5">
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--semantic-live)] text-white">
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--semantic-live-solid)] text-white">
               PGM
             </span>
             <span className="font-bold text-[var(--text-primary)] truncate max-w-[140px]" data-testid="status-pgm-scene-name">
@@ -346,7 +346,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
           <span className="text-[var(--border-strong)] hidden sm:inline">|</span>
 
           <div className="inline-flex items-center gap-1.5">
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-secondary)] text-white">
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-secondary-solid)] text-white">
               PVW
             </span>
             <span className="font-semibold text-[var(--text-secondary)] truncate max-w-[140px]" data-testid="status-pvw-scene-name">
@@ -469,7 +469,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                   onClick={onEmergencyBlack}
                   disabled={!canSwitchScenes}
                   data-testid="studio-emergency-black"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-bold bg-[var(--semantic-danger)]/12 text-[var(--semantic-danger)] border border-[var(--semantic-danger)]/35 hover:bg-[var(--semantic-danger)] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-bold bg-[var(--semantic-danger)]/12 text-[var(--semantic-danger)] border border-[var(--semantic-danger)]/35 hover:bg-[var(--semantic-danger-solid)] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
                   <span>BLACK</span>
@@ -509,7 +509,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                 onClick={() => onSelectPreviewSource(opt.id)}
                 className={`px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer ${
                   isActive
-                    ? 'bg-[var(--accent-secondary)] text-white'
+                    ? 'bg-[var(--accent-secondary-solid)] text-white'
                     : 'studio-btn-secondary'
                 }`}
               >
@@ -561,7 +561,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               onClick={onTakeTransition}
               disabled={!canSwitchScenes}
               data-testid="studio-take-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[var(--semantic-live)] text-white font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[var(--semantic-live-solid)] text-white font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>TAKE</span>
@@ -614,7 +614,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               type="button"
               onClick={onToggleSlideBlack}
               className={`px-3 py-2 min-h-[44px] rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                state.isBlackScreen ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
+                state.isBlackScreen ? 'bg-[var(--semantic-danger-solid)] text-white' : 'studio-btn-secondary'
               }`}
             >
               {state.isBlackScreen
@@ -773,7 +773,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                       disabled={!canManageRecordings}
                       data-testid="switcher-rec-stop-btn"
                       onClick={onStopRecording}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl bg-[var(--semantic-danger)] text-white text-xs font-bold cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl bg-[var(--semantic-danger-solid)] text-white text-xs font-bold cursor-pointer"
                     >
                       <Square className="w-3.5 h-3.5" />
                       <span>{isAr ? 'إنهاء' : 'Stop'}</span>
@@ -847,12 +847,12 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     {isProgram && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--semantic-live)] text-white">
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--semantic-live-solid)] text-white">
                         PGM
                       </span>
                     )}
                     {isPreview && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-secondary)] text-white">
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-secondary-solid)] text-white">
                         PVW
                       </span>
                     )}

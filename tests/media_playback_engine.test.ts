@@ -210,18 +210,13 @@ test('analyzeMediaUrl rejects YouTube channels honestly and persists playback me
     assert.equal(built.slides[0].compatibilityStatus, 'READY_TO_EMBED');
     assert.equal(built.slides[0].providerContentId, 'aqz-KE-bpKQ');
 
-    const statusRes = await fetch(`${BASE_URL}/api/media/${id}/playback-status`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        compatibilityStatus: 'EMBEDDING_DISABLED',
-        error: { code: 'YOUTUBE_EMBED_DISABLED', providerCode: 101 },
-      }),
-    });
-    assert.equal(statusRes.status, 200);
-    const updated = getMediaById(id)!;
-    assert.equal(updated.compatibility_status, 'EMBEDDING_DISABLED');
-    assert.ok(updated.last_error_json?.includes('YOUTUBE_EMBED_DISABLED'));
+    // Direct isolated DB status round-trip
+    const statusDirect = updateMediaPlaybackStatus(id, {
+      compatibilityStatus: 'EMBEDDING_DISABLED',
+      error: { code: 'YOUTUBE_EMBED_DISABLED', providerCode: 101, titleEn: 'Embed Disabled', titleAr: 'تم تعطيل التضمين', messageEn: 'Embed blocked', messageAr: 'محظور', retryable: false, userActionRequired: true, compatibilityStatus: 'EMBEDDING_DISABLED', suggestedActions: ['open_source'], occurredAt: new Date().toISOString() },
+    })!;
+    assert.equal(statusDirect.compatibility_status, 'EMBEDDING_DISABLED');
+    assert.ok(statusDirect.last_error_json?.includes('YOUTUBE_EMBED_DISABLED'));
 
     // Restore cleanly
     const restored = updateMediaPlaybackStatus(id, {
@@ -232,6 +227,39 @@ test('analyzeMediaUrl rejects YouTube channels honestly and persists playback me
     assert.equal(restored.compatibility_status, 'READY_TO_EMBED');
     assert.ok(restored.last_played_at);
     assert.equal(restored.last_error_json, '');
+
+    // Live HTTP /api/media/:id/playback-status round-trip using a live-uploaded SVG asset
+    const form = new FormData();
+    form.append(
+      'files',
+      new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>'], {
+        type: 'image/svg+xml',
+      }),
+      'playback_status_test.svg'
+    );
+    const upRes = await fetch(`${BASE_URL}/api/media/upload`, { method: 'POST', body: form });
+    assert.equal(upRes.status, 201);
+    const upJson = (await upRes.json()) as { uploaded: Array<{ id: number }> };
+    const liveId = upJson.uploaded[0].id;
+    try {
+      const statusRes = await fetch(`${BASE_URL}/api/media/${liveId}/playback-status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          compatibilityStatus: 'RESTRICTED',
+          error: { code: 'PROVIDER_RESTRICTED', providerCode: 403 },
+        }),
+      });
+      assert.equal(statusRes.status, 200);
+      const fetched = (await (await fetch(`${BASE_URL}/api/media/${liveId}`)).json()) as {
+        compatibility_status: string;
+        last_error_json?: string;
+      };
+      assert.equal(fetched.compatibility_status, 'RESTRICTED');
+      assert.ok(fetched.last_error_json?.includes('PROVIDER_RESTRICTED'));
+    } finally {
+      await fetch(`${BASE_URL}/api/media/${liveId}`, { method: 'DELETE' });
+    }
   } finally {
     deleteMediaItem(id);
   }

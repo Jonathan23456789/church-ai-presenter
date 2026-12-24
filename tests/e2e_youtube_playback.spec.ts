@@ -129,14 +129,40 @@ test.describe('Phase 2: Official YouTube Playback & Embed Recovery', () => {
       expect(switchRes.status()).toBe(200);
       await expect(page.locator('iframe[src*="youtube-nocookie.com"]')).toHaveCount(0, { timeout: 10000 });
 
-      // 6. Return to video -> verify player mounts cleanly again
+      // 6. Return to video -> verify player mounts cleanly again (iframe OR live Error 150 fallback from cloud IP without poisoning DB)
       const returnRes = await request.post(`${BASE_URL}/api/media/${createdMediaId}/present`, {
         data: { slideIndex: 0 },
       });
       expect(returnRes.status()).toBe(200);
-      await expect(page.locator('iframe[src*="youtube-nocookie.com/embed/aqz-KE-bpKQ"]')).toBeVisible({
-        timeout: 15000,
-      });
+      await expect(player).toBeVisible({ timeout: 10000 });
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector('[data-testid="official-embed-player"]');
+          return Number(el?.getAttribute('data-mount-count') || '0') === 1;
+        },
+        null,
+        { timeout: 15000 }
+      );
+      const returnIframe = page.locator('iframe[src*="youtube-nocookie.com/embed/aqz-KE-bpKQ"]');
+      if (afterPlayState === 'BLOCKED') {
+        await page.waitForFunction(
+          () => {
+            const iframeEl = document.querySelector('iframe[src*="youtube-nocookie.com/embed/aqz-KE-bpKQ"]');
+            const fallbackEl = document.querySelector('[data-testid="embed-player-fallback"][data-error-code="YOUTUBE_EMBED_DISABLED"]');
+            return Boolean(iframeEl || fallbackEl);
+          },
+          null,
+          { timeout: 15000 }
+        );
+        const mediaCheckRes = await request.get(`${BASE_URL}/api/media/${createdMediaId}`);
+        expect(mediaCheckRes.status()).toBe(200);
+        const mediaCheck = await mediaCheckRes.json();
+        const dbStatus = mediaCheck.item?.compatibility_status || mediaCheck.compatibility_status;
+        expect(dbStatus).not.toBe('EMBEDDING_DISABLED');
+      } else {
+        await expect(returnIframe).toBeVisible({ timeout: 15000 });
+      }
+      expect(page.frames().some((f) => f.url().startsWith('chrome-error://'))).toBe(false);
 
       // 7. Reset projector to idle
       await request.post(`${BASE_URL}/api/presentation/hide`).catch(() => {});

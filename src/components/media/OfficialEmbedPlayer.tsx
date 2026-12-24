@@ -19,6 +19,7 @@ import {
   OFFICIAL_EMBED_ALLOW_ATTR,
   resolvePlaybackPlan,
 } from '../../shared/playbackEngine';
+import { studioFetch } from '../../utils/studioApi';
 import type {
   MediaCompatibilityStatus,
   MediaPlaybackErrorInfo,
@@ -333,9 +334,8 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
       clearError?: boolean;
     }) => {
       if (!persistStatus || !mediaId) return;
-      fetch(`/api/media/${mediaId}/playback-status`, {
+      studioFetch(`/api/media/${mediaId}/playback-status`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       }).catch(() => {
         // Never break playback UI if telemetry persistence fails
@@ -419,9 +419,19 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
       return;
     }
 
+    if (compatibilityStatus === 'EMBEDDING_DISABLED' && retryCount === 0) {
+      const err =
+        activePlan.provider === 'youtube'
+          ? classifyYouTubeError(101)
+          : classifyGenericMediaError('VIMEO_EMBED_RESTRICTED', activePlan.provider);
+      setErrorInfo(err);
+      emitTelemetry('BLOCKED', { error: err, lastEvent: 'stored_embedding_disabled' });
+      return;
+    }
+
     // Always allow live mounting attempt for YouTube/Vimeo even if a prior session recorded a transient error.
     emitTelemetry('LOADING', { lastEvent: 'loading_started', playerInitialized: false, iframeLoaded: false });
-  }, [sourceIdentityKey, isOnline, emitTelemetry]);
+  }, [sourceIdentityKey, isOnline, emitTelemetry, compatibilityStatus, retryCount]);
 
   // Reset fallback iframe mode only when media source identity (not fallback toggle itself) changes
   const prevMediaCoreKeyRef = useRef<string | null>(null);
@@ -433,6 +443,8 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
     prevMediaCoreKeyRef.current = mediaCoreKey;
   }, [mediaCoreKey]);
 
+  const skipMountForStoredDisable = compatibilityStatus === 'EMBEDDING_DISABLED' && retryCount === 0;
+
   // Official YouTube IFrame Player API lifecycle — strictly keyed by sourceIdentityKey
   useEffect(() => {
     const activePlan = planRef.current;
@@ -441,7 +453,8 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
       !isOnline ||
       !activePlan.embedUrl ||
       !isTrustedEmbedUrl(activePlan.embedUrl) ||
-      usePlainFallbackIframe
+      usePlainFallbackIframe ||
+      skipMountForStoredDisable
     ) {
       return;
     }
@@ -734,7 +747,7 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
       }
       cleanupPlayer();
     };
-  }, [sourceIdentityKey, isOnline, usePlainFallbackIframe, emitTelemetry, setDiagAttr]);
+  }, [sourceIdentityKey, isOnline, usePlainFallbackIframe, skipMountForStoredDisable, emitTelemetry, setDiagAttr]);
 
   // Apply remote playback commands (play/pause/stop/mute/volume/speed/seek) to active YouTube player
   useEffect(() => {
@@ -955,15 +968,17 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
     }
     setRechecking(true);
     try {
-      const res = await fetch(`/api/media/${mediaId}/recheck`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        const nextStatus = data?.item?.compatibility_status || data?.analysis?.compatibilityStatus;
-        if (nextStatus === 'READY_TO_EMBED') {
-          setErrorInfo(null);
-          setRetryCount((c) => c + 1);
-        }
+      const data = await studioFetch<{
+        item?: { compatibility_status?: string };
+        analysis?: { compatibilityStatus?: string };
+      }>(`/api/media/${mediaId}/recheck`, { method: 'POST' });
+      const nextStatus = data?.item?.compatibility_status || data?.analysis?.compatibilityStatus;
+      if (nextStatus === 'READY_TO_EMBED') {
+        setErrorInfo(null);
+        setRetryCount((c) => c + 1);
       }
+    } catch {
+      // ignore transient recheck error
     } finally {
       setRechecking(false);
     }

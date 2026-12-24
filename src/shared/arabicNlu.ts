@@ -500,10 +500,8 @@ export interface ParsedNaturalQuery {
   navSection?: 'live' | 'liveStudio' | 'bibleHymns' | 'presentations' | 'mediaLibrary' | 'settings';
   navSubTab?: string;
   stanzaTarget?: 'chorus' | number;
-  mediaAction?: 'play' | 'pause' | 'stop' | 'replay' | 'seek' | 'volume' | 'mute' | 'unmute' | 'speed' | 'loop';
+  mediaAction?: 'play' | 'pause' | 'stop' | 'replay' | 'seek' | 'volume' | 'mute' | 'unmute' | 'speed';
   mediaTarget?: 'video' | 'audio' | 'hymn';
-  loopEnabled?: boolean;
-  targetDisplay?: 'primary' | 'secondary';
   seekToSec?: number;
   seekDeltaSec?: number;
   seekPercent?: number;
@@ -525,7 +523,7 @@ export interface ParsedNaturalQuery {
  */
 export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
   const raw = (rawQuery || '').trim();
-  const norm = normalizeEgyptianDialect(raw).replace(/[\s.!?؟،؛]+$/g, '').trim();
+  const norm = normalizeEgyptianDialect(raw);
 
   const wantsLiveDisplay = /(اعرض|بث|شغل علي الشاشه|طلع|عرض مباشر|خليها تظهر|خليه يظهر|display|show live|present|go live|project)/i.test(norm);
   const wantsPreviewOnly = /(معاينه|جهز في المعاينه|preview|stage)/i.test(norm);
@@ -1053,19 +1051,15 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 2c. Demonstrative active verse/hymn/suggestion display ("اعرض الآية دي", "اعرضها على الشاشة", "خليها تظهر على الشاشة", "اعرضه على الشاشة التانية")
-  const wantsSecondaryDisplay = /(الشاشه التانيه|الشاشه الثانيه|شاشه تانيه|شاشه ثانيه|secondary screen|second screen|secondary display|second display)/i.test(
-    norm
-  );
+  // 2c. Demonstrative active verse/hymn/suggestion display ("اعرض الآية دي", "اعرضها على الشاشة", "خليها تظهر على الشاشة")
   if (
-    /^(?:اعرض|اعرض لي|طلع|هات|شغل)\s+(?:ال)?(?:ايه|ترنيمه|فيديو)\s+(?:دي|ده|ديه|هذه|الحاليه|الموجوده)(?:\s+(?:علي|على)\s+(?:الشاشه(?:\s+(?:التانيه|الثانيه))?|البروجكتور|شاشه الجمهور))?$|^(?:اعرضها|اعرضه|طلعها|اعرض الايه|اعرض الفيديو)(?:\s+(?:علي|على)\s+(?:الشاشه(?:\s+(?:التانيه|الثانيه))?|البروجكتور|شاشه الجمهور))?$|^(?:خليها|خليه|اجعلها)\s+(?:تظهر|يظهر)\s+(?:علي|على)\s+(?:الشاشه(?:\s+(?:التانيه|الثانيه))?|البروجكتور)$/i.test(
+    /^(?:اعرض|اعرض لي|طلع|هات|شغل)\s+(?:ال)?(?:ايه|ترنيمه)\s+(?:دي|ده|ديه|هذه|الحاليه|الموجوده)|^(?:اعرضها|اعرضه|طلعها|اعرض الايه)(?:\s+(?:علي|على)\s+(?:الشاشه|البروجكتور|شاشه الجمهور))?$|^(?:خليها|خليه|اجعلها)\s+(?:تظهر|يظهر)\s+(?:علي|على)\s+(?:الشاشه|البروجكتور)$/i.test(
       norm
     )
   ) {
     return {
       kind: 'followup_display_active_verse',
       cleanSearchText: raw,
-      targetDisplay: wantsSecondaryDisplay ? 'secondary' : 'primary',
       wantsLiveDisplay: true,
       wantsPreviewOnly: false,
       wantsAddToPlaylist: false,
@@ -1183,7 +1177,6 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
         cleanSearchText: raw,
         extractedUrl: candidateUrl,
         mediaTarget: 'video',
-        targetDisplay: wantsSecondaryDisplay ? 'secondary' : 'primary',
         wantsLiveDisplay: wantsLiveDisplay && !wantsPreviewOnly,
         wantsPreviewOnly: wantsPreviewOnly || explicitInspectOnly || !wantsLiveDisplay,
         wantsAddToPlaylist,
@@ -1195,7 +1188,7 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
 
   // 3c. Video playback state / progress reporting queries
   if (
-    /(الفيديو واصل لفين|واصل لفين|وصلنا لفين|بيشتغل ولا واقف|الفيديو شغال|شغال ولا واقف|مدته قد ايه|مده الفيديو|الوقت الحالي للفيديو|كم باقي|باقي قد ايه|حاله الفيديو|حاله التشغيل|what(?:\s*s|'s|\s+is)?\s+playing|playback status|playback state|video status|current time|how long is the video|where is the video)/i.test(
+    /(الفيديو واصل لفين|واصل لفين|وصلنا لفين|بيشتغل ولا واقف|الفيديو شغال|شغال ولا واقف|مدته قد ايه|مده الفيديو|الوقت الحالي للفيديو|كم باقي|باقي قد ايه|حاله الفيديو|حاله التشغيل|what(?:'s| is) playing|playback status|playback state|video status|current time|how long is the video|where is the video)/i.test(
       norm
     )
   ) {
@@ -1265,28 +1258,9 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
     };
   }
 
-  // 4b. Absolute seek / timestamp / percent ("روح لدقيقة 1:30", "seek to 2:15", "go to 50%", "روح لنص الفيديو")
-  if (
-    /(روح\s+(?:ل|لي|الي)?\s*(?:نص|نصف)\s+الفيديو|نط\s+ل(?:نص|نصف)\s+الفيديو|\b(?:go|seek|jump)\s+to\s+(?:half|middle|midpoint)(?:\s+of\s+(?:the\s+)?video)?\b)/i.test(
-      norm
-    )
-  ) {
-    return {
-      kind: 'media_playback_control',
-      cleanSearchText: raw,
-      mediaAction: 'seek',
-      mediaTarget: 'video',
-      seekPercent: 50,
-      wantsLiveDisplay: false,
-      wantsPreviewOnly: false,
-      wantsAddToPlaylist: false,
-      isDestructive: false,
-      confidence: 0.93,
-    };
-  }
-  const hasPercentInRaw = /\d+\s*[%٪]/.test(raw);
-  if (/(روح لدقيق|روح ل|انتقل الي|نط ل|وصل ل|عنده|\bseek to\b|\bjump to\b|\bgo to\b)/i.test(norm) && (hasPercentInRaw || /(\d+:\d+|\d+\s*(ثاني|دقيق|sec|min))/i.test(norm))) {
-    const pctMatch = raw.match(/(\d+(?:\.\d+)?)\s*[%٪]/);
+  // 4b. Absolute seek / timestamp / percent ("روح لدقيقة 1:30", "seek to 2:15", "go to 50%")
+  if (/(روح لدقيق|روح ل|انتقل الي|نط ل|وصل ل|عنده|\bseek to\b|\bjump to\b|\bgo to\b)/i.test(norm) && /(\d+:\d+|\d+\s*%|\d+\s*(ثاني|دقيق|sec|min))/i.test(norm)) {
+    const pctMatch = norm.match(/(\d+(?:\.\d+)?)\s*%/);
     if (pctMatch) {
       return {
         kind: 'media_playback_control',
@@ -1320,7 +1294,7 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
 
   // 4c. Volume & Mute (skip studio mic commands which are handled by studio_scene_control)
   const isStudioMic = /(مايك|ميكروفون|mic\b|microphone)/i.test(norm);
-  if (!isStudioMic && /(وطي الصوت|علي الصوت|ارفع الصوت|اخفض الصوت|خلي الصوت|اجعل الصوت|الصوت للنص|الصوت علي|الصوت\s+\d+|مستوي الصوت|درجه الصوت|اكتم الصوت|اكتم|شيل الكتم|فك الكتم|الغاء الكتم|الغي الكتم|\bvolume\b|\bturn down\b|\bturn up\b|\blouder\b|\bquieter\b|\bmute\b|\bunmute\b)/i.test(norm)) {
+  if (!isStudioMic && /(وطي الصوت|علي الصوت|ارفع الصوت|اخفض الصوت|الصوت للنص|الصوت علي|مستوي الصوت|درجه الصوت|اكتم الصوت|اكتم|شيل الكتم|فك الكتم|الغاء الكتم|الغي الكتم|\bvolume\b|\bturn down\b|\bturn up\b|\blouder\b|\bquieter\b|\bmute\b|\bunmute\b)/i.test(norm)) {
     if (/(شيل الكتم|فك الكتم|الغاء الكتم|الغي الكتم|\bunmute\b)/i.test(norm)) {
       return {
         kind: 'media_playback_control',
@@ -1453,23 +1427,6 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
       wantsAddToPlaylist: false,
       isDestructive: false,
       confidence: 0.9,
-    };
-  }
-
-  // 4d2. Loop toggle ("شغل التكرار", "وقف التكرار", "enable loop", "turn loop off")
-  if (/(?:شغل|فعل|افتح|وقف|اقفل|الغي|ابطل|عطل)\s+(?:ال)?تكرار|خلي\s+(?:ال)?فيديو\s+يتكرر|\b(?:enable|disable|turn\s+on|turn\s+off|toggle)\s+loop\b|^(?:loop\s+(?:on|off)|repeat\s+video)$/i.test(norm)) {
-    const disable = /(وقف|اقفل|الغي|ابطل|عطل|\bdisable\b|\bturn\s+off\b|\bloop\s+off\b)/i.test(norm);
-    return {
-      kind: 'media_playback_control',
-      cleanSearchText: raw,
-      mediaAction: 'loop',
-      mediaTarget: 'video',
-      loopEnabled: !disable,
-      wantsLiveDisplay: false,
-      wantsPreviewOnly: false,
-      wantsAddToPlaylist: false,
-      isDestructive: false,
-      confidence: 0.94,
     };
   }
 

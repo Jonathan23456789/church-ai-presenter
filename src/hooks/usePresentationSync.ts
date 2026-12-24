@@ -202,9 +202,18 @@ export function requestProjectorFullscreen(
 
 export function openStageWindow(options?: {
   display?: DetectedDisplayInfo | null;
+  mode?: 'speaker' | 'musician';
 }): Window | null {
+  const targetPath = options?.mode === 'musician' ? '/stage?mode=musician' : '/stage';
   const existing = projectorWindows.stage;
   if (existing && !existing.closed) {
+    try {
+      if (existing.location && !existing.location.href.endsWith(targetPath)) {
+        existing.location.href = targetPath;
+      }
+    } catch {
+      // ignore cross-context location read
+    }
     existing.focus();
     return existing;
   }
@@ -220,7 +229,7 @@ export function openStageWindow(options?: {
     'location=no',
     'status=no',
   ].join(',');
-  const win = window.open('/stage', 'ChurchStageDisplay', features);
+  const win = window.open(targetPath, 'ChurchStageDisplay', features);
   if (win) {
     projectorWindows.stage = win;
   }
@@ -244,6 +253,10 @@ export function usePresentationSync(
   const [providerStatuses, setProviderStatuses] = useState<Record<string, ProviderStatusInfo>>({});
   const [liveUniversalSearch, setLiveUniversalSearch] = useState<UniversalSearchResponse | null>(null);
   const [aiStatus, setAiStatus] = useState<AiRequestStatus | null>(null);
+  const [visualSync, setVisualSync] = useState<{
+    ambientBackground?: unknown;
+    calibration?: unknown;
+  } | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const bcRef = useRef<BroadcastChannel | null>(null);
@@ -305,6 +318,11 @@ export function usePresentationSync(
           if (!active || !ev.data) return;
           if (ev.data.type === 'state:sync' && ev.data.state) {
             applyIncomingState(ev.data.state as PresentationState, 'bc');
+          } else if (ev.data.type === 'visual:sync') {
+            setVisualSync({
+              ambientBackground: ev.data.ambientBackground,
+              calibration: ev.data.calibration,
+            });
           } else if (ev.data.type === 'projector:command' && role === 'projector') {
             commandHandlerRef.current?.(ev.data.command);
           }
@@ -347,6 +365,11 @@ export function usePresentationSync(
             setLiveUniversalSearch(msg.response as UniversalSearchResponse);
           } else if (msg.type === 'ai:status' && msg.aiStatus) {
             setAiStatus(msg.aiStatus as AiRequestStatus);
+          } else if (msg.type === 'visual:sync') {
+            setVisualSync({
+              ambientBackground: msg.ambientBackground,
+              calibration: msg.calibration,
+            });
           } else if (msg.type === 'error') {
             setAuthError(msg.message || 'Connection rejected');
           }
@@ -427,5 +450,6 @@ export function usePresentationSync(
     providerStatuses,
     liveUniversalSearch,
     aiStatus,
+    visualSync,
   };
 }

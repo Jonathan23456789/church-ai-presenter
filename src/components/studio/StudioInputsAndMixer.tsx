@@ -123,7 +123,7 @@ export const StudioInputsAndMixer: React.FC<StudioInputsAndMixerProps> = ({
               disabled={!canManageInputs}
               onClick={onToggleScreenShare}
               className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50 ${
-                screenActive ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
+                screenActive ? 'bg-[var(--semantic-danger-solid)] text-white' : 'studio-btn-secondary'
               }`}
             >
               <MonitorUp className="w-3.5 h-3.5" />
@@ -187,7 +187,7 @@ export const StudioInputsAndMixer: React.FC<StudioInputsAndMixerProps> = ({
                   onClick={() => onToggleCameraSlot(cam.id)}
                   data-testid={`studio-toggle-${cam.id}`}
                   className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50 ${
-                    cam.active ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-primary'
+                    cam.active ? 'bg-[var(--semantic-danger-solid)] text-white' : 'studio-btn-primary'
                   }`}
                 >
                   {cam.active ? <Square className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
@@ -200,7 +200,7 @@ export const StudioInputsAndMixer: React.FC<StudioInputsAndMixerProps> = ({
                   onClick={() => onToggleSyntheticCameraSlot(cam.id)}
                   data-testid={`studio-toggle-test-${cam.id}`}
                   className={`inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[44px] rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50 ${
-                    cam.synthetic ? 'bg-[var(--accent-secondary)] text-white' : 'studio-btn-secondary'
+                    cam.synthetic ? 'bg-[var(--accent-secondary-solid)] text-white' : 'studio-btn-secondary'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />

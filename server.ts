@@ -3,15 +3,16 @@ import http from 'node:http';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket as WsWebSocket } from 'ws';
 import QRCode from 'qrcode';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
-import { closeDb, getDbPath, getDb, replaceDatabaseFile } from './server/db';
+import { getDbPath, getDb, replaceDatabaseFile } from './server/db';
 import {
   addVerseToCollection,
   createVerseCollection,
@@ -28,10 +29,22 @@ import {
   toggleFavorite,
 } from './server/bibleService';
 import {
+  createCustomReadingPlan,
+  getBibleReadingPlan,
+  getCrossReferencesForPassage,
+  getParallelBibleChapter,
+  listBibleReadingPlans,
+  listCommentaries,
+  listDictionaryEntries,
+  searchBibleByMeaning,
+  toggleReadingPlanEntryComplete,
+} from './server/bibleStudyService';
+import {
   addHymnToCollection,
   createHymn,
   createHymnCollection,
   deleteHymn,
+  deleteHymnCollection,
   exportHymns,
   getHymnById,
   getHymnCategories,
@@ -41,10 +54,25 @@ import {
   importHymnsFromContent,
   listHymnCollections,
   listHymns,
+  removeHymnFromCollection,
+  reorderHymnCollectionItems,
   toggleHymnFavorite,
   updateHymn,
+  updateHymnCollection,
   updateHymnSlides,
 } from './server/hymnService';
+import {
+  createWorshipSet,
+  deleteHymnChordSheet,
+  deleteWorshipSet,
+  getHymnChordSheet,
+  getWorshipSetById,
+  listHymnIdsWithChordSheets,
+  listWorshipSets,
+  reorderWorshipSetItems,
+  updateWorshipSet,
+  upsertHymnChordSheet,
+} from './server/worshipService';
 import { importHymnsFromUploadedFile } from './server/verseviewImporter';
 import {
   extractHymnFromPageUrl,
@@ -103,7 +131,9 @@ import {
 
 import { runUnifiedSmartSearch } from './server/smartSearchService';
 import {
+  acknowledgeSpeakerHandoff,
   activatePlaylistCue,
+  activateWorshipSet,
   addPlaylistCue,
   applyPresentationTemplateToLive,
   applyVoiceIntentResult,
@@ -117,9 +147,16 @@ import {
   confirmSuggestion,
   controlLiveVideo,
   controlStageTimer,
+  dismissServiceCue,
   dismissSuggestion,
+  duplicatePlaylistCue,
   editLiveSlideText,
   editPreviewSlideText,
+  emergencyBlackoutStop,
+  emergencyInsertUnscheduled,
+  emergencyJumpToCue,
+  emergencyReturnToInterrupted,
+  emergencySkipCurrent,
   getAIActionHistory,
   getActiveUniversalResult,
   getAllSettings,
@@ -127,6 +164,7 @@ import {
   getPresentationHistory,
   getProjectorSafeState,
   getRecentTranscripts,
+  getRecoverySessionInfo,
   getSetting,
   getState,
   goToPreviewSlideIndex,
@@ -147,16 +185,24 @@ import {
   previewHymn,
   previewMediaItem,
   queueUniversalSuggestions,
+  queueWorshipSetToService,
   refreshLiveHymnIfActive,
+  refreshMusicianChordSheetIfActive,
   regeneratePairingCode,
   registerSocket,
   removePlaylistCue,
+  resolvePendingRecoverySession,
   saveActiveUniversalHymnToLibrary,
   sendPreviewLive,
   sendPreviewToSecondary,
   setActiveUniversalResult,
   setLastUniversalSearch,
+  setMusicianStageCueMode,
   setSlideTransitionOverride,
+  stepWorshipSet,
+  togglePlaylistCueSkipped,
+  triggerServiceCue,
+  triggerSpeakerHandoff,
   unregisterSocket,
   updateDisplayConfig,
   updatePresentationControls,
@@ -167,6 +213,11 @@ import {
   verifyPairingCode,
 } from './server/presentationState';
 import {
+  deleteLiveServiceNote,
+  listLiveServiceNotes,
+  upsertLiveServiceNote,
+} from './server/serviceFlowService';
+import {
   addChurchMember,
   buildAnnouncementSlide,
   createAnnouncement,
@@ -174,6 +225,7 @@ import {
   createCalendarEvent,
   createPresentationTemplate,
   deleteAnnouncement,
+  deleteBackupSnapshot,
   deleteCalendarEvent,
   deletePresentationTemplate,
   deleteServicePlanV2,
@@ -272,6 +324,17 @@ import { listProviderCapabilities } from './server/mediaImport/registry';
 import { createSlidingWindowRateLimiter } from './server/mediaImport/safeNetwork';
 import { decodeUploadedFilename } from './src/shared/mediaUtils';
 import { createBroadcastWebSocketServer, registerStudioRoutes } from './server/studioRoutes';
+import { registerProductionOsRoutes } from './server/productionOsRoutes';
+import { registerRoadmap52Routes } from './server/roadmap52Routes';
+import { registerEcosystemRoutes } from './server/ecosystemRoutes';
+import {
+  ensureAutoSessionCookieOnDocument,
+  getStudioSessionFromRequest,
+  isSameOriginOrTrustedLocal,
+  verifyCsrfForMutation,
+} from './server/studioSessionService';
+import { logStructuredError } from './server/reliabilityService';
+import { recordApiRequestMetric } from './server/deviceReliabilityService';
 import type {
   AIMode,
   AudioFeaturePayload,
@@ -283,7 +346,6 @@ import type {
 
 const execFileAsync = promisify(execFile);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
-const dbUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024 } });
 const mediaTmpDir = path.join(os.tmpdir(), 'church-ai-presenter-media-uploads');
 fs.mkdirSync(mediaTmpDir, { recursive: true });
 const mediaUpload = multer({
@@ -320,6 +382,7 @@ async function startServer() {
   }
 
   const app = express();
+  app.disable('x-powered-by');
   const frameSrcAllowlist = [
     "'self'",
     'https://www.youtube-nocookie.com',
@@ -340,6 +403,26 @@ async function startServer() {
     // Enforce an explicit CSP frame-src allowlist on page/HTML responses without overriding strict download/SVG endpoint CSP.
     if (!req.path.startsWith('/api/')) {
       res.setHeader('Content-Security-Policy', `frame-src ${frameSrcAllowlist};`);
+      // Automatically establish a trusted server-issued HttpOnly studio session on first app load (no login/PIN/password).
+      if (
+        req.method === 'GET' &&
+        !req.path.startsWith('/ws') &&
+        !req.path.startsWith('/assets/') &&
+        !req.path.startsWith('/@') &&
+        !req.path.startsWith('/src/') &&
+        !req.path.startsWith('/node_modules/') &&
+        String(req.headers.accept || '').includes('text/html')
+      ) {
+        ensureAutoSessionCookieOnDocument(req, res);
+      }
+    }
+    if (req.path.startsWith('/api/')) {
+      const reqStart = performance.now();
+      res.on('finish', () => {
+        if (req.path !== '/api/system/performance') {
+          recordApiRequestMetric(performance.now() - reqStart, res.statusCode);
+        }
+      });
     }
     next();
   });
@@ -347,16 +430,32 @@ async function startServer() {
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
   const broadcastWss = createBroadcastWebSocketServer();
 
   server.on('upgrade', (request, socket, head) => {
     const pathname = new URL(request.url || '/', 'http://localhost').pathname;
     if (pathname === '/ws') {
+      if (!isSameOriginOrTrustedLocal(request)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       wss.handleUpgrade(request, socket, head, (ws) => {
         wss.emit('connection', ws, request);
       });
     } else if (pathname === '/ws/broadcast') {
+      if (!isSameOriginOrTrustedLocal(request)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const studioSession = getStudioSessionFromRequest(request);
+      if (!studioSession) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       broadcastWss.handleUpgrade(request, socket, head, (ws) => {
         broadcastWss.emit('connection', ws, request);
       });
@@ -364,6 +463,8 @@ async function startServer() {
       socket.destroy();
     }
   });
+
+  const ecosystemSocketMeta = new Map<WsWebSocket, { role: string; room: string }>();
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', 'http://localhost');
@@ -376,6 +477,7 @@ async function startServer() {
         : roleParam === 'stage'
         ? 'stage'
         : 'operator';
+    const roomParam = (url.searchParams.get('room') || 'main-sanctuary').trim().toLowerCase().slice(0, 48) || 'main-sanctuary';
 
     if (role === 'remote') {
       const code = url.searchParams.get('code') || '';
@@ -388,6 +490,10 @@ async function startServer() {
 
     const deviceName = url.searchParams.get('device') || (role === 'remote' ? 'Mobile Phone' : role);
     const meta = registerSocket(ws, role, deviceName);
+    ecosystemSocketMeta.set(ws, { role, room: roomParam });
+    ws.on('close', () => {
+      ecosystemSocketMeta.delete(ws);
+    });
 
     ws.on('message', (rawData) => {
       try {
@@ -398,7 +504,12 @@ async function startServer() {
           (msg.type === 'slide:next' || msg.type === 'slide:prev' || msg.type === 'controls:update' || msg.type === 'video:telemetry');
         const isStageControl =
           role === 'stage' &&
-          (msg.type === 'slide:next' || msg.type === 'slide:prev' || msg.type === 'stage:timer');
+          (msg.type === 'slide:next' ||
+            msg.type === 'slide:prev' ||
+            msg.type === 'stage:timer' ||
+            msg.type === 'stage:handoff_ack' ||
+            msg.type === 'stage:musician_step' ||
+            msg.type === 'stage:musician_cue_mode');
 
         if (!isControlCapable && !isProjectorBoothShortcut && !isStageControl) {
           ws.send(JSON.stringify({ type: 'error', message: `Forbidden: "${role}" socket cannot dispatch "${String(msg.type || 'unknown')}"` }));
@@ -418,7 +529,16 @@ async function startServer() {
         else if (msg.type === 'preview:clear') clearPreview();
         else if (msg.type === 'stage:timer' && msg.payload) controlStageTimer(msg.payload);
         else if (msg.type === 'stage:update' && msg.payload) updateStageDisplayState(msg.payload);
-        else if (msg.type === 'projector:command' && msg.payload?.command) {
+        else if (msg.type === 'stage:handoff_ack') acknowledgeSpeakerHandoff();
+        else if (msg.type === 'stage:musician_step' && msg.payload) {
+          try {
+            stepWorshipSet(msg.payload);
+          } catch {
+            // ignore if no active worship set
+          }
+        } else if (msg.type === 'stage:musician_cue_mode' && msg.payload?.cuePreviewMode) {
+          setMusicianStageCueMode(msg.payload.cuePreviewMode);
+        } else if (msg.type === 'projector:command' && msg.payload?.command) {
           broadcastProjectorCommand(msg.payload.command, msg.payload);
         }
       } catch {
@@ -461,11 +581,42 @@ async function startServer() {
       res.status(404).json({ error: 'Database file not found' });
       return;
     }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.download(dbPath, `church_presenter_backup_${new Date().toISOString().slice(0, 10)}.db`);
+    const downloadName = `church_presenter_backup_${new Date().toISOString().slice(0, 10)}.db`;
+    const tmpSnapPath = path.join(
+      os.tmpdir(),
+      `churchly_download_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`
+    );
+    const cleanup = () => {
+      try {
+        if (fs.existsSync(tmpSnapPath)) fs.unlinkSync(tmpSnapPath);
+      } catch {
+        // ignore temp file cleanup error
+      }
+    };
+    try {
+      // VACUUM INTO creates a standalone, WAL-checkpointed consistent SQLite backup copy
+      getDb().exec(`VACUUM INTO '${tmpSnapPath.replace(/'/g, "''")}'`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.on('close', cleanup);
+      res.download(tmpSnapPath, downloadName, () => cleanup());
+    } catch {
+      cleanup();
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.download(dbPath, downloadName);
+    }
   });
 
-  app.post('/api/database/restore', dbUpload.single('database'), (req, res) => {
+  app.post('/api/database/restore', upload.single('database'), (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Valid server-issued studio session required' });
+      return;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token' });
+      return;
+    }
     try {
       if (!req.file || !req.file.buffer || req.file.buffer.length < 1024) {
         res.status(400).json({ error: 'Valid SQLite .db file is required' });
@@ -577,6 +728,86 @@ async function startServer() {
     res.json(listRecentBibleUsage(limit));
   });
 
+  app.get('/api/bible/parallel', (req, res) => {
+    const rawTranslations = String(req.query.translations || 'SVD,WEB');
+    const translations = rawTranslations
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const bookCode = String(req.query.book || 'JHN').toUpperCase();
+    const chapter = Math.max(1, parseInt(String(req.query.chapter || '1'), 10) || 1);
+    res.json(getParallelBibleChapter({ translations, bookCode, chapter }));
+  });
+
+  app.get('/api/bible/search-meaning', (req, res) => {
+    const q = String(req.query.q || '').trim();
+    const translation = (req.query.translation === 'WEB' ? 'WEB' : 'SVD') as BibleTranslationCode;
+    const limit = Math.min(60, Math.max(1, parseInt(String(req.query.limit || '24'), 10) || 24));
+    res.json(searchBibleByMeaning({ query: q, translation, limit }));
+  });
+
+  app.get('/api/bible/reading-plans', (_req, res) => {
+    res.json(listBibleReadingPlans());
+  });
+
+  app.get('/api/bible/reading-plans/:id', (req, res) => {
+    const plan = getBibleReadingPlan(Number(req.params.id));
+    if (!plan) {
+      res.status(404).json({ error: 'Reading plan not found' });
+      return;
+    }
+    res.json(plan);
+  });
+
+  app.post('/api/bible/reading-plans', (req, res) => {
+    try {
+      const plan = createCustomReadingPlan(req.body || {});
+      res.status(201).json(plan);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/bible/reading-plans/entries/:entryId/toggle', (req, res) => {
+    try {
+      const completed =
+        typeof req.body?.completed === 'boolean' ? Boolean(req.body.completed) : undefined;
+      res.json(toggleReadingPlanEntryComplete(Number(req.params.entryId), completed));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/bible/cross-references', (req, res) => {
+    const bookCode = String(req.query.book || 'JHN').toUpperCase();
+    const chapter = Math.max(1, parseInt(String(req.query.chapter || '1'), 10) || 1);
+    const verse = req.query.verse ? Math.max(1, parseInt(String(req.query.verse), 10) || 1) : undefined;
+    const translation = (req.query.translation === 'WEB' ? 'WEB' : 'SVD') as BibleTranslationCode;
+    res.json(getCrossReferencesForPassage({ bookCode, chapter, verse, translation }));
+  });
+
+  app.get('/api/bible/commentaries', (req, res) => {
+    const bookCode = req.query.book ? String(req.query.book).toUpperCase() : undefined;
+    const chapter = req.query.chapter ? Math.max(1, parseInt(String(req.query.chapter), 10) || 1) : undefined;
+    const verse = req.query.verse ? Math.max(1, parseInt(String(req.query.verse), 10) || 1) : undefined;
+    const q = req.query.q ? String(req.query.q) : undefined;
+    const language =
+      req.query.language === 'ar' || req.query.language === 'en' ? req.query.language : 'all';
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const pageSize = Math.min(50, Math.max(1, parseInt(String(req.query.pageSize || '20'), 10) || 20));
+    res.json(listCommentaries({ bookCode, chapter, verse, q, language, page, pageSize }));
+  });
+
+  app.get('/api/bible/dictionary', (req, res) => {
+    const q = req.query.q ? String(req.query.q) : undefined;
+    const category = req.query.category
+      ? (String(req.query.category) as 'person' | 'place' | 'term' | 'concept' | 'event' | 'all')
+      : 'all';
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const pageSize = Math.min(60, Math.max(1, parseInt(String(req.query.pageSize || '24'), 10) || 24));
+    res.json(listDictionaryEntries({ q, category, page, pageSize }));
+  });
+
   // --- Hymns API ---
   app.get('/api/hymns', (req, res) => {
     const favFlag =
@@ -620,18 +851,168 @@ async function startServer() {
   });
 
   app.post('/api/hymns/collections', (req, res) => {
-    const { name, description = '' } = req.body || {};
-    if (!name) {
-      res.status(400).json({ error: 'Collection name is required' });
-      return;
+    try {
+      const { name, description = '' } = req.body || {};
+      if (!name || !String(name).trim()) {
+        res.status(400).json({ error: 'Collection name is required' });
+        return;
+      }
+      res.status(201).json(createHymnCollection(String(name), String(description)));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
     }
-    res.json(createHymnCollection(String(name), String(description)));
+  });
+
+  app.patch('/api/hymns/collections/:id', (req, res) => {
+    try {
+      const { name, description = '' } = req.body || {};
+      res.json(updateHymnCollection(Number(req.params.id), String(name || ''), String(description || '')));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/hymns/collections/:id', (req, res) => {
+    deleteHymnCollection(Number(req.params.id));
+    res.json({ ok: true });
   });
 
   app.post('/api/hymns/collections/:id/items', (req, res) => {
     const collectionId = Number(req.params.id);
     const { hymnId } = req.body || {};
     res.json(addHymnToCollection(collectionId, Number(hymnId)));
+  });
+
+  app.delete('/api/hymns/collections/:id/items/:hymnId', (req, res) => {
+    res.json(removeHymnFromCollection(Number(req.params.id), Number(req.params.hymnId)));
+  });
+
+  app.put('/api/hymns/collections/:id/reorder', (req, res) => {
+    const orderedHymnIds = Array.isArray(req.body?.orderedHymnIds)
+      ? req.body.orderedHymnIds.map(Number).filter(Number.isFinite)
+      : [];
+    res.json(reorderHymnCollectionItems(Number(req.params.id), orderedHymnIds));
+  });
+
+  // --- Chord Sheets API (#18 — Private Musician Data, Never on Audience Projector) ---
+  app.get('/api/hymns/chord-sheets/index', (_req, res) => {
+    res.json({ hymnIds: listHymnIdsWithChordSheets() });
+  });
+
+  app.get('/api/hymns/:id/chords', (req, res) => {
+    const hymnId = Number(req.params.id);
+    const sheet = getHymnChordSheet(hymnId);
+    res.json({ sheet });
+  });
+
+  app.put('/api/hymns/:id/chords', (req, res) => {
+    try {
+      const hymnId = Number(req.params.id);
+      const { contentChordpro = '', bpm = 0, timeSignature = '4/4', arrangementNotes = '' } = req.body || {};
+      const result = upsertHymnChordSheet({
+        hymnId,
+        contentChordpro: String(contentChordpro),
+        bpm: Number(bpm || 0),
+        timeSignature: String(timeSignature || '4/4'),
+        arrangementNotes: String(arrangementNotes || ''),
+      });
+      refreshMusicianChordSheetIfActive();
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/hymns/:id/chords', (req, res) => {
+    const hymnId = Number(req.params.id);
+    const deleted = deleteHymnChordSheet(hymnId);
+    refreshMusicianChordSheetIfActive();
+    res.json({ ok: deleted });
+  });
+
+  // --- Worship Set Builder API (#20) ---
+  app.get('/api/worship-sets', (_req, res) => {
+    res.json(listWorshipSets());
+  });
+
+  app.get('/api/worship-sets/:id', (req, res) => {
+    const item = getWorshipSetById(Number(req.params.id));
+    if (!item) {
+      res.status(404).json({ error: 'Worship set not found' });
+      return;
+    }
+    res.json(item);
+  });
+
+  app.post('/api/worship-sets', (req, res) => {
+    try {
+      const { name, notes, servicePlanId, items } = req.body || {};
+      const created = createWorshipSet({
+        name: String(name || ''),
+        notes: typeof notes === 'string' ? notes : '',
+        servicePlanId: servicePlanId ? Number(servicePlanId) : null,
+        items: Array.isArray(items) ? items : [],
+      });
+      res.status(201).json(created);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.put('/api/worship-sets/:id', (req, res) => {
+    try {
+      const { name, notes, servicePlanId, items } = req.body || {};
+      const updated = updateWorshipSet(Number(req.params.id), {
+        name: typeof name === 'string' ? name : undefined,
+        notes: typeof notes === 'string' ? notes : undefined,
+        servicePlanId: servicePlanId !== undefined ? (servicePlanId ? Number(servicePlanId) : null) : undefined,
+        items: Array.isArray(items) ? items : undefined,
+      });
+      refreshMusicianChordSheetIfActive();
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.put('/api/worship-sets/:id/reorder', (req, res) => {
+    try {
+      const orderedItemIds = Array.isArray(req.body?.orderedItemIds)
+        ? req.body.orderedItemIds.map(Number).filter(Number.isFinite)
+        : [];
+      const updated = reorderWorshipSetItems(Number(req.params.id), orderedItemIds);
+      refreshMusicianChordSheetIfActive();
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/worship-sets/:id', (req, res) => {
+    deleteWorshipSet(Number(req.params.id));
+    refreshMusicianChordSheetIfActive();
+    res.json({ ok: true });
+  });
+
+  app.post('/api/worship-sets/:id/activate', (req, res) => {
+    try {
+      const setId = Number(req.params.id);
+      const startIndex = Number(req.body?.startIndex || 0);
+      const presentHymnLive = req.body?.presentHymnLive !== false;
+      res.json(activateWorshipSet(setId, { startIndex, presentHymnLive }));
+    } catch (err) {
+      res.status(404).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/worship-sets/:id/queue', (req, res) => {
+    try {
+      const setId = Number(req.params.id);
+      const confirm = req.body?.confirm === true;
+      res.json(queueWorshipSetToService(setId, { confirm }));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
   });
 
   app.get('/api/hymns/export', (req, res) => {
@@ -946,7 +1327,7 @@ async function startServer() {
         folderId: Number.isFinite(folderId as number) ? folderId : null,
         preferEmbed: Boolean(body.preferEmbed),
         allowDuplicate: Boolean(body.allowDuplicate),
-        requestedBy: String(req.headers['x-studio-role'] || 'operator'),
+        requestedBy: getStudioSessionFromRequest(req)?.role || 'operator',
       });
 
       if (outcome.job.status === 'failed') {
@@ -1238,7 +1619,11 @@ async function startServer() {
     }
   });
 
-  app.get('/api/media/:id', (req, res) => {
+  app.get('/api/media/:id', (req, res, next) => {
+    if (req.params.id === 'health-scan') {
+      next();
+      return;
+    }
     const item = getMediaById(Number(req.params.id));
     if (!item) {
       res.status(404).json({ error: 'Media item not found' });
@@ -1983,6 +2368,13 @@ async function startServer() {
           subtitle: body.subtitle ? String(body.subtitle) : undefined,
           hymnId: body.hymnId ? Number(body.hymnId) : undefined,
           mediaId: body.mediaId ? Number(body.mediaId) : undefined,
+          announcementId: body.announcementId ? Number(body.announcementId) : undefined,
+          sectionType: body.sectionType,
+          durationSec: typeof body.durationSec === 'number' ? body.durationSec : undefined,
+          speakerName: body.speakerName ? String(body.speakerName) : undefined,
+          cueNote: body.cueNote ? String(body.cueNote) : undefined,
+          cueKind: body.cueKind,
+          skipped: Boolean(body.skipped),
           bibleRef: body.bibleRef,
           customSlide: body.customSlide,
         })
@@ -1996,6 +2388,23 @@ async function startServer() {
     try {
       const target = req.body?.target === 'preview' ? 'preview' : 'live';
       res.json(activatePlaylistCue(req.params.id, target));
+    } catch (err) {
+      res.status(404).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/presentation/playlist/:id/duplicate', (req, res) => {
+    try {
+      res.json(duplicatePlaylistCue(req.params.id));
+    } catch (err) {
+      res.status(404).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/presentation/playlist/:id/skip', (req, res) => {
+    try {
+      const skipped = typeof req.body?.skipped === 'boolean' ? req.body.skipped : undefined;
+      res.json(togglePlaylistCueSkipped(req.params.id, skipped));
     } catch (err) {
       res.status(404).json({ error: (err as Error).message });
     }
@@ -2978,6 +3387,159 @@ async function startServer() {
     }
   });
 
+  app.post('/api/stage/handoff/ack', (_req, res) => {
+    res.json(acknowledgeSpeakerHandoff());
+  });
+
+  app.post('/api/stage/musician/mode', (req, res) => {
+    const mode = req.body?.cuePreviewMode === 'nextSection' ? 'nextSection' : 'next3words';
+    res.json(setMusicianStageCueMode(mode));
+  });
+
+  app.post('/api/stage/musician/step', (req, res) => {
+    try {
+      const { delta, index, present } = req.body || {};
+      res.json(
+        stepWorshipSet({
+          delta: typeof delta === 'number' ? delta : undefined,
+          index: typeof index === 'number' ? index : undefined,
+          present: typeof present === 'boolean' ? present : true,
+        })
+      );
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to step worship set' });
+    }
+  });
+
+  // --- Service Flow Cues (#3), Speaker Handoff (#4), Emergency Control (#5), Live Notes (#6), Recovery (#7) ---
+  app.get('/api/service-flow/cues', (_req, res) => {
+    res.json(getState().serviceCues || []);
+  });
+
+  app.post('/api/service-flow/cues', (req, res) => {
+    try {
+      const { segmentId, title, note, cueKind, targetTimeOffsetSec } = req.body || {};
+      if (!title || !String(title).trim()) {
+        res.status(400).json({ error: 'Cue title is required' });
+        return;
+      }
+      res.status(201).json(triggerServiceCue({ segmentId, title, note, cueKind, targetTimeOffsetSec }));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to add service cue' });
+    }
+  });
+
+  app.post('/api/service-flow/cues/:id/dismiss', (req, res) => {
+    res.json(dismissServiceCue(req.params.id));
+  });
+
+  app.post('/api/service-flow/handoff/trigger', (req, res) => {
+    try {
+      res.json(triggerSpeakerHandoff(req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to trigger handoff' });
+    }
+  });
+
+  app.post('/api/service-flow/handoff/acknowledge', (_req, res) => {
+    res.json(acknowledgeSpeakerHandoff());
+  });
+
+  app.post('/api/service-flow/emergency/skip', (_req, res) => {
+    try {
+      res.json(emergencySkipCurrent());
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Cannot skip current segment' });
+    }
+  });
+
+  app.post('/api/service-flow/emergency/jump', (req, res) => {
+    try {
+      const cueId = String(req.body?.cueId || '').trim();
+      if (!cueId) {
+        res.status(400).json({ error: 'cueId is required' });
+        return;
+      }
+      res.json(emergencyJumpToCue(cueId));
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Target cue not found' });
+    }
+  });
+
+  app.post('/api/service-flow/emergency/insert', (req, res) => {
+    try {
+      res.json(emergencyInsertUnscheduled(req.body || {}));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to insert emergency item' });
+    }
+  });
+
+  app.post('/api/service-flow/emergency/return', (_req, res) => {
+    try {
+      res.json(emergencyReturnToInterrupted());
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'No interrupted item to return to' });
+    }
+  });
+
+  app.post('/api/service-flow/emergency/blackout-stop', (req, res) => {
+    try {
+      res.json(emergencyBlackoutStop({ confirm: req.body?.confirm === true }));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Confirmation required' });
+    }
+  });
+
+  app.get('/api/service-notes', (req, res) => {
+    const servicePlanId = req.query.servicePlanId ? Number(req.query.servicePlanId) : undefined;
+    const segmentId = req.query.segmentId ? String(req.query.segmentId) : undefined;
+    const q = req.query.q ? String(req.query.q) : undefined;
+    res.json(listLiveServiceNotes({ servicePlanId, segmentId, q }));
+  });
+
+  app.post('/api/service-notes', (req, res) => {
+    try {
+      const body = req.body || {};
+      const saved = upsertLiveServiceNote({
+        id: body.id ? Number(body.id) : undefined,
+        service_plan_id: body.service_plan_id ? Number(body.service_plan_id) : null,
+        segment_id: body.segment_id ? String(body.segment_id) : '',
+        segment_title: body.segment_title ? String(body.segment_title) : '',
+        note_text: String(body.note_text ?? ''),
+        timestamp_sec: typeof body.timestamp_sec === 'number' ? body.timestamp_sec : 0,
+      });
+      res.json(saved);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to save service note' });
+    }
+  });
+
+  app.delete('/api/service-notes/:id', (req, res) => {
+    const deleted = deleteLiveServiceNote(Number(req.params.id));
+    res.json({ ok: deleted });
+  });
+
+  app.get('/api/service-recovery/pending', (_req, res) => {
+    const session = getRecoverySessionInfo();
+    res.json({ hasPending: Boolean(session), session });
+  });
+
+  app.post('/api/service-recovery/resolve', (req, res) => {
+    try {
+      const action =
+        req.body?.action === 'resume'
+          ? 'resume'
+          : req.body?.action === 'return_to_prep'
+          ? 'return_to_prep'
+          : 'start_new';
+      const confirm = req.body?.confirm === true;
+      const sessionId = req.body?.sessionId ? Number(req.body.sessionId) : undefined;
+      res.json(resolvePendingRecoverySession({ sessionId, action, confirm }));
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to resolve recovery session' });
+    }
+  });
+
   // --- Church Calendar API ---
   app.get('/api/calendar/events', (req, res) => {
     const q = req.query.q ? String(req.query.q) : undefined;
@@ -3178,20 +3740,50 @@ async function startServer() {
     res.download(abs, path.basename(abs));
   });
 
-  app.post('/api/backup/validate', dbUpload.single('backup'), (req, res) => {
+  app.delete('/api/backup/snapshot/:filename', (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Valid server-issued studio session required' });
+      return;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token' });
+      return;
+    }
+    const deleted = deleteBackupSnapshot(req.params.filename);
+    if (!deleted) {
+      res.status(404).json({ error: 'Snapshot not found' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/backup/validate', upload.single('backup'), (req, res) => {
     try {
       if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
-        res.status(400).json({ valid: false, errors: ['Backup file is required'] });
+        res.status(400).json({ valid: false, error: 'Backup file is required', errors: ['Backup file is required'] });
         return;
       }
       const preview = validateBackupBuffer(req.file.buffer, decodeUploadedFilename(req.file.originalname));
       res.status(preview.valid ? 200 : 400).json(preview);
     } catch (err: any) {
-      res.status(400).json({ valid: false, errors: [err?.message || 'Backup validation failed'] });
+      const msg = err?.message || 'Backup validation failed';
+      res.status(400).json({ valid: false, error: msg, errors: [msg] });
     }
   });
 
-  app.post('/api/backup/restore', dbUpload.single('backup'), (req, res) => {
+  app.post('/api/backup/restore', upload.single('backup'), (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Valid server-issued studio session required' });
+      return;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token' });
+      return;
+    }
     try {
       if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
         res.status(400).json({ error: 'Backup file is required' });
@@ -3333,14 +3925,46 @@ async function startServer() {
   });
 
   registerStudioRoutes(app);
+  registerProductionOsRoutes(app);
+  registerRoadmap52Routes(app);
+  registerEcosystemRoutes(app, {
+    getConnectedClientsSummary: () => {
+      const byRole: Record<string, number> = {};
+      const byRoom: Record<string, number> = {};
+      for (const [, info] of ecosystemSocketMeta) {
+        byRole[info.role] = (byRole[info.role] || 0) + 1;
+        byRoom[info.room] = (byRoom[info.room] || 0) + 1;
+      }
+      return { total: ecosystemSocketMeta.size, byRole, byRoom };
+    },
+    broadcastRoomState: (slug, payload) => {
+      const msg = JSON.stringify({ type: 'room:state', room: slug, state: payload });
+      for (const [sock, info] of ecosystemSocketMeta) {
+        if (info.room === slug && sock.readyState === sock.OPEN) {
+          try {
+            sock.send(msg);
+          } catch {
+            // ignore transient closed socket
+          }
+        }
+      }
+    },
+  });
 
   // Structured JSON error handler for Multer/upload & body-parser errors
-  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (!err) {
       next();
       return;
     }
     const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : Number(err.status || 400);
+    logStructuredError({
+      level: status >= 500 ? 'error' : 'warn',
+      module: 'http',
+      code: String(err.code || `HTTP_${status}`),
+      message: err.message || 'Request processing error',
+      meta: { method: req.method, path: req.path },
+    });
     res.status(status >= 400 && status < 600 ? status : 400).json({
       error: err.message || 'Request processing error',
     });
@@ -3378,46 +4002,10 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = 3000;
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Churchly running on http://0.0.0.0:${PORT}`);
   });
-
-  let shuttingDown = false;
-  const shutdown = (signal: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`Received ${signal}, shutting down Churchly gracefully...`);
-    try {
-      for (const client of wss.clients) {
-        try {
-          client.close(1001, 'Server shutting down');
-        } catch {}
-      }
-      wss.close();
-      server.close(() => {
-        try {
-          closeDb();
-        } catch {}
-        process.exit(0);
-      });
-      server.closeAllConnections?.();
-    } catch {
-      try {
-        closeDb();
-      } catch {}
-      process.exit(0);
-    }
-    setTimeout(() => {
-      try {
-        closeDb();
-      } catch {}
-      process.exit(0);
-    }, 3000).unref();
-  };
-
-  process.once('SIGTERM', () => shutdown('SIGTERM'));
-  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

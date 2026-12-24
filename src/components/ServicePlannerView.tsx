@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   Download,
+  EyeOff,
   FileText,
   FolderOpen,
   GripVertical,
@@ -45,6 +46,7 @@ import type {
   ServicePlanStatus,
   ServicePlanV2,
   ServicePlaylistItem,
+  ServiceCueKind,
   ServiceSectionType,
   UILanguage,
 } from '../shared/types';
@@ -104,6 +106,16 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [newSectionType, setNewSectionType] = useState<ServiceSectionType>('bible');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [readiness, setReadiness] = useState<{
+    planId: number;
+    readinessPct: number;
+    readyForLive: boolean;
+    totalSections: number;
+    sectionsWithContent: number;
+    emptySections: Array<{ id: string; title: string; sectionType: string }>;
+    missingMedia: Array<{ sectionTitle: string; title: string; reason: string }>;
+  } | null>(null);
+  const [checkingReadiness, setCheckingReadiness] = useState(false);
 
   // Resource linker state
   const [linkingSectionId, setLinkingSectionId] = useState<string | null>(null);
@@ -319,6 +331,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
     setSaveState('idle');
     setStatusMessage(null);
     setLinkingSectionId(null);
+    setReadiness(null);
   };
 
   const handleNewPlan = () => {
@@ -327,6 +340,26 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
     setSaveState('idle');
     setStatusMessage(null);
     setLinkingSectionId(null);
+    setReadiness(null);
+  };
+
+  const handleCheckReadiness = async () => {
+    const saved = selectedPlan.id > 0 ? await savePlanToServer(selectedPlan, true) : await savePlanToServer(selectedPlan, true);
+    const id = saved?.id || selectedPlan.id;
+    if (!id) return;
+    setCheckingReadiness(true);
+    try {
+      const res = await fetch(`/api/service-plans/${id}/readiness`);
+      if (res.ok) {
+        setReadiness(await res.json());
+      } else {
+        pushToast(isAr ? 'تعذر فحص جاهزية الخدمة' : 'Could not run readiness check', 'error');
+      }
+    } catch {
+      pushToast(isAr ? 'تعذر الاتصال بفحص الجاهزية' : 'Readiness check failed', 'error');
+    } finally {
+      setCheckingReadiness(false);
+    }
   };
 
   const updateSections = (nextSections: ServicePlanSection[]) => {
@@ -364,6 +397,19 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   const handleRemoveSection = (secId: string) => {
     updateSections(selectedPlan.sections.filter((s) => s.id !== secId));
     if (linkingSectionId === secId) setLinkingSectionId(null);
+  };
+
+  const handleDuplicateSection = (index: number) => {
+    const src = selectedPlan.sections[index];
+    if (!src) return;
+    const copy: ServicePlanSection = {
+      ...JSON.parse(JSON.stringify(src)),
+      id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${src.title} (${isAr ? 'نسخة' : 'Copy'})`,
+    };
+    const next = [...selectedPlan.sections];
+    next.splice(index + 1, 0, copy);
+    updateSections(next);
   };
 
   const attachCueToSection = (
@@ -826,6 +872,25 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 <Layers className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                 <span>{isAr ? 'تحميل إلى قائمة العرض' : 'Load to Playlist'}</span>
               </button>
+
+              <button
+                type="button"
+                data-testid="planner-readiness-check-btn"
+                disabled={checkingReadiness}
+                onClick={handleCheckReadiness}
+                className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                <span>
+                  {checkingReadiness
+                    ? isAr
+                      ? 'جاري الفحص...'
+                      : 'Checking...'
+                    : isAr
+                    ? 'فحص الجاهزية'
+                    : 'Readiness Check'}
+                </span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -873,6 +938,50 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               )}
             </div>
           </div>
+
+          {readiness && (
+            <div
+              data-testid="planner-readiness-report"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs space-y-1.5 ${
+                readiness.readyForLive
+                  ? 'bg-[color-mix(in_srgb,var(--semantic-success)_10%,transparent)] border-[color-mix(in_srgb,var(--semantic-success)_35%,transparent)]'
+                  : 'bg-[color-mix(in_srgb,var(--semantic-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--semantic-warning)_35%,transparent)]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                <span className="text-[var(--text-primary)]">
+                  {isAr ? 'جاهزية خطة الخدمة:' : 'Service Readiness:'}{' '}
+                  <span className="font-mono-tabular text-[var(--accent-ink)]">{readiness.readinessPct}%</span>{' '}
+                  ({readiness.sectionsWithContent}/{readiness.totalSections})
+                </span>
+                <span
+                  className={
+                    readiness.readyForLive ? 'text-[var(--semantic-success)]' : 'text-[var(--semantic-warning)]'
+                  }
+                >
+                  {readiness.readyForLive
+                    ? isAr
+                      ? 'جاهزة للبث'
+                      : 'Ready for Live'
+                    : isAr
+                    ? 'تحتاج مراجعة'
+                    : 'Needs Review'}
+                </span>
+              </div>
+              {readiness.emptySections.length > 0 && (
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {isAr ? 'فقرات بدون محتوى مرتبط:' : 'Unlinked sections:'}{' '}
+                  {readiness.emptySections.map((s) => s.title).join(' · ')}
+                </div>
+              )}
+              {readiness.missingMedia.length > 0 && (
+                <div className="text-[11px] text-[var(--semantic-danger)]">
+                  {isAr ? 'وسائط مفقودة:' : 'Missing media:'}{' '}
+                  {readiness.missingMedia.map((m) => `${m.title} (${m.reason})`).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Sections Builder Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-hairline)]">
@@ -1011,6 +1120,26 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => handleUpdateSection(sec.id, { skipped: !sec.skipped })}
+                      title={sec.skipped ? (isAr ? 'إلغاء التخطي' : 'Include section') : isAr ? 'تخطي الفقرة' : 'Skip section'}
+                      aria-label="Toggle skip section"
+                      className={`p-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer ${
+                        sec.skipped ? 'text-[var(--semantic-warning)] border-[var(--semantic-warning)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <EyeOff className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateSection(idx)}
+                      title={isAr ? 'تكرار الفقرة' : 'Duplicate section'}
+                      aria-label="Duplicate section"
+                      className="p-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleRemoveSection(sec.id)}
                       aria-label="Remove section"
                       className="p-1 rounded-md bg-[var(--bg-surface)] border border-[color-mix(in_srgb,var(--semantic-danger)_35%,transparent)] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_12%,transparent)] cursor-pointer"
@@ -1020,20 +1149,40 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    value={sec.speakerName || ''}
+                    onChange={(e) => handleUpdateSection(sec.id, { speakerName: e.target.value })}
+                    placeholder={isAr ? 'اسم المتكلم / القائد...' : 'Speaker / Leader name...'}
+                    className="sm:col-span-3 px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                  />
                   <input
                     type="text"
                     value={sec.subtitle || ''}
                     onChange={(e) => handleUpdateSection(sec.id, { subtitle: e.target.value })}
-                    placeholder={isAr ? 'وصف مختصر / قائد الفقرة...' : 'Subtitle / Leader...'}
-                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                    placeholder={isAr ? 'وصف مختصر...' : 'Subtitle...'}
+                    className="sm:col-span-3 px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                   />
+                  <select
+                    value={sec.cueKind || 'general'}
+                    onChange={(e) => handleUpdateSection(sec.id, { cueKind: e.target.value as ServiceCueKind })}
+                    aria-label="Cue kind"
+                    className="sm:col-span-2 px-2 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)]"
+                  >
+                    <option value="general">{isAr ? 'تنبيه: عام' : 'Cue: General'}</option>
+                    <option value="audio">{isAr ? 'صوت / مايك' : 'Audio'}</option>
+                    <option value="video">{isAr ? 'فيديو' : 'Video'}</option>
+                    <option value="speaker">{isAr ? 'متكلم' : 'Speaker'}</option>
+                    <option value="lighting">{isAr ? 'إضاءة' : 'Lighting'}</option>
+                    <option value="stage">{isAr ? 'منصة' : 'Stage'}</option>
+                  </select>
                   <input
                     type="text"
-                    value={sec.notes || ''}
-                    onChange={(e) => handleUpdateSection(sec.id, { notes: e.target.value })}
-                    placeholder={isAr ? 'ملاحظة تشغيل أو عرض...' : 'Operator / cue note...'}
-                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                    value={sec.cueNote || sec.notes || ''}
+                    onChange={(e) => handleUpdateSection(sec.id, { cueNote: e.target.value, notes: e.target.value })}
+                    placeholder={isAr ? 'تذكير المشغل (cue) أو ملاحظة...' : 'Operator cue reminder / note...'}
+                    className="sm:col-span-4 px-2.5 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                   />
                 </div>
 

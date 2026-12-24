@@ -1,7 +1,8 @@
 import { getDb, computeHymnContentHash, rebuildHymnsFts } from './db';
 import { normalizeArabic } from './bibleService';
 import { smartSearchLocalHymns } from './hymnSearchEngine';
-import type { Hymn, HymnHistoryItem, HymnImportReport, HymnSlide } from '../src/shared/types';
+import { stripChordProTags } from '../src/shared/chordProUtils';
+import type { Hymn, HymnCollection, HymnHistoryItem, HymnImportReport, HymnSlide } from '../src/shared/types';
 
 export interface HymnInput {
   title: string;
@@ -234,8 +235,8 @@ export function createHymn(input: HymnInput, skipFtsRebuild = false): Hymn {
       idx + 1,
       s.section_type || 'verse',
       (s.label || `Slide ${idx + 1}`).trim(),
-      s.text_primary.trim(),
-      (s.text_secondary || '').trim()
+      stripChordProTags(s.text_primary.trim()),
+      stripChordProTags((s.text_secondary || '').trim())
     );
   });
 
@@ -301,8 +302,8 @@ export function updateHymn(id: number, input: HymnInput): Hymn {
       idx + 1,
       s.section_type || 'verse',
       (s.label || `Slide ${idx + 1}`).trim(),
-      s.text_primary.trim(),
-      (s.text_secondary || '').trim()
+      stripChordProTags(s.text_primary.trim()),
+      stripChordProTags((s.text_secondary || '').trim())
     );
   });
 
@@ -404,15 +405,15 @@ export function getImportLogs(limit = 20): Array<HymnImportReport & { id: number
   }));
 }
 
-export function listHymnCollections() {
+export function listHymnCollections(): HymnCollection[] {
   const db = getDb();
   const collections = db
-    .prepare('SELECT * FROM hymn_collections ORDER BY created_at DESC')
+    .prepare('SELECT * FROM hymn_collections ORDER BY id DESC')
     .all() as Array<{ id: number; name: string; description: string; created_at: string }>;
 
   return collections.map((c) => {
     const hymnIds = db
-      .prepare('SELECT hymn_id FROM hymn_collection_items WHERE collection_id = ? ORDER BY sort_order ASC')
+      .prepare('SELECT hymn_id FROM hymn_collection_items WHERE collection_id = ? ORDER BY sort_order ASC, id ASC')
       .all(c.id) as Array<{ hymn_id: number }>;
     return {
       ...c,
@@ -421,20 +422,78 @@ export function listHymnCollections() {
   });
 }
 
-export function createHymnCollection(name: string, description = '') {
+export function createHymnCollection(name: string, description = ''): HymnCollection {
   const db = getDb();
+  const cleanName = name.trim();
+  if (!cleanName) throw new Error('Collection name is required');
   const res = db
     .prepare('INSERT INTO hymn_collections (name, description) VALUES (?, ?)')
-    .run(name.trim(), description.trim());
-  return { id: Number(res.lastInsertRowid), name: name.trim(), description: description.trim(), hymnIds: [] };
+    .run(cleanName, description.trim());
+  const id = Number(res.lastInsertRowid);
+  const created = db.prepare('SELECT * FROM hymn_collections WHERE id = ?').get(id) as {
+    id: number;
+    name: string;
+    description: string;
+    created_at: string;
+  };
+  return { ...created, hymnIds: [] };
+}
+
+export function updateHymnCollection(id: number, name: string, description = ''): HymnCollection {
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM hymn_collections WHERE id = ?').get(id) as
+    | { id: number; name: string; description: string; created_at: string }
+    | undefined;
+  if (!existing) throw new Error('Hymn collection not found');
+  const cleanName = name.trim();
+  if (!cleanName) throw new Error('Collection name is required');
+  db.prepare('UPDATE hymn_collections SET name = ?, description = ? WHERE id = ?').run(
+    cleanName,
+    description.trim(),
+    id
+  );
+  return listHymnCollections().find((c) => c.id === id)!;
+}
+
+export function deleteHymnCollection(id: number): void {
+  const db = getDb();
+  db.prepare('DELETE FROM hymn_collections WHERE id = ?').run(id);
 }
 
 export function addHymnToCollection(collectionId: number, hymnId: number) {
   const db = getDb();
-  db.prepare(
-    'INSERT OR IGNORE INTO hymn_collection_items (collection_id, hymn_id, sort_order) VALUES (?, ?, 0)'
-  ).run(collectionId, hymnId);
-  return { ok: true };
+  const existing = db
+    .prepare('SELECT id FROM hymn_collection_items WHERE collection_id = ? AND hymn_id = ?')
+    .get(collectionId, hymnId) as { id: number } | undefined;
+  if (!existing) {
+    const maxRow = db
+      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM hymn_collection_items WHERE collection_id = ?')
+      .get(collectionId) as { max_order: number };
+    db.prepare(
+      'INSERT INTO hymn_collection_items (collection_id, hymn_id, sort_order) VALUES (?, ?, ?)'
+    ).run(collectionId, hymnId, Number(maxRow.max_order) + 1);
+  }
+  return listHymnCollections().find((c) => c.id === collectionId) || { ok: true };
+}
+
+export function removeHymnFromCollection(collectionId: number, hymnId: number) {
+  const db = getDb();
+  db.prepare('DELETE FROM hymn_collection_items WHERE collection_id = ? AND hymn_id = ?').run(
+    collectionId,
+    hymnId
+  );
+  return listHymnCollections().find((c) => c.id === collectionId) || { ok: true };
+}
+
+export function reorderHymnCollectionItems(collectionId: number, orderedHymnIds: number[]) {
+  const db = getDb();
+  const stmt = db.prepare(
+    'UPDATE hymn_collection_items SET sort_order = ? WHERE collection_id = ? AND hymn_id = ?'
+  );
+  orderedHymnIds.forEach((hId, idx) => {
+    stmt.run(idx, collectionId, Number(hId));
+  });
+  return listHymnCollections().find((c) => c.id === collectionId) || { ok: true };
 }
 
 function parseCsvRow(line: string): string[] {

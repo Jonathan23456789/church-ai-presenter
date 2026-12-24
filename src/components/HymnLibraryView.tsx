@@ -22,11 +22,19 @@ import {
   Eye,
   ListPlus,
   SlidersHorizontal,
+  FolderHeart,
+  ListMusic,
+  Music2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useT } from '../i18n';
 import { useToast } from './ui/ToastProvider';
 import { AnimatedModal, AnimatedTabBar, CollapsiblePanel, PrevNextPager, SectionTransition, type TabOption } from './ui/MotionPrimitives';
 import { useSequentialNavigation } from '../hooks/useSequentialNavigation';
+import { ChordSheetPanel } from './hymns/ChordSheetPanel';
+import { HymnCollectionsPanel } from './hymns/HymnCollectionsPanel';
+import { WorshipSetBuilderPanel } from './hymns/WorshipSetBuilderPanel';
+import { detectChordProInLyrics, stripChordProTags } from '../shared/chordProUtils';
 import type {
   Hymn,
   HymnAudioTrack,
@@ -48,7 +56,7 @@ interface HymnLibraryViewProps {
   onRefreshPresentation?: () => void;
 }
 
-type LibrarySubTab = 'all' | 'favorites' | 'recent' | 'history' | 'imports';
+type LibrarySubTab = 'all' | 'favorites' | 'recent' | 'collections' | 'sets' | 'history' | 'imports';
 
 export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
   lang,
@@ -114,6 +122,26 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
   const [pendingDeleteHymn, setPendingDeleteHymn] = useState<Hymn | null>(null);
   const [deletingHymn, setDeletingHymn] = useState(false);
 
+  // Private Chord Sheet Toggle & Index (#18)
+  const [showChordSheet, setShowChordSheet] = useState(false);
+  const [chordSheetHymnIds, setChordSheetHymnIds] = useState<Set<number>>(new Set());
+
+  const fetchChordSheetIndex = useCallback(async () => {
+    try {
+      const res = await fetch('/api/hymns/chord-sheets/index');
+      if (res.ok) {
+        const data = (await res.json()) as { hymnIds?: number[] };
+        setChordSheetHymnIds(new Set(Array.isArray(data.hymnIds) ? data.hymnIds : []));
+      }
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchChordSheetIndex();
+  }, [fetchChordSheetIndex]);
+
   const fetchHymns = async () => {
     setLoading(true);
     try {
@@ -129,12 +157,14 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
       }
 
       const params = new URLSearchParams();
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
-      if (langFilter !== 'all') params.set('language', langFilter);
-      if (categoryFilter !== 'all') params.set('category', categoryFilter);
-      if (subTab === 'favorites') params.set('favoriteOnly', 'true');
-      if (subTab === 'recent') params.set('recentOnly', 'true');
-      if (variantsOnly) params.set('duplicatesOnly', 'true');
+      if (subTab !== 'collections' && subTab !== 'sets') {
+        if (searchQuery.trim()) params.set('q', searchQuery.trim());
+        if (langFilter !== 'all') params.set('language', langFilter);
+        if (categoryFilter !== 'all') params.set('category', categoryFilter);
+        if (subTab === 'favorites') params.set('favoriteOnly', 'true');
+        if (subTab === 'recent') params.set('recentOnly', 'true');
+        if (variantsOnly) params.set('duplicatesOnly', 'true');
+      }
 
       const [hRes, cRes] = await Promise.all([
         fetch(`/api/hymns?${params.toString()}`),
@@ -545,9 +575,37 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
     { id: 'all', label: t.hymns.tabAll, icon: Search },
     { id: 'favorites', label: t.hymns.tabFavorites, icon: Star },
     { id: 'recent', label: t.hymns.tabRecent, icon: Clock },
+    { id: 'collections', label: lang === 'ar' ? 'المجموعات' : 'Collections', icon: FolderHeart },
+    { id: 'sets', label: lang === 'ar' ? 'قوائم التسبيح' : 'Worship Sets', icon: ListMusic },
     { id: 'history', label: t.hymns.tabHistory, icon: History },
     { id: 'imports', label: t.hymns.tabImports, icon: FileCheck2 },
   ];
+
+  const composerPreviewSlides = React.useMemo(() => {
+    const blocks = formLyrics
+      .replace(/\r\n/g, '\n')
+      .split(/\n\s*\n/)
+      .filter((b) => b.trim());
+    return blocks.map((raw, idx) => {
+      const lines = raw.trim().split('\n');
+      let label = lang === 'ar' ? `العدد ${idx + 1}` : `Verse ${idx + 1}`;
+      let section_type: 'verse' | 'chorus' = 'verse';
+      if (/^\[(.+)\]/.test(lines[0])) {
+        label = lines[0].replace(/^\[|\]$/g, '').trim();
+        if (/chorus|قرار/i.test(label)) section_type = 'chorus';
+        lines.shift();
+      }
+      const cleanText = stripChordProTags(lines.join('\n').trim());
+      return {
+        slide_order: idx + 1,
+        section_type,
+        label,
+        text_primary: cleanText,
+      };
+    });
+  }, [formLyrics, lang]);
+
+  const lyricsContainChords = React.useMemo(() => detectChordProInLyrics(formLyrics), [formLyrics]);
 
   const inputClass =
     'w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]';
@@ -629,8 +687,31 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
         onChange={setSubTab}
       />
 
-      <SectionTransition transitionKey={subTab === 'history' || subTab === 'imports' ? subTab : 'library'}>
-        {subTab === 'history' ? (
+      <SectionTransition
+        transitionKey={
+          subTab === 'history' || subTab === 'imports' || subTab === 'collections' || subTab === 'sets'
+            ? subTab
+            : 'library'
+        }
+      >
+        {subTab === 'collections' ? (
+          <HymnCollectionsPanel
+            lang={lang}
+            allHymns={hymns}
+            onPresentHymn={onPresentHymn}
+            onSelectHymn={(h) => {
+              selectHymn(h);
+              setSubTab('all');
+            }}
+          />
+        ) : subTab === 'sets' ? (
+          <WorshipSetBuilderPanel
+            lang={lang}
+            allHymns={hymns}
+            state={state}
+            onRefreshPresentation={onRefreshPresentation}
+          />
+        ) : subTab === 'history' ? (
           <section className="studio-surface rounded-2xl p-5">
             <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3">{t.hymns.tabHistory}</h3>
             {historyItems.length === 0 ? (
@@ -811,6 +892,7 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                             {h.language.toUpperCase()} · {h.category} · {h.slides?.length || 0}{' '}
                             {lang === 'ar' ? 'مقاطع' : 'slides'}
                             {h.duplicate_of_id ? ` · ${lang === 'ar' ? 'نسخة مرتبطة' : 'Variant'}` : ''}
+                            {chordSheetHymnIds.has(h.id) ? ` · ${lang === 'ar' ? 'كوردات' : 'Chords'}` : ''}
                           </div>
                         </button>
                         <button
@@ -897,6 +979,22 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                             <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setShowChordSheet((prev) => !prev)}
+                          data-testid="toggle-chord-sheet-btn"
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium border rounded-xl whitespace-nowrap shrink-0 cursor-pointer ${
+                            showChordSheet
+                              ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/50 text-[var(--accent-ink)] font-semibold'
+                              : 'studio-btn-secondary'
+                          }`}
+                        >
+                          <Music2 className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'ar' ? 'نوتة الكوردات' : 'Chord Sheet'}
+                            {chordSheetHymnIds.has(selectedHymn.id) ? ' •' : ''}
+                          </span>
+                        </button>
                       </div>
                     </div>
 
@@ -1023,6 +1121,21 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                         </div>
                       </div>
                     </CollapsiblePanel>
+
+                    {showChordSheet && (
+                      <ChordSheetPanel
+                        lang={lang}
+                        hymn={selectedHymn}
+                        onUpdated={(hasSheet) => {
+                          setChordSheetHymnIds((prev) => {
+                            const next = new Set(prev);
+                            if (hasSheet) next.add(selectedHymn.id);
+                            else next.delete(selectedHymn.id);
+                            return next;
+                          });
+                        }}
+                      />
+                    )}
 
                     {editingSlides ? (
                       <div className="flex-1 space-y-3 overflow-y-auto max-h-[440px] pe-1">
@@ -1233,11 +1346,11 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
         )}
       </SectionTransition>
 
-      {/* Add / Edit Hymn Modal */}
+      {/* Add / Edit Hymn Modal (#15 with Live Slide Preview & Clean Chord Stripping) */}
       <AnimatedModal
         open={showEditor}
         onClose={() => setShowEditor(false)}
-        maxWidthClass="max-w-2xl"
+        maxWidthClass="max-w-4xl"
         ariaLabel={editingId ? t.actions.edit : t.hymns.addHymn}
       >
         <div className="p-6 space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1253,95 +1366,196 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
               <X className="w-5 h-5" />
             </button>
           </div>
-          <form onSubmit={handleSaveHymn} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  {lang === 'ar' ? 'عنوان الترنيمة الأساسي' : 'Primary Title'}
-                </label>
-                <input
-                  required
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  className={inputClass}
-                />
+          <form onSubmit={handleSaveHymn} className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                      {lang === 'ar' ? 'عنوان الترنيمة الأساسي' : 'Primary Title'}
+                    </label>
+                    <input
+                      required
+                      value={formTitle}
+                      onChange={(e) => setFormTitle(e.target.value)}
+                      data-testid="hymn-editor-title"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                      {lang === 'ar' ? 'العنوان الإنجليزي (اختياري)' : 'English Title (Optional)'}
+                    </label>
+                    <input
+                      value={formTitleEn}
+                      onChange={(e) => setFormTitleEn(e.target.value)}
+                      data-testid="hymn-editor-title-en"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'اللغة' : 'Language'}</label>
+                    <select
+                      value={formLang}
+                      onChange={(e) => setFormLang(e.target.value as 'ar' | 'cop' | 'en' | 'bilingual')}
+                      data-testid="hymn-editor-lang"
+                      className={inputClass}
+                    >
+                      <option value="ar">Arabic</option>
+                      <option value="cop">Coptic</option>
+                      <option value="en">English</option>
+                      <option value="bilingual">Bilingual</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'التصنيف' : 'Category'}</label>
+                    <input
+                      value={formCategory}
+                      onChange={(e) => setFormCategory(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'المؤلف' : 'Author'}</label>
+                    <input
+                      value={formAuthor}
+                      onChange={(e) => setFormAuthor(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'المصدر والترخيص' : 'Source & License'}</label>
+                    <input
+                      value={formLicense}
+                      onChange={(e) => setFormLicense(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                    {lang === 'ar' ? 'كلمات مفتاحية / نطق صوتي (اختياري)' : 'Search Keywords / Transliteration (Optional)'}
+                  </label>
+                  <input
+                    value={formTranslit || formKeywords}
+                    onChange={(e) => {
+                      setFormKeywords(e.target.value);
+                      setFormTranslit(e.target.value);
+                    }}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs text-[var(--text-secondary)]">
+                      {lang === 'ar'
+                        ? 'كلمات الترنيمة (افصل بين كل شريحة بسطر فارغ، واستخدم [القرار] للقرار)'
+                        : 'Slides (separate slides by blank line; prefix with [Chorus] or [Verse 1])'}
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="hymn-auto-split-btn"
+                      onClick={async () => {
+                        if (!formLyrics.trim()) return;
+                        try {
+                          const res = await fetch('/api/lyrics/auto-split', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ lyrics: formLyrics, maxLinesPerSlide: 4 }),
+                          });
+                          if (!res.ok) return;
+                          const data = (await res.json()) as { slides?: string[]; count?: number };
+                          if (Array.isArray(data.slides) && data.slides.length > 0) {
+                            setFormLyrics(data.slides.join('\n\n'));
+                            pushToast(
+                              lang === 'ar'
+                                ? `تم تقسيم الكلمات إلى ${data.count ?? data.slides.length} شريحة دون تغيير النص.`
+                                : `Split lyrics into ${data.count ?? data.slides.length} slides verbatim.`,
+                              'success'
+                            );
+                          }
+                        } catch {
+                          pushToast(lang === 'ar' ? 'تعذر تقسيم الكلمات' : 'Auto-split failed', 'error');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium studio-btn-secondary cursor-pointer"
+                    >
+                      <Scissors className="w-3 h-3 text-[var(--accent-ink)]" />
+                      <span>{lang === 'ar' ? 'تقسيم تلقائي للشرائح' : 'Auto-Split Lyrics'}</span>
+                    </button>
+                  </div>
+                  <textarea
+                    required
+                    rows={8}
+                    dir="auto"
+                    value={formLyrics}
+                    onChange={(e) => setFormLyrics(e.target.value)}
+                    data-testid="hymn-editor-lyrics"
+                    className={inputClass}
+                  />
+                </div>
+                {lyricsContainChords && (
+                  <div
+                    data-testid="hymn-editor-chord-warning"
+                    className="p-2.5 rounded-xl bg-[var(--semantic-warning)]/10 border border-[var(--semantic-warning)]/35 text-[11px] text-[var(--semantic-warning)] flex items-start gap-2"
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'تم رصد علامات كوردات داخل كلمات العرض. ستُزال الكوردات تلقائياً من شرائح الجمهور؛ أضف الكوردات في لوحة "نوتة الكوردات" الخاصة بالموسيقيين.'
+                        : 'ChordPro tags detected in lyrics. Chords are automatically stripped from projector slides; place chords in the private Chord Sheet panel.'}
+                    </span>
+                  </div>
+                )}
               </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  {lang === 'ar' ? 'العنوان الإنجليزي (اختياري)' : 'English Title (Optional)'}
-                </label>
-                <input
-                  value={formTitleEn}
-                  onChange={(e) => setFormTitleEn(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'اللغة' : 'Language'}</label>
-                <select
-                  value={formLang}
-                  onChange={(e) => setFormLang(e.target.value as 'ar' | 'cop' | 'en' | 'bilingual')}
-                  className={inputClass}
+
+              {/* Live Slide Preview Column */}
+              <div className="lg:col-span-5 flex flex-col space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
+                  <span>{lang === 'ar' ? 'معاينة الشرائح المباشرة للجمهور' : 'Live Projector Slide Preview'}</span>
+                  <span className="font-mono-tabular text-[var(--text-muted)]">
+                    {composerPreviewSlides.length} {lang === 'ar' ? 'شرائح' : 'slides'}
+                  </span>
+                </div>
+                <div
+                  data-testid="hymn-editor-live-preview"
+                  className="flex-1 max-h-[420px] overflow-y-auto space-y-2.5 p-3 rounded-xl studio-well"
                 >
-                  <option value="ar">Arabic</option>
-                  <option value="cop">Coptic</option>
-                  <option value="en">English</option>
-                  <option value="bilingual">Bilingual</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'التصنيف' : 'Category'}</label>
-                <input
-                  value={formCategory}
-                  onChange={(e) => setFormCategory(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'المؤلف' : 'Author'}</label>
-                <input
-                  value={formAuthor}
-                  onChange={(e) => setFormAuthor(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">{lang === 'ar' ? 'المصدر والترخيص' : 'Source & License'}</label>
-                <input
-                  value={formLicense}
-                  onChange={(e) => setFormLicense(e.target.value)}
-                  className={inputClass}
-                />
+                  {composerPreviewSlides.length === 0 ? (
+                    <div className="text-xs text-[var(--text-muted)] py-8 text-center">
+                      {lang === 'ar' ? 'اكتب كلمات الترنيمة لعرض معاينة الشرائح.' : 'Enter lyrics to preview slides.'}
+                    </div>
+                  ) : (
+                    composerPreviewSlides.map((s, idx) => {
+                      const isSlideAr = /[\u0600-\u06FF]/.test(s.text_primary);
+                      return (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-[var(--accent-ink)]">
+                              {s.label} ({s.section_type})
+                            </span>
+                            <span className="font-mono-tabular text-[var(--text-muted)]">#{idx + 1}</span>
+                          </div>
+                          <p
+                            dir={isSlideAr ? 'rtl' : 'ltr'}
+                            className={`whitespace-pre-line leading-relaxed text-[var(--text-primary)] ${
+                              isSlideAr ? 'text-sm font-scripture-ar' : 'text-xs'
+                            }`}
+                          >
+                            {s.text_primary || '—'}
+                          </p>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
-            <div>
-              <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                {lang === 'ar' ? 'كلمات مفتاحية / نطق صوتي (اختياري)' : 'Search Keywords / Transliteration (Optional)'}
-              </label>
-              <input
-                value={formTranslit || formKeywords}
-                onChange={(e) => {
-                  setFormKeywords(e.target.value);
-                  setFormTranslit(e.target.value);
-                }}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                {lang === 'ar'
-                  ? 'كلمات الترنيمة (افصل بين كل شريحة بسطر فارغ، واستخدم [القرار] للقرار)'
-                  : 'Slides (separate slides by blank line; prefix with [Chorus] or [Verse 1])'}
-              </label>
-              <textarea
-                required
-                rows={8}
-                value={formLyrics}
-                onChange={(e) => setFormLyrics(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
               <button
                 type="button"
                 onClick={() => setShowEditor(false)}
@@ -1349,7 +1563,11 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
               >
                 {t.actions.cancel}
               </button>
-              <button type="submit" className="px-4 py-2 text-xs font-semibold studio-btn-primary rounded-xl cursor-pointer">
+              <button
+                type="submit"
+                data-testid="hymn-editor-save-btn"
+                className="px-4 py-2 text-xs font-semibold studio-btn-primary rounded-xl cursor-pointer"
+              >
                 {t.actions.save}
               </button>
             </div>

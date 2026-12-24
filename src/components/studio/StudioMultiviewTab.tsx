@@ -332,11 +332,11 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                         #{idx + 1}
                       </span>
                       {inProgram ? (
-                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[var(--semantic-live)] text-white">
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[var(--semantic-live-solid)] text-white">
                           PROGRAM
                         </span>
                       ) : inPreview ? (
-                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[var(--accent-secondary)] text-white">
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[var(--accent-secondary-solid)] text-white">
                           PREVIEW
                         </span>
                       ) : isConnected ? (
@@ -365,7 +365,7 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                       type="button"
                       data-testid={`multiview-send-pvw-${tile.sourceId}`}
                       onClick={() => onSendSourceToPreview(tile.sourceId)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--accent-secondary)] text-white text-[10px] font-bold shadow cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--accent-secondary-solid)] text-white text-[10px] font-bold shadow cursor-pointer"
                     >
                       <Radio className="w-3 h-3" />
                       <span>{isAr ? 'للمعاينة PVW' : 'Preview'}</span>
@@ -375,7 +375,7 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                       disabled={!canSwitchScenes}
                       data-testid={`multiview-take-pgm-${tile.sourceId}`}
                       onClick={() => onTakeSourceToProgram(tile.sourceId)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--semantic-live)] text-white text-[10px] font-bold shadow cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--semantic-live-solid)] text-white text-[10px] font-bold shadow cursor-pointer disabled:opacity-50"
                     >
                       <Sparkles className="w-3 h-3" />
                       <span>{isAr ? 'للبث PGM' : 'Take Live'}</span>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, MonitorPlay, Palette, Plus, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
+import { EcosystemTemplatesBar } from './EcosystemTemplatesBar';
 import { useToast } from './ui/ToastProvider';
 import { CollapsiblePanel } from './ui/MotionPrimitives';
 import { DEFAULT_PRESENTATION_THEME } from '../shared/presentationThemes';
@@ -429,6 +430,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
           </CollapsiblePanel>
         </section>
       </div>
+      <EcosystemTemplatesBar lang={lang} liveTheme={liveTheme} />
     </div>
   );
 };

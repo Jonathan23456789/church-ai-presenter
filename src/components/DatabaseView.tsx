@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useT } from '../i18n';
 import { formatBytes } from '../shared/mediaUtils';
+import { studioFetch } from '../utils/studioApi';
 import { AnimatedModal } from './ui/MotionPrimitives';
 import { useToast } from './ui/ToastProvider';
 import type {
@@ -81,23 +82,25 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
 
   const handleToggleAutoBackup = async (enabled: boolean) => {
     setAutoBackupEnabled(enabled);
-    await fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ auto_backup_enabled: enabled }),
-    });
+    try {
+      await studioFetch('/api/settings', {
+        method: 'POST',
+        body: JSON.stringify({ auto_backup_enabled: enabled }),
+      });
+    } catch (err) {
+      pushToast((err as Error).message || 'Failed to update backup preference.', 'error');
+    }
   };
 
   const handleVerify = async () => {
     setVerifying(true);
     setVerifyOutput(null);
     try {
-      const res = await fetch('/api/database/verify', { method: 'POST' });
-      const data = await res.json();
+      const data = await studioFetch<Record<string, unknown>>('/api/database/verify', { method: 'POST' });
       setVerifyOutput(JSON.stringify(data, null, 2));
       loadAll();
-    } catch {
-      setVerifyOutput('Verification request failed.');
+    } catch (err) {
+      setVerifyOutput((err as Error).message || 'Verification request failed.');
     } finally {
       setVerifying(false);
     }
@@ -107,18 +110,20 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
     setCreatingSnap(true);
     setRestoreMsg(null);
     try {
-      const res = await fetch('/api/backup/snapshot', {
+      await studioFetch('/api/backup/snapshot', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ backupType: 'manual' }),
       });
-      if (res.ok) {
-        const msg = isAr ? 'تم إنشاء لقطة احتياطية محلية بنجاح.' : 'Local backup snapshot created.';
-        setRestoreIsError(false);
-        setRestoreMsg(msg);
-        pushToast(msg, 'success');
-        await loadAll();
-      }
+      const msg = isAr ? 'تم إنشاء لقطة احتياطية محلية بنجاح.' : 'Local backup snapshot created.';
+      setRestoreIsError(false);
+      setRestoreMsg(msg);
+      pushToast(msg, 'success');
+      await loadAll();
+    } catch (err) {
+      const errMsg = (err as Error).message || 'Failed to create snapshot.';
+      setRestoreIsError(true);
+      setRestoreMsg(errMsg);
+      pushToast(errMsg, 'error');
     } finally {
       setCreatingSnap(false);
     }
@@ -138,11 +143,12 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
     form.append('backup', file);
 
     try {
-      const res = await fetch('/api/backup/validate', { method: 'POST', body: form });
-      const data = await res.json();
-      if (!res.ok || !data.valid) {
-        const errMsg =
-          data.error || (Array.isArray(data.errors) ? data.errors.join(', ') : '') || 'Invalid backup file';
+      const data = await studioFetch<BackupValidationPreview>('/api/backup/validate', {
+        method: 'POST',
+        body: form,
+      });
+      if (!data.valid) {
+        const errMsg = data.error || 'Invalid backup file';
         setPendingRestoreFile(null);
         setValidationPreview(null);
         setRestoreIsError(true);
@@ -150,11 +156,13 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
         pushToast(errMsg, 'error');
         return;
       }
-      setValidationPreview(data as BackupValidationPreview);
-    } catch {
+      setValidationPreview(data);
+    } catch (err) {
       setPendingRestoreFile(null);
+      setValidationPreview(null);
       setRestoreIsError(true);
-      const errMsg = isAr ? 'تعذر فحص ملف النسخة الاحتياطية.' : 'Failed to validate backup file.';
+      const errMsg =
+        (err as Error).message || (isAr ? 'تعذر فحص ملف النسخة الاحتياطية.' : 'Failed to validate backup file.');
       setRestoreMsg(errMsg);
       pushToast(errMsg, 'error');
     }
@@ -167,24 +175,21 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
       const form = new FormData();
       form.append('backup', pendingRestoreFile);
       form.append('confirmOverwrite', 'true');
-      const res = await fetch('/api/backup/restore', { method: 'POST', body: form });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const msg = isAr
-          ? 'تمت استعادة البيانات بنجاح (تم حفظ نسخة أمان تلقائية قبل الاستعادة).'
-          : 'Backup restored successfully (automatic pre-restore safety snapshot saved).';
-        setRestoreIsError(false);
-        setRestoreMsg(msg);
-        pushToast(msg, 'success');
-        setPendingRestoreFile(null);
-        setValidationPreview(null);
-        loadAll();
-      } else {
-        const errMsg = data.error || 'Restore rejected';
-        setRestoreIsError(true);
-        setRestoreMsg(errMsg);
-        pushToast(errMsg, 'error');
-      }
+      await studioFetch('/api/backup/restore', { method: 'POST', body: form });
+      const msg = isAr
+        ? 'تمت استعادة البيانات بنجاح (تم حفظ نسخة أمان تلقائية قبل الاستعادة).'
+        : 'Backup restored successfully (automatic pre-restore safety snapshot saved).';
+      setRestoreIsError(false);
+      setRestoreMsg(msg);
+      pushToast(msg, 'success');
+      setPendingRestoreFile(null);
+      setValidationPreview(null);
+      loadAll();
+    } catch (err) {
+      const errMsg = (err as Error).message || 'Restore rejected';
+      setRestoreIsError(true);
+      setRestoreMsg(errMsg);
+      pushToast(errMsg, 'error');
     } finally {
       setRestoring(false);
     }
@@ -219,6 +224,7 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
             </button>
             <a
               href="/api/database/backup"
+              data-testid="database-download-db-btn"
               className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4" />
@@ -325,6 +331,15 @@ export const DatabaseView: React.FC<DatabaseViewProps> = ({ lang }) => {
               className="hidden"
             />
           </label>
+        </div>
+
+        <div
+          data-testid="backup-storage-notice"
+          className="rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]"
+        >
+          {isAr
+            ? 'تنبيه التخزين السحابي: تخزين الحاوية مؤقت؛ للحفظ الدائم خارج الخادم قم بتنزيل ملف (.db) أو (.churchly.json) على جهازك أو قرص خارجي.'
+            : 'External Storage Advisory: Container disk storage is ephemeral across resets — download a (.db) or (.churchly.json) backup copy to your local drive or external storage for durable off-sandbox safekeeping.'}
         </div>
 
         {restoreMsg && (

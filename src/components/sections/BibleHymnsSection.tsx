@@ -1,8 +1,10 @@
 import React from 'react';
-import { BookOpen, Compass, Music } from 'lucide-react';
+import { BookOpen, Compass, Music, StickyNote } from 'lucide-react';
 import { BibleLibraryView } from '../BibleLibraryView';
 import { HymnLibraryView } from '../HymnLibraryView';
 import { UniversalHymnFinderView } from '../UniversalHymnFinderView';
+import { NotesLibraryCard } from '../bible/NotesLibraryCard';
+import { BibleHighlightsAndCollections } from '../bible/BibleHighlightsAndCollections';
 import { AnimatedTabBar, SectionTransition, type TabOption } from '../ui/MotionPrimitives';
 import type {
   BibleTranslationCode,
@@ -15,7 +17,7 @@ import type {
   UniversalSearchResponse,
 } from '../../shared/types';
 
-export type BibleHymnsSubTab = 'bible' | 'hymns' | 'smartSearch';
+export type BibleHymnsSubTab = 'bible' | 'hymns' | 'smartSearch' | 'notes';
 
 interface BibleHymnsSectionProps {
   lang: UILanguage;
@@ -67,6 +69,12 @@ export const BibleHymnsSection: React.FC<BibleHymnsSectionProps> = ({
       icon: Compass,
       testId: 'bible-hymns-subtab-smartSearch',
     },
+    {
+      id: 'notes',
+      label: lang === 'ar' ? 'الملاحظات والتحقق من الشاهد' : 'Notes & Ref Validator',
+      icon: StickyNote,
+      testId: 'bible-hymns-subtab-notes',
+    },
   ];
 
   return (
@@ -109,6 +117,13 @@ export const BibleHymnsSection: React.FC<BibleHymnsSectionProps> = ({
             onRefreshState={onRefreshState}
             onOpenHymnLibrary={() => onChangeSubTab('hymns')}
           />
+        )}
+
+        {subTab === 'notes' && (
+          <>
+            <NotesLibraryCard lang={lang} />
+            <BibleHighlightsAndCollections lang={lang} />
+          </>
         )}
       </SectionTransition>
     </div>

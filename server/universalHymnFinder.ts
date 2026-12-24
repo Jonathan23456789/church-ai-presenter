@@ -1048,6 +1048,8 @@ export async function runUniversalHymnSearch(params: {
     ensureSeededHymnAudioIndexed();
     const providers = JSON.parse(cachedRow.providers_status_json) as ProviderStatusInfo[];
     const rawResults = JSON.parse(cachedRow.results_json) as UniversalHymnResult[];
+    // Skip stale empty cache entries so newly imported local hymns are always discoverable.
+    if (rawResults.length > 0) {
     const localIds = rawResults.map((r) => r.localHymnId).filter((x): x is number => typeof x === 'number');
     const tracksMap = getAudioTracksForHymnIds(localIds);
     const results = rawResults.map((r) => ({
@@ -1084,6 +1086,7 @@ export async function runUniversalHymnSearch(params: {
       providers,
       timestamp: new Date().toISOString(),
     };
+    }
   }
 
   const allLocalVariants = Array.from(new Set([...variants, ...topicTerms]));
@@ -1263,11 +1266,13 @@ export async function runUniversalHymnSearch(params: {
     topTitle: deduped[0]?.title || '',
   });
 
-  // Cache when at least one search executed cleanly
-  db.prepare(
-    `INSERT OR REPLACE INTO universal_search_cache (cache_key, query, results_json, providers_status_json, expires_at)
-     VALUES (?, ?, ?, ?, datetime('now', '+${CACHE_TTL_HOURS} hours'))`
-  ).run(cacheKey, query, JSON.stringify(deduped), JSON.stringify(providersStatus));
+  // Cache only non-empty results so future local library imports are never masked by empty entries.
+  if (deduped.length > 0) {
+    db.prepare(
+      `INSERT OR REPLACE INTO universal_search_cache (cache_key, query, results_json, providers_status_json, expires_at)
+       VALUES (?, ?, ?, ?, datetime('now', '+${CACHE_TTL_HOURS} hours'))`
+    ).run(cacheKey, query, JSON.stringify(deduped), JSON.stringify(providersStatus));
+  }
 
   return {
     query,

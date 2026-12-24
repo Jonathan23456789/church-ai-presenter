@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { getDb, getDbPath, replaceDatabaseFile } from './db';
 import {
   calculateTotalDurationSec,
@@ -912,12 +914,105 @@ export function getChurchlyReports(): ChurchlyReportsData {
 // 7. BACKUP & VALIDATED RESTORE ENGINE
 // ============================================================
 
+function ensureBackupEcosystemTables(db: ReturnType<typeof getDb>): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS connect_publications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_type TEXT NOT NULL,
+      entity_id INTEGER NOT NULL DEFAULT 0,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      reference TEXT NOT NULL DEFAULT '',
+      media_url TEXT NOT NULL DEFAULT '',
+      event_date TEXT NOT NULL DEFAULT '',
+      is_published INTEGER NOT NULL DEFAULT 1,
+      published_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_connect_pub_entity
+      ON connect_publications(entity_type, entity_id);
+
+    CREATE TABLE IF NOT EXISTS connect_notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      channel TEXT NOT NULL DEFAULT 'general',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS bible_verse_highlights (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      translation TEXT NOT NULL DEFAULT 'SVD',
+      book_code TEXT NOT NULL,
+      chapter INTEGER NOT NULL,
+      verse INTEGER NOT NULL,
+      color TEXT NOT NULL DEFAULT 'pink',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(translation, book_code, chapter, verse)
+    );
+
+    CREATE TABLE IF NOT EXISTS bible_study_collections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      topic TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS bible_study_collection_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      collection_id INTEGER NOT NULL,
+      translation TEXT NOT NULL DEFAULT 'SVD',
+      book_code TEXT NOT NULL,
+      chapter INTEGER NOT NULL,
+      verse_start INTEGER NOT NULL,
+      verse_end INTEGER NOT NULL,
+      verse_text TEXT NOT NULL DEFAULT '',
+      study_note TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (collection_id) REFERENCES bible_study_collections(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS church_rooms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      location TEXT NOT NULL DEFAULT '',
+      output_profile TEXT NOT NULL DEFAULT 'projector_16_9',
+      sync_mode TEXT NOT NULL DEFAULT 'independent',
+      is_primary INTEGER NOT NULL DEFAULT 0,
+      last_seen_at TEXT,
+      state_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS ecosystem_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      template_kind TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'general',
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL,
+      schema_version TEXT NOT NULL DEFAULT 'churchly-template-v1',
+      checksum TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+}
+
 function computeBundleDataChecksum(data: ChurchlyBackupBundle['data']): string {
   return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
 }
 
 export function exportFullBackupBundle(): ChurchlyBackupBundle {
   const db = getDb();
+  ensureBackupEcosystemTables(db);
   const data: ChurchlyBackupBundle['data'] = {
     app_settings: db.prepare('SELECT key, value FROM app_settings').all() as Array<{
       key: string;
@@ -949,6 +1044,25 @@ export function exportFullBackupBundle(): ChurchlyBackupBundle {
       Record<string, unknown>
     >,
     custom_hymns: db.prepare('SELECT * FROM hymns').all() as Array<Record<string, unknown>>,
+    connect_publications: db
+      .prepare('SELECT * FROM connect_publications')
+      .all() as Array<Record<string, unknown>>,
+    connect_notifications: db
+      .prepare('SELECT * FROM connect_notifications')
+      .all() as Array<Record<string, unknown>>,
+    bible_verse_highlights: db
+      .prepare('SELECT * FROM bible_verse_highlights')
+      .all() as Array<Record<string, unknown>>,
+    bible_study_collections: db
+      .prepare('SELECT * FROM bible_study_collections')
+      .all() as Array<Record<string, unknown>>,
+    bible_study_collection_items: db
+      .prepare('SELECT * FROM bible_study_collection_items')
+      .all() as Array<Record<string, unknown>>,
+    church_rooms: db.prepare('SELECT * FROM church_rooms').all() as Array<Record<string, unknown>>,
+    ecosystem_templates: db
+      .prepare('SELECT * FROM ecosystem_templates')
+      .all() as Array<Record<string, unknown>>,
   };
 
   const mediaCount = (db.prepare('SELECT COUNT(*) AS c FROM media_items').get() as { c: number }).c;
@@ -970,6 +1084,12 @@ export function exportFullBackupBundle(): ChurchlyBackupBundle {
       verse_collections: data.verse_collections.length,
       media_items: mediaCount,
       app_settings: data.app_settings.length,
+      connect_publications: data.connect_publications?.length || 0,
+      connect_notifications: data.connect_notifications?.length || 0,
+      bible_verse_highlights: data.bible_verse_highlights?.length || 0,
+      bible_study_collections: data.bible_study_collections?.length || 0,
+      church_rooms: data.church_rooms?.length || 0,
+      ecosystem_templates: data.ecosystem_templates?.length || 0,
     },
     data,
   };
@@ -1037,6 +1157,22 @@ export function getBackupSnapshotFilePath(filename: string): string | null {
   return fs.existsSync(abs) ? abs : null;
 }
 
+export function deleteBackupSnapshot(filename: string): boolean {
+  ensureBackupsDir();
+  const clean = path.basename(filename || '');
+  if (!clean || clean !== filename) return false;
+  const abs = path.resolve(BACKUPS_DIR, clean);
+  if (!abs.startsWith(BACKUPS_DIR + path.sep)) return false;
+  let removed = false;
+  if (fs.existsSync(abs)) {
+    fs.unlinkSync(abs);
+    removed = true;
+  }
+  const db = getDb();
+  const res = db.prepare('DELETE FROM backup_snapshots WHERE filename = ?').run(clean);
+  return removed || Number(res.changes || 0) > 0;
+}
+
 export function validateBackupBuffer(buffer: Buffer, filename = ''): BackupValidationPreview {
   if (!buffer || buffer.length < 32) {
     return {
@@ -1047,7 +1183,7 @@ export function validateBackupBuffer(buffer: Buffer, filename = ''): BackupValid
     };
   }
 
-  // Check SQLite header
+  // Check SQLite header + real integrity_check & foreign_key_check in isolated temp file
   const header16 = buffer.subarray(0, 16).toString('utf8');
   if (header16.startsWith('SQLite format 3')) {
     if (buffer.length < 1024) {
@@ -1058,14 +1194,69 @@ export function validateBackupBuffer(buffer: Buffer, filename = ''): BackupValid
         error: 'SQLite file is truncated or incomplete.',
       };
     }
-    return {
-      valid: true,
-      kind: 'sqlite_db',
-      counts: { size_bytes: buffer.length },
-      warnings: [
-        'Restoring a SQLite .db file replaces the full database after taking an automatic safety snapshot.',
-      ],
-    };
+    const tmpPath = path.join(
+      os.tmpdir(),
+      `churchly_val_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`
+    );
+    try {
+      fs.writeFileSync(tmpPath, buffer);
+      const probe = new DatabaseSync(tmpPath, { readOnly: true });
+      try {
+        const integrityRows = probe.prepare('PRAGMA integrity_check').all() as Array<{ integrity_check?: string }>;
+        if (integrityRows.length !== 1 || integrityRows[0]?.integrity_check !== 'ok') {
+          return {
+            valid: false,
+            kind: 'sqlite_db',
+            warnings: [],
+            error: `SQLite integrity check failed: ${integrityRows.map((r) => r.integrity_check).join(', ') || 'corrupt'}`,
+          };
+        }
+        const fkRows = probe.prepare('PRAGMA foreign_key_check').all() as Array<unknown>;
+        if (fkRows.length > 0) {
+          return {
+            valid: false,
+            kind: 'sqlite_db',
+            warnings: [],
+            error: `SQLite foreign key check failed (${fkRows.length} violation(s)).`,
+          };
+        }
+        const hasBooks = probe
+          .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='books'")
+          .get();
+        if (!hasBooks) {
+          return {
+            valid: false,
+            kind: 'sqlite_db',
+            warnings: [],
+            error: 'Uploaded SQLite file is missing required Churchly Bible/Hymns tables.',
+          };
+        }
+        const books = Number((probe.prepare('SELECT COUNT(*) AS c FROM books').get() as { c?: number })?.c || 0);
+        const verses = Number((probe.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c?: number })?.c || 0);
+        const hymns = Number((probe.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c?: number })?.c || 0);
+        return {
+          valid: true,
+          kind: 'sqlite_db',
+          counts: { size_bytes: buffer.length, books, verses, hymns },
+          warnings: [
+            'Restoring a SQLite .db file replaces the full database after taking an automatic safety snapshot.',
+          ],
+        };
+      } finally {
+        probe.close();
+      }
+    } catch (err) {
+      return {
+        valid: false,
+        kind: 'sqlite_db',
+        warnings: [],
+        error: `SQLite validation failed: ${(err as Error).message || 'corrupt database'}`,
+      };
+    } finally {
+      if (fs.existsSync(tmpPath)) {
+        try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
+      }
+    }
   }
 
   // Check JSON bundle
@@ -1108,6 +1299,21 @@ export function validateBackupBuffer(buffer: Buffer, filename = ''): BackupValid
         : 0,
       app_settings: Array.isArray(parsed.data.app_settings) ? parsed.data.app_settings.length : 0,
     };
+    if (Array.isArray(parsed.data.connect_publications)) {
+      counts.connect_publications = parsed.data.connect_publications.length;
+    }
+    if (Array.isArray(parsed.data.bible_verse_highlights)) {
+      counts.bible_verse_highlights = parsed.data.bible_verse_highlights.length;
+    }
+    if (Array.isArray(parsed.data.bible_study_collections)) {
+      counts.bible_study_collections = parsed.data.bible_study_collections.length;
+    }
+    if (Array.isArray(parsed.data.church_rooms)) {
+      counts.church_rooms = parsed.data.church_rooms.length;
+    }
+    if (Array.isArray(parsed.data.ecosystem_templates)) {
+      counts.ecosystem_templates = parsed.data.ecosystem_templates.length;
+    }
 
     return {
       valid: true,
@@ -1116,7 +1322,7 @@ export function validateBackupBuffer(buffer: Buffer, filename = ''): BackupValid
       exportedAt: parsed.exportedAt,
       counts,
       warnings: [
-        'Bible translations (SVD & WEB) are preserved; operational tables (service plans, calendar, announcements, templates, favorites, settings) will be restored.',
+        'Bible translations (SVD & WEB) are preserved; operational tables (service plans, calendar, announcements, templates, favorites, highlights, study collections, rooms, Connect publications, settings) will be restored.',
       ],
     };
   } catch {
@@ -1156,13 +1362,17 @@ export function restoreValidatedBackupBuffer(params: {
   }
 
   const dbPath = getDbPath();
-  const preRestoreBak = `${dbPath}.pre-restore.bak`;
+  const defaultPreRestoreBak = `${dbPath}.pre-restore.bak`;
+  const preRestoreBak = fs.existsSync(defaultPreRestoreBak)
+    ? `${dbPath}.pre-restore-${Date.now()}-${process.pid}.bak`
+    : defaultPreRestoreBak;
   if (fs.existsSync(dbPath)) {
     fs.copyFileSync(dbPath, preRestoreBak);
   }
 
   const bundle = JSON.parse(params.buffer.toString('utf8')) as ChurchlyBackupBundle;
   const db = getDb();
+  ensureBackupEcosystemTables(db);
   const data = bundle.data;
 
   db.exec('BEGIN IMMEDIATE;');
@@ -1178,6 +1388,17 @@ export function restoreValidatedBackupBuffer(params: {
       DELETE FROM verse_collection_items;
       DELETE FROM verse_collections;
     `);
+    if (Array.isArray(data.connect_publications)) db.exec('DELETE FROM connect_publications;');
+    if (Array.isArray(data.connect_notifications)) db.exec('DELETE FROM connect_notifications;');
+    if (Array.isArray(data.bible_verse_highlights)) db.exec('DELETE FROM bible_verse_highlights;');
+    if (Array.isArray(data.bible_study_collection_items)) {
+      db.exec('DELETE FROM bible_study_collection_items;');
+    }
+    if (Array.isArray(data.bible_study_collections)) db.exec('DELETE FROM bible_study_collections;');
+    if (Array.isArray(data.church_rooms) && data.church_rooms.length > 0) {
+      db.exec('DELETE FROM church_rooms;');
+    }
+    if (Array.isArray(data.ecosystem_templates)) db.exec('DELETE FROM ecosystem_templates;');
 
     const insSetting = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
     for (const s of data.app_settings || []) {
@@ -1346,6 +1567,151 @@ export function restoreValidatedBackupBuffer(params: {
         Number(ci.verse_end || 1),
         Number(ci.sort_order || 0)
       );
+    }
+
+    if (Array.isArray(data.connect_publications)) {
+      const insPub = db.prepare(
+        `INSERT INTO connect_publications
+         (id, entity_type, entity_id, title, summary, body, reference, media_url, event_date, is_published, published_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const pub of data.connect_publications) {
+        insPub.run(
+          Number(pub.id),
+          String(pub.entity_type || 'announcement'),
+          Number(pub.entity_id || 0),
+          String(pub.title || 'Publication'),
+          String(pub.summary || ''),
+          String(pub.body || ''),
+          String(pub.reference || ''),
+          String(pub.media_url || ''),
+          String(pub.event_date || ''),
+          Number(pub.is_published ?? 1),
+          String(pub.published_at || new Date().toISOString()),
+          String(pub.updated_at || new Date().toISOString())
+        );
+      }
+    }
+
+    if (Array.isArray(data.connect_notifications)) {
+      const insNotif = db.prepare(
+        `INSERT INTO connect_notifications (id, title, body, channel, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      );
+      for (const n of data.connect_notifications) {
+        insNotif.run(
+          Number(n.id),
+          String(n.title || ''),
+          String(n.body || ''),
+          String(n.channel || 'general'),
+          String(n.created_at || new Date().toISOString())
+        );
+      }
+    }
+
+    if (Array.isArray(data.bible_verse_highlights)) {
+      const insHl = db.prepare(
+        `INSERT OR IGNORE INTO bible_verse_highlights
+         (id, translation, book_code, chapter, verse, color, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const hl of data.bible_verse_highlights) {
+        insHl.run(
+          Number(hl.id),
+          String(hl.translation || 'SVD'),
+          String(hl.book_code || 'GEN'),
+          Number(hl.chapter || 1),
+          Number(hl.verse || 1),
+          String(hl.color || 'pink'),
+          String(hl.note || ''),
+          String(hl.created_at || new Date().toISOString())
+        );
+      }
+    }
+
+    if (Array.isArray(data.bible_study_collections)) {
+      const insSCol = db.prepare(
+        `INSERT INTO bible_study_collections (id, name, topic, description, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      );
+      for (const sc of data.bible_study_collections) {
+        insSCol.run(
+          Number(sc.id),
+          String(sc.name || 'Study Collection'),
+          String(sc.topic || ''),
+          String(sc.description || ''),
+          String(sc.created_at || new Date().toISOString()),
+          String(sc.updated_at || new Date().toISOString())
+        );
+      }
+    }
+
+    if (Array.isArray(data.bible_study_collection_items)) {
+      const insSItem = db.prepare(
+        `INSERT INTO bible_study_collection_items
+         (id, collection_id, translation, book_code, chapter, verse_start, verse_end, verse_text, study_note, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const si of data.bible_study_collection_items) {
+        insSItem.run(
+          Number(si.id),
+          Number(si.collection_id),
+          String(si.translation || 'SVD'),
+          String(si.book_code || 'GEN'),
+          Number(si.chapter || 1),
+          Number(si.verse_start || 1),
+          Number(si.verse_end || 1),
+          String(si.verse_text || ''),
+          String(si.study_note || ''),
+          Number(si.sort_order || 0),
+          String(si.created_at || new Date().toISOString())
+        );
+      }
+    }
+
+    if (Array.isArray(data.church_rooms) && data.church_rooms.length > 0) {
+      const insRoom = db.prepare(
+        `INSERT INTO church_rooms
+         (id, slug, name, location, output_profile, sync_mode, is_primary, last_seen_at, state_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const rm of data.church_rooms) {
+        insRoom.run(
+          Number(rm.id),
+          String(rm.slug || `room-${rm.id}`),
+          String(rm.name || 'Room'),
+          String(rm.location || ''),
+          String(rm.output_profile || 'projector_16_9'),
+          String(rm.sync_mode || 'independent'),
+          Number(rm.is_primary || 0),
+          rm.last_seen_at ? String(rm.last_seen_at) : null,
+          String(rm.state_json || '{}'),
+          String(rm.created_at || new Date().toISOString()),
+          String(rm.updated_at || new Date().toISOString())
+        );
+      }
+    }
+
+    if (Array.isArray(data.ecosystem_templates)) {
+      const insEcoTpl = db.prepare(
+        `INSERT INTO ecosystem_templates
+         (id, template_kind, category, name, description, payload_json, schema_version, checksum, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const et of data.ecosystem_templates) {
+        insEcoTpl.run(
+          Number(et.id),
+          String(et.template_kind || 'presentation'),
+          String(et.category || 'general'),
+          String(et.name || 'Template'),
+          String(et.description || ''),
+          String(et.payload_json || '{}'),
+          String(et.schema_version || 'churchly-template-v1'),
+          String(et.checksum || ''),
+          String(et.created_at || new Date().toISOString()),
+          String(et.updated_at || new Date().toISOString())
+        );
+      }
     }
 
     db.exec('COMMIT;');

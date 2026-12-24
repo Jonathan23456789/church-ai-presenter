@@ -52,6 +52,8 @@ interface LiveControlSectionProps {
   onAddPlaylistCue: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
   onActivatePlaylistCue: (cueId: string, target: 'live' | 'preview') => void;
   onMovePlaylistCue: (cueId: string, direction: 'up' | 'down') => void;
+  onDuplicatePlaylistCue?: (cueId: string) => void;
+  onToggleSkipPlaylistCue?: (cueId: string) => void;
   onRemovePlaylistCue: (cueId: string) => void;
   onClearPlaylist: () => void;
   onEditLiveSlide: (slideIndex: number, patch: { title?: string; subtitle?: string; body?: string; secondaryBody?: string }) => void;
@@ -60,6 +62,7 @@ interface LiveControlSectionProps {
   onJumpToHymns?: () => void;
   onJumpToThemes?: () => void;
   onOpenAiAssistant: () => void;
+  onRefreshState?: () => void;
 }
 
 export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
@@ -91,11 +94,14 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
   onAddPlaylistCue,
   onActivatePlaylistCue,
   onMovePlaylistCue,
+  onDuplicatePlaylistCue,
+  onToggleSkipPlaylistCue,
   onRemovePlaylistCue,
   onClearPlaylist,
   onEditLiveSlide,
   onEditPreviewSlide,
   onOpenAiAssistant,
+  onRefreshState,
 }) => {
   const { pushToast } = useToast();
   const [editTarget, setEditTarget] = useState<'live' | 'preview' | null>(null);
@@ -206,10 +212,13 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
             onAddPlaylistCue={onAddPlaylistCue}
             onActivatePlaylistCue={onActivatePlaylistCue}
             onMovePlaylistCue={onMovePlaylistCue}
+            onDuplicatePlaylistCue={onDuplicatePlaylistCue}
+            onToggleSkipPlaylistCue={onToggleSkipPlaylistCue}
             onRemovePlaylistCue={onRemovePlaylistCue}
             onClearPlaylist={onClearPlaylist}
             onOpenEditor={openEditor}
             onOpenAiAssistant={onOpenAiAssistant}
+            onRefreshState={onRefreshState}
           />
         )}
       </SectionTransition>

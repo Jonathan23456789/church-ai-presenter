@@ -57,7 +57,7 @@ import {
 } from '../../shared/studioUtils';
 import type { MediaItem, PresentationState, UILanguage } from '../../shared/types';
 import { StudioAudioMixer } from '../../utils/studioAudioMixer';
-import { loadSavedStudioActor, saveStudioActor, studioFetch, type StudioActorSession } from '../../utils/studioApi';
+import { ensureStudioServerSession, loadSavedStudioActor, studioFetch, type StudioActorSession } from '../../utils/studioApi';
 import {
   compositeProgramFrame,
   getCachedStudioImage,
@@ -74,6 +74,7 @@ import { StudioGraphicsEditorTab } from '../studio/StudioGraphicsEditorTab';
 import { StudioDestinationsAndEncoderTab } from '../studio/StudioDestinationsAndEncoderTab';
 import { StudioRecordingsAndMonitorTab } from '../studio/StudioRecordingsAndMonitorTab';
 import { StudioPermissionsTab } from '../studio/StudioPermissionsTab';
+import { StudioProductionOsTab } from '../studio/StudioProductionOsTab';
 
 export type StudioTabKey =
   | 'switcher'
@@ -83,6 +84,7 @@ export type StudioTabKey =
   | 'graphics'
   | 'destinations'
   | 'recordings'
+  | 'production_os'
   | 'permissions';
 
 interface LiveStudioSectionProps {
@@ -388,23 +390,29 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
     };
   }, [loadMediaLibrary, refreshDevices]);
 
-  // WebSocket /ws/broadcast connection for live telemetry & chunk streaming
+  // WebSocket /ws/broadcast connection for live telemetry & chunk streaming (authenticated via automatic HttpOnly cookie)
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/broadcast`);
-    broadcastWsRef.current = ws;
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(String(event.data));
-        if (msg.type === 'studio:health' && msg.health) {
-          setHealth(msg.health);
+    let cancelled = false;
+    let ws: WebSocket | null = null;
+    ensureStudioServerSession().then(() => {
+      if (cancelled) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${protocol}//${window.location.host}/ws/broadcast`);
+      broadcastWsRef.current = ws;
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(String(event.data));
+          if (msg.type === 'studio:health' && msg.health) {
+            setHealth(msg.health);
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
-      }
-    };
+      };
+    });
     return () => {
-      ws.close();
+      cancelled = true;
+      ws?.close();
       broadcastWsRef.current = null;
     };
   }, []);
@@ -1491,7 +1499,7 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
     if (!pgCanvas) throw new Error('Program canvas unavailable');
     const canvasStream = pgCanvas.captureStream(fpsOverride || encoderSettings.fps || 30);
     const mixedAudio = audioMixerRef.current?.getMixedStream();
-    if (mixedAudio) {
+    if (mixedAudio && mixedAudio.getAudioTracks().length > 0) {
       mixedAudio.getAudioTracks().forEach((track) => canvasStream.addTrack(track));
     }
     return canvasStream;
@@ -1670,15 +1678,26 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
   ]);
 
   const handleStartLiveStream = async () => {
+    let broadcastStartedOnServer = false;
     try {
-      const startedHealth = await studioFetch<StreamHealthTelemetry>(
-        '/api/studio/broadcast/start',
-        { method: 'POST', body: JSON.stringify({ title: broadcastTitle }) },
-        actor
-      );
-      setHealth(startedHealth);
+      if (!broadcastWsRef.current || broadcastWsRef.current.readyState !== WebSocket.OPEN) {
+        throw new Error(
+          isAr
+            ? 'اتصال البث المباشر (WebSocket) غير جاهز — أعد المحاولة بعد ثوانٍ.'
+            : 'Broadcast WebSocket is not connected yet — please retry in a moment.'
+        );
+      }
 
       const stream = buildCombinedCaptureStream(encoderSettings.fps);
+      const hasAudio = stream.getAudioTracks().length > 0;
+      const startedHealth = await studioFetch<StreamHealthTelemetry>(
+        '/api/studio/broadcast/start',
+        { method: 'POST', body: JSON.stringify({ title: broadcastTitle, hasAudio }) },
+        actor
+      );
+      broadcastStartedOnServer = true;
+      setHealth(startedHealth);
+
       const mime = pickSupportedRecorderMime();
       const recorder = new MediaRecorder(stream, {
         ...(mime ? { mimeType: mime } : {}),
@@ -1690,6 +1709,13 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
           broadcastWsRef.current.send(ev.data);
         }
       };
+      recorder.onerror = () => {
+        toast.error(isAr ? 'حدث خطأ في ترميز الفيديو بالمتصفح — تم إيقاف البث.' : 'Browser MediaRecorder error — stopping broadcast.');
+        studioFetch<StreamHealthTelemetry>('/api/studio/broadcast/stop', { method: 'POST' }, actor)
+          .then((stopped) => setHealth(stopped))
+          .catch(() => {});
+        streamRecorderRef.current = null;
+      };
       recorder.start(250);
       streamRecorderRef.current = recorder;
 
@@ -1697,9 +1723,14 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
         handleStartLocalRecording();
       }
 
-      toast.success(isAr ? 'بدأ البث المباشر' : 'Live broadcast started');
+      toast.success(isAr ? 'جاري بدء البث المباشر...' : 'Starting live broadcast...');
       loadOverview();
     } catch (err) {
+      if (broadcastStartedOnServer) {
+        studioFetch<StreamHealthTelemetry>('/api/studio/broadcast/stop', { method: 'POST' }, actor)
+          .then((stopped) => setHealth(stopped))
+          .catch(() => {});
+      }
       toast.error((err as Error).message);
     }
   };
@@ -1800,6 +1831,7 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
     { id: 'graphics', label: isAr ? 'الجرافيكس والعناوين' : 'Lower Thirds', icon: Sparkles, testId: 'studio-tab-graphics' },
     { id: 'destinations', label: isAr ? 'منصات البث والجودة' : 'Destinations & Quality', icon: Sliders, testId: 'studio-tab-destinations' },
     { id: 'recordings', label: isAr ? 'التسجيلات والمراقب' : 'Recordings & Health', icon: Activity, testId: 'studio-tab-recordings' },
+    { id: 'production_os', label: isAr ? 'الإنتاج الذكي' : 'Production OS', icon: Sparkles, testId: 'studio-tab-production-os' },
     { id: 'permissions', label: isAr ? 'الصلاحيات والسجل' : 'Permissions & Logs', icon: Shield, testId: 'studio-tab-permissions' },
   ];
 
@@ -1898,7 +1930,7 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
               }
             }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
-              isRecordingActive ? 'bg-[var(--semantic-danger)] text-white' : 'studio-btn-secondary'
+              isRecordingActive ? 'bg-[var(--semantic-danger-solid)] text-white' : 'studio-btn-secondary'
             }`}
           >
             {isRecordingActive ? <Square className="w-3.5 h-3.5" /> : <CircleDot className="w-3.5 h-3.5 text-[var(--semantic-live)]" />}
@@ -1930,7 +1962,7 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
             }}
             className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
               isStreaming
-                ? 'bg-[var(--semantic-danger)] text-white shadow-[var(--shadow-sm)]'
+                ? 'bg-[var(--semantic-danger-solid)] text-white shadow-[var(--shadow-sm)]'
                 : 'studio-btn-primary shadow-[var(--shadow-sm)]'
             }`}
           >
@@ -2309,17 +2341,22 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
           />
         )}
 
+        {activeTab === 'production_os' && (
+          <StudioProductionOsTab
+            lang={lang}
+            onTakeSceneLiveDirect={(sceneId) => {
+              setProgramSceneId(sceneId);
+              setProgramSceneOverride(null);
+            }}
+          />
+        )}
+
         {activeTab === 'permissions' && (
           <StudioPermissionsTab
             lang={lang}
             roles={overview?.roles || []}
             auditLogs={overview?.auditLogs || []}
             activeActor={actor}
-            onChangeActor={(next) => {
-              setActor(next);
-              saveStudioActor(next);
-              toast.success(isAr ? `تم تفعيل دور: ${next.role}` : `Switched active role to ${next.role}`);
-            }}
             onUpdateRolePermissions={async (roleKey: BroadcastRoleKey, patch) => {
               await studioFetch(`/api/studio/permissions/${roleKey}`, { method: 'PATCH', body: JSON.stringify(patch) }, actor);
               await loadOverview();

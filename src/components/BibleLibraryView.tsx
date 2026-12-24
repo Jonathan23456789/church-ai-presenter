@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Copy, Check, Star, FolderPlus, MonitorPlay, Search, Download, Eye, ListPlus, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Copy, Check, Star, FolderPlus, MonitorPlay, Search, Download, Eye, ListPlus, SlidersHorizontal, Calendar, Library, Sparkles, BookText } from 'lucide-react';
 import { useT } from '../i18n';
 import { useToast } from './ui/ToastProvider';
 import { CollapsiblePanel, PrevNextPager, SectionTransition } from './ui/MotionPrimitives';
 import { useSequentialNavigation } from '../hooks/useSequentialNavigation';
+import { ParallelBibleView } from './bible/ParallelBibleView';
+import { ScriptureReadingMode } from './bible/ScriptureReadingMode';
+import { BibleStudyDrawer, type BibleReadingHistoryItem } from './bible/BibleStudyDrawer';
+import { BibleReadingPlansView } from './bible/BibleReadingPlansModal';
 import type {
   BibleBook,
+  BibleMeaningSearchHit,
   BibleTranslation,
   BibleTranslationCode,
   BibleUsageStat,
@@ -72,14 +77,19 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
   const [combineOnSlide, setCombineOnSlide] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<'standard' | 'meaning'>('standard');
   const [searchResults, setSearchResults] = useState<BibleVerse[] | null>(null);
+  const [meaningResults, setMeaningResults] = useState<BibleMeaningSearchHit[] | null>(null);
+  const [meaningConcepts, setMeaningConcepts] = useState<string[]>([]);
   const [loadingChapter, setLoadingChapter] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [favorites, setFavorites] = useState<Array<{ book_code: string; chapter: number; verse: number; text: string; book_name_ar: string; book_name_en: string; translation_code: BibleTranslationCode }>>([]);
   const [collections, setCollections] = useState<VerseCollection[]>([]);
   const [newCollectionName, setNewCollectionName] = useState('');
-  const [sidePanel, setSidePanel] = useState<'chapter' | 'favorites' | 'collections'>('chapter');
+  const [sidePanel, setSidePanel] = useState<'chapter' | 'readingMode' | 'plans' | 'favorites' | 'collections'>('chapter');
+  const [studyDrawerOpen, setStudyDrawerOpen] = useState(false);
+  const [readingHistoryStack, setReadingHistoryStack] = useState<BibleReadingHistoryItem[]>([]);
 
   useEffect(() => {
     Promise.all([
@@ -167,8 +177,25 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
     const q = searchQuery.trim();
     if (!q) {
       setSearchResults(null);
+      setMeaningResults(null);
+      setMeaningConcepts([]);
       return;
     }
+    if (searchMode === 'meaning') {
+      const res = await fetch(
+        `/api/bible/search-meaning?q=${encodeURIComponent(q)}&translation=${translation}&limit=30`
+      );
+      const data = (await res.json()) as {
+        matchedConcepts?: string[];
+        hits?: BibleMeaningSearchHit[];
+      };
+      setSearchResults(null);
+      setMeaningConcepts(Array.isArray(data.matchedConcepts) ? data.matchedConcepts : []);
+      setMeaningResults(Array.isArray(data.hits) ? data.hits : []);
+      return;
+    }
+    setMeaningResults(null);
+    setMeaningConcepts([]);
     const res = await fetch(`/api/bible/search?q=${encodeURIComponent(q)}&translation=${translation}&limit=50`);
     const data = await res.json();
     if (data.parsedRef) {
@@ -183,6 +210,46 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
       setSearchResults(data.verses || []);
     }
   };
+
+  const handleNavigatePassage = useCallback(
+    (targetBook: string, targetChapter: number, targetVerse = 1, pushHistory = false) => {
+      if (pushHistory) {
+        const curName = currentBookObj
+          ? translation === 'SVD'
+            ? currentBookObj.name_ar
+            : currentBookObj.name_en
+          : selectedBook;
+        setReadingHistoryStack((prev) => [
+          ...prev.slice(-11),
+          {
+            bookCode: selectedBook,
+            chapter: selectedChapter,
+            verse: selectedVerseNums[0] || 1,
+            label: `${curName} ${selectedChapter}:${selectedVerseNums[0] || 1}`,
+          },
+        ]);
+      }
+      setSelectedBook(targetBook);
+      setSelectedChapter(Math.max(1, targetChapter));
+      setSelectedVerseNums([Math.max(1, targetVerse)]);
+      setSearchResults(null);
+      setMeaningResults(null);
+      setSidePanel('chapter');
+    },
+    [currentBookObj, selectedBook, selectedChapter, selectedVerseNums, translation]
+  );
+
+  const handlePopHistory = useCallback(() => {
+    setReadingHistoryStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setSelectedBook(last.bookCode);
+      setSelectedChapter(last.chapter);
+      setSelectedVerseNums([last.verse]);
+      setSidePanel('chapter');
+      return prev.slice(0, -1);
+    });
+  }, []);
 
   const toggleVerseSelection = (vNum: number) => {
     setSelectedVerseNums((prev) =>
@@ -411,7 +478,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1 p-1 studio-well rounded-xl">
+          <div className="flex flex-wrap items-center gap-1 p-1 studio-well rounded-xl">
             <button
               type="button"
               onClick={() => setSidePanel('chapter')}
@@ -422,7 +489,46 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
               }`}
             >
               <BookOpen className="w-3.5 h-3.5 inline me-1" />
-              {lang === 'ar' ? 'القراءة' : 'Reader'}
+              {lang === 'ar' ? 'القارئ' : 'Reader'}
+            </button>
+            <button
+              type="button"
+              data-testid="bible-reading-mode-tab"
+              onClick={() => setSidePanel('readingMode')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sidePanel === 'readingMode'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <BookText className="w-3.5 h-3.5 inline me-1" />
+              {lang === 'ar' ? 'قراءة متصلة' : 'Reading Mode'}
+            </button>
+            <button
+              type="button"
+              data-testid="bible-plans-tab"
+              onClick={() => setSidePanel('plans')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sidePanel === 'plans'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 inline me-1" />
+              {lang === 'ar' ? 'خطط القراءة' : 'Plans'}
+            </button>
+            <button
+              type="button"
+              data-testid="bible-study-toggle"
+              onClick={() => setStudyDrawerOpen((v) => !v)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                studyDrawerOpen
+                  ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Library className="w-3.5 h-3.5 inline me-1" />
+              {lang === 'ar' ? 'أدوات الدراسة' : 'Study'}
             </button>
             <button
               type="button"
@@ -452,30 +558,67 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
         </div>
       </div>
 
-      {/* Search Bar */}
-      <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
+      {/* Search Bar with Reference/Text vs Meaning Search (#13) */}
+      <form onSubmit={handleSearch} className="flex flex-wrap gap-2 items-center">
+        <div className="flex items-center gap-1 p-1 studio-well rounded-xl">
+          <button
+            type="button"
+            onClick={() => setSearchMode('standard')}
+            className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+              searchMode === 'standard'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            {lang === 'ar' ? 'شاهد ونص' : 'Ref / Text'}
+          </button>
+          <button
+            type="button"
+            data-testid="bible-meaning-search-mode"
+            onClick={() => setSearchMode('meaning')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+              searchMode === 'meaning'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] shadow-[var(--shadow-sm)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>{lang === 'ar' ? 'بحث بالمعنى' : 'By Meaning'}</span>
+          </button>
+        </div>
+
         <div className="relative flex-1 min-w-[240px]">
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
           <input
             type="text"
+            data-testid="bible-search-input"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t.bible.searchPlaceholder}
+            placeholder={
+              searchMode === 'meaning'
+                ? lang === 'ar'
+                  ? 'ابحث بالمعنى أو الموضوع (مثلاً: محبة الله، نعمة، سلام، لا تخف)...'
+                  : 'Search by meaning or theme (e.g. God’s love, grace, peace, shepherd)...'
+                : t.bible.searchPlaceholder
+            }
             aria-label={t.bible.searchPlaceholder}
             className="w-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl ps-10 pe-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] shadow-[var(--shadow-sm)]"
           />
         </div>
         <button
           type="submit"
+          data-testid="bible-search-submit"
           className="px-4 py-2.5 text-xs font-semibold studio-btn-primary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
         >
           {t.actions.search}
         </button>
-        {searchResults && (
+        {(searchResults || meaningResults) && (
           <button
             type="button"
             onClick={() => {
               setSearchResults(null);
+              setMeaningResults(null);
+              setMeaningConcepts([]);
               setSearchQuery('');
             }}
             className="px-4 py-2.5 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
@@ -485,8 +628,36 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
         )}
       </form>
 
-      <SectionTransition transitionKey={searchResults ? 'search' : sidePanel}>
-        {sidePanel === 'favorites' ? (
+      <SectionTransition transitionKey={meaningResults ? 'meaning' : searchResults ? 'search' : sidePanel}>
+        {sidePanel === 'readingMode' ? (
+          <ScriptureReadingMode
+            lang={lang}
+            translation={translation}
+            onChangeTranslation={setTranslation}
+            bookCode={selectedBook}
+            bookObj={currentBookObj}
+            chapter={selectedChapter}
+            verses={chapterVerses}
+            canPrevChapter={canPrevChapter}
+            canNextChapter={canNextChapter}
+            onPrevChapter={handlePrevChapter}
+            onNextChapter={handleNextChapter}
+            onRestoreSavedPosition={(pos) => {
+              setTranslation(pos.translation);
+              setSelectedBook(pos.bookCode);
+              setSelectedChapter(pos.chapter);
+            }}
+            onPresentChapter={() => onPresentVerses(chapterVerses, translation, 1)}
+            onPreviewChapter={
+              onPreviewVerses ? () => onPreviewVerses(chapterVerses, translation, 1) : undefined
+            }
+          />
+        ) : sidePanel === 'plans' ? (
+          <BibleReadingPlansView
+            lang={lang}
+            onOpenPassageInReader={(bk, ch, vs) => handleNavigatePassage(bk, ch, vs || 1, false)}
+          />
+        ) : sidePanel === 'favorites' ? (
           <div className="studio-surface rounded-2xl p-5 space-y-3">
             <h3 className="text-base font-semibold text-[var(--text-primary)]">{t.bible.favorites}</h3>
             {favorites.length === 0 ? (
@@ -578,6 +749,88 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        ) : meaningResults ? (
+          <div className="studio-surface rounded-2xl p-5 space-y-3" data-testid="bible-meaning-results">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+                {lang === 'ar'
+                  ? `نتائج البحث بالمعنى: ${meaningResults.length} آية`
+                  : `Meaning Search Results: ${meaningResults.length} verses`}
+              </div>
+              {meaningConcepts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {meaningConcepts.map((c) => (
+                    <span
+                      key={c}
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--accent-tint)] text-[var(--accent-ink)]"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {meaningResults.length === 0 ? (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {lang === 'ar'
+                  ? 'لم يتم العثور على آيات مطابقة لهذا المعنى في قاعدة البيانات المحلية.'
+                  : 'No matching verses found in the local Bible database.'}
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[560px] overflow-y-auto pe-1">
+                {meaningResults.map((hit) => {
+                  const v = hit.verse;
+                  return (
+                    <div
+                      key={`m-${v.translation_code}-${v.book_code}-${v.chapter}-${v.verse}`}
+                      className="p-3.5 studio-well rounded-xl flex items-start justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleNavigatePassage(v.book_code, v.chapter, v.verse, false)}
+                            className="text-xs font-bold text-[var(--accent-ink)] hover:underline tabular-nums cursor-pointer"
+                          >
+                            {translation === 'SVD' ? v.book_name_ar : v.book_name_en} {v.chapter}:{v.verse}
+                          </button>
+                          <span
+                            className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                              hit.matchKind === 'exact'
+                                ? 'bg-[var(--semantic-success)]/15 text-[var(--semantic-success)]'
+                                : hit.matchKind === 'phrase'
+                                ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)]'
+                                : 'bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {hit.matchKind}
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            {lang === 'ar' ? hit.matchReasonAr : hit.matchReasonEn}
+                          </span>
+                        </div>
+                        <p
+                          dir={translation === 'SVD' ? 'rtl' : 'ltr'}
+                          className={`text-sm text-[var(--text-primary)] leading-relaxed ${
+                            translation === 'SVD' ? 'font-scripture-ar text-base' : ''
+                          }`}
+                        >
+                          {v.text}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onPresentVerses([v], translation, 1)}
+                        className="px-3 py-1.5 text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {t.actions.present}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -687,7 +940,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                     }`}
                   >
                     <span className="truncate">{translation === 'SVD' ? book.name_ar : book.name_en}</span>
-                    <span className="font-mono-tabular opacity-80 shrink-0">{book.chapter_count}</span>
+                    <span className="font-mono-tabular shrink-0">{book.chapter_count}</span>
                   </button>
                 ))}
               </div>
@@ -853,52 +1106,26 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                 </div>
               </CollapsiblePanel>
 
-              {/* Editorial Verses Stream (Single OR Side-by-Side Comparison) */}
-              <div className="flex-1 overflow-y-auto max-h-[440px] divide-y divide-[var(--border-hairline)] pe-1">
-                {loadingChapter ? (
-                  <div className="text-sm text-[var(--text-secondary)] py-8 text-center">
-                    {lang === 'ar' ? 'جاري تحميل الإصحاح...' : 'Loading chapter...'}
-                  </div>
-                ) : compareMode ? (
-                  bilingualRows.map((row) => {
-                    const selected = selectedVerseNums.includes(row.verse);
-                    return (
-                      <div
-                        key={row.verse}
-                        onClick={() => toggleVerseSelection(row.verse)}
-                        className={`px-3 py-3.5 cursor-pointer transition-colors space-y-2 ${
-                          selected
-                            ? 'bg-[var(--accent-tint)] rounded-xl'
-                            : 'hover:bg-[var(--bg-surface-subtle)]/70'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono-tabular text-xs font-bold text-[var(--accent-sanctuary)]">
-                            {row.bookNameAr} / {row.bookNameEn} {selectedChapter}:{row.verse}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handlePresentBilingual(row.verse, row.verse);
-                            }}
-                            className="px-2.5 py-1 text-[11px] font-semibold studio-btn-primary rounded-lg cursor-pointer"
-                          >
-                            {lang === 'ar' ? 'عرض ثنائي' : 'Present Bilingual'}
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                          <p dir="rtl" className="text-base font-scripture-ar text-[var(--text-primary)] leading-[1.85] border-e border-[var(--border-hairline)] pe-3">
-                            {row.svdText}
-                          </p>
-                          <p dir="ltr" className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                            {row.webText}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })
-                ) : (
+              {/* Editorial Verses Stream OR Multi-Column Parallel Bible View (#12) */}
+              {compareMode ? (
+                <ParallelBibleView
+                  lang={lang}
+                  bookCode={selectedBook}
+                  chapter={selectedChapter}
+                  selectedVerseNums={selectedVerseNums}
+                  onToggleVerse={toggleVerseSelection}
+                  onPresentVerses={onPresentVerses}
+                  onPreviewVerses={onPreviewVerses}
+                  onPresentBilingual={handlePresentBilingual}
+                  onPreviewBilingual={handlePreviewBilingual}
+                />
+              ) : (
+                <div className="flex-1 overflow-y-auto max-h-[440px] divide-y divide-[var(--border-hairline)] pe-1">
+                  {loadingChapter ? (
+                    <div className="text-sm text-[var(--text-secondary)] py-8 text-center">
+                      {lang === 'ar' ? 'جاري تحميل الإصحاح...' : 'Loading chapter...'}
+                    </div>
+                  ) : (
                   chapterVerses.map((v) => {
                     const selected = selectedVerseNums.includes(v.verse);
                     const fav = isFavorited(v);
@@ -967,6 +1194,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                   })
                 )}
               </div>
+              )}
 
               {currentTranslationObj && (
                 <div className="mt-4 pt-3 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
@@ -977,6 +1205,19 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
           </div>
         )}
       </SectionTransition>
+
+      {studyDrawerOpen && (
+        <BibleStudyDrawer
+          lang={lang}
+          translation={translation}
+          bookCode={selectedBook}
+          chapter={selectedChapter}
+          selectedVerse={selectedVerseNums[0]}
+          onNavigatePassage={handleNavigatePassage}
+          historyStack={readingHistoryStack}
+          onPopHistory={handlePopHistory}
+        />
+      )}
     </div>
   );
 };

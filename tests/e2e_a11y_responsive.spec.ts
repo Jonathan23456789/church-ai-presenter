@@ -3,6 +3,14 @@ import AxeBuilder from '@axe-core/playwright';
 
 const BASE_URL = 'http://127.0.0.1:3000';
 
+async function dismissRecoveryIfOpen(page: import('@playwright/test').Page) {
+  const btn = page.getByTestId('recovery-start-new-btn');
+  if (await btn.isVisible({ timeout: 1200 }).catch(() => false)) {
+    await btn.click();
+    await page.waitForTimeout(250);
+  }
+}
+
 test.describe('Churchly Accessibility (axe-core WCAG 2.1 AA), 1024x768 Viewport & Full Workflow E2E', () => {
   test('A11Y-01: Run axe-core WCAG 2.1 AA audit across core routes and navigation views', async ({ page }) => {
     const sections = [
@@ -26,6 +34,7 @@ test.describe('Churchly Accessibility (axe-core WCAG 2.1 AA), 1024x768 Viewport 
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
 
     for (const sec of sections) {
       await page.getByTestId(`nav-section-${sec.id}`).click();
@@ -72,6 +81,7 @@ test.describe('Churchly Accessibility (axe-core WCAG 2.1 AA), 1024x768 Viewport 
   test('RESP-1024: Small Desktop / Landscape Tablet (1024x768) layout & zero overflow + Ctrl+K keyboard flow', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(2);
 
@@ -103,6 +113,7 @@ test.describe('Churchly Accessibility (axe-core WCAG 2.1 AA), 1024x768 Viewport 
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-bibleHymns').click();
     await page.getByTestId('bible-hymns-subtab-bible').click();
 
@@ -125,6 +136,7 @@ test.describe('Churchly Accessibility (axe-core WCAG 2.1 AA), 1024x768 Viewport 
     const planTitle = `E2E Plan ${Date.now()}`;
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-mediaLibrary').click();
     await page.getByTestId('media-library-subtab-planner').click();
 
@@ -138,6 +150,7 @@ test.describe('Churchly Accessibility (axe-core WCAG 2.1 AA), 1024x768 Viewport 
 
     // Clean up via API after reload verification
     await page.reload({ waitUntil: 'networkidle' });
+    await dismissRecoveryIfOpen(page);
     await page.getByTestId('nav-section-mediaLibrary').click();
     await page.getByTestId('media-library-subtab-planner').click();
     await expect(page.locator(`text=${planTitle}`).first()).toBeVisible({ timeout: 10000 });
