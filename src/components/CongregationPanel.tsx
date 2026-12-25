@@ -63,7 +63,7 @@ export const CongregationPanel: React.FC<{ lang: UILanguage }> = ({ lang }) => {
   const refresh = async () => {
     try {
       const [qrData, pData, qData, zData, aData, iData] = await Promise.all([
-        fetch('/api/congregation/qr', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)),
+        studioFetch<{ audienceUrl: string; qrDataUrl: string; expiresAt?: string }>('/api/congregation/qr').catch(() => null),
         studioFetch<PollItem[]>('/api/congregation/polls').catch(() => null),
         studioFetch<QuestionItem[]>('/api/congregation/questions').catch(() => null),
         studioFetch<QuizItem[]>('/api/congregation/quizzes').catch(() => null),

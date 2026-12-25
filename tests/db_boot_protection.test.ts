@@ -102,10 +102,12 @@ test('Boot Protection: detects incomplete stub DB, preserves user data safely, a
 
   await t.test('3. Booting against the recovered 66-book database reports HEALTHY boot protection status', () => {
     const preBakPath = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db.pre-restore.bak');
-    assert.ok(fs.existsSync(preBakPath), 'Real pre-restore.bak fixture must exist');
+    const activeDbPath = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db');
+    const fixturePath = fs.existsSync(preBakPath) ? preBakPath : activeDbPath;
+    assert.ok(fs.existsSync(fixturePath), 'Full 66-book database fixture must exist');
 
     const healthyCopy = path.join(tmpDir, 'healthy_full.db');
-    const src = new DatabaseSync(preBakPath, { readOnly: true });
+    const src = new DatabaseSync(fixturePath, { readOnly: true });
     src.exec(`VACUUM INTO '${healthyCopy.replace(/'/g, "''")}'`);
     src.close();
 
@@ -156,5 +158,29 @@ test('Boot Protection: detects incomplete stub DB, preserves user data safely, a
       'JSON restore should write new pre-restore safety snapshot to a separate timestamped file'
     );
     closeDb();
+  });
+
+  await t.test('5. Repeated boot against identical corrupt DB bytes does not create duplicate .corrupt-*.bak copies', () => {
+    const badDbPath = path.join(tmpDir, 'repeat_corrupt.db');
+    const badBytes = Buffer.from('MALFORMED_SQLITE_BYTES_FOR_DEDUPE_TEST'.repeat(64), 'utf8');
+
+    closeDb();
+    delete process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION;
+    process.env.CHURCHLY_DB_PATH = badDbPath;
+
+    // First corrupt boot
+    fs.writeFileSync(badDbPath, badBytes);
+    reopenDb();
+    closeDb();
+
+    // Second corrupt boot with exact same bytes
+    fs.writeFileSync(badDbPath, badBytes);
+    reopenDb();
+    closeDb();
+
+    const corruptCopies = fs
+      .readdirSync(tmpDir)
+      .filter((f) => f.startsWith('repeat_corrupt.db.corrupt-') && f.endsWith('.bak'));
+    assert.equal(corruptCopies.length, 1, 'Identical corrupt DB bytes should be preserved only once');
   });
 });

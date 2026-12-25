@@ -218,6 +218,7 @@ export const LiveControlSection: React.FC<LiveControlSectionProps> = ({
             onClearPlaylist={onClearPlaylist}
             onOpenEditor={openEditor}
             onOpenAiAssistant={onOpenAiAssistant}
+            onOpenProjector={() => onOpenProjector('primary')}
             onRefreshState={onRefreshState}
           />
         )}

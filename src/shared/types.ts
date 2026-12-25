@@ -396,6 +396,28 @@ export interface ServicePlaylistItem {
     verseEnd: number;
     groupSize?: number;
   };
+  pdfPageStart?: number;
+  pdfPageEnd?: number;
+  customDeck?: {
+    title: string;
+    slides: Array<{
+      itemType?: 'bible' | 'custom';
+      title: string;
+      subtitle?: string;
+      body: string;
+      secondaryBody?: string;
+      reference?: string;
+      label?: string;
+      direction?: 'rtl' | 'ltr' | 'auto';
+    }>;
+    bibleContext?: {
+      translation: BibleTranslationCode;
+      bookCode: string;
+      chapter: number;
+      verseStart: number;
+      verseEnd: number;
+    };
+  };
   customSlide?: {
     title: string;
     subtitle?: string;
@@ -649,6 +671,7 @@ export interface PresentationState {
   emergencyInterruptedCount?: number;
   stageDisplay?: StageDisplayState;
   musicianStage?: MusicianStageState;
+  projectorQrOverlay?: ProjectorQrOverlay | null;
   theme: PresentationTheme;
   pairingCode: string;
   connectedProjectors: number;
@@ -1083,6 +1106,7 @@ export interface MediaItem {
   owner_role?: string;
   last_played_at?: string | null;
   last_error_json?: string;
+  file_missing?: boolean;
   source_metadata?: MediaSourceMetadata;
 }
 
@@ -1242,6 +1266,29 @@ export interface ServiceTimelineState {
   completedPlannedSec: number;
 }
 
+export type QrAccessType = 'connect_audience' | 'stage_worship' | 'stage_speaker';
+
+export type DeliveryStatus = 'draft' | 'published' | 'received' | 'pending' | 'failed';
+
+export type NoteVisibility =
+  | 'private_service'
+  | 'worship_leader'
+  | 'speaker'
+  | 'stage_general'
+  | 'public_approved';
+
+export interface ProjectorQrOverlay {
+  visible: boolean;
+  accessType: QrAccessType;
+  tokenId?: string;
+  url: string;
+  qrDataUrl: string;
+  title: string;
+  instruction: string;
+  serviceTitle?: string;
+  updatedAt: string;
+}
+
 export interface LiveServiceNote {
   id: number;
   service_plan_id: number | null;
@@ -1249,6 +1296,10 @@ export interface LiveServiceNote {
   segment_title: string;
   note_text: string;
   timestamp_sec: number;
+  visibility?: NoteVisibility;
+  category?: string;
+  service_section_id?: string;
+  updated_by_role?: string;
   created_at: string;
   updated_at: string;
 }
@@ -1725,3 +1776,143 @@ export interface MusicianStageState {
   nextSectionLabel: string;
   nextSectionPreview: string;
 }
+
+// --- Phase 3: PDF Studio, PPTX Editor, Bible Study Sessions & Verified Assistant ---
+
+export interface PdfPageInfo {
+  pageNumber: number;
+  widthPt: number;
+  heightPt: number;
+  rotationDeg: number;
+}
+
+export interface PdfDocumentInspection {
+  mediaId: number;
+  title: string;
+  originalFilename: string;
+  pageCount: number;
+  fileSize: number;
+  fileMissing: boolean;
+  pages: PdfPageInfo[];
+  metadata: {
+    title?: string;
+    author?: string;
+    subject?: string;
+    creator?: string;
+  };
+  capabilities: {
+    view: boolean;
+    thumbnails: boolean;
+    zoomAndFit: boolean;
+    textSelectionAndCopy: boolean;
+    searchInDocument: boolean;
+    rotatePagesToCopy: boolean;
+    reorderPagesToCopy: boolean;
+    extractPagesToCopy: boolean;
+    mergeDocumentsToCopy: boolean;
+    inPlaceTextStreamRewrite: boolean;
+    burnedInFreehandAnnotations: boolean;
+  };
+  limitationsNoteAr: string;
+  limitationsNoteEn: string;
+}
+
+export interface MediaUsageReferences {
+  mediaId: number;
+  referenced: boolean;
+  servicePlans: Array<{ id: number; name: string; status: string }>;
+  playlists: Array<{ id: number; name: string }>;
+  activeQueueCount: number;
+}
+
+export interface BibleStudyNote {
+  id: number;
+  session_id: number;
+  translation: BibleTranslationCode;
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  reference_label: string;
+  verse_text: string;
+  note_text: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BibleStudyOutlineBlock {
+  id: string;
+  kind: 'scripture' | 'teaching' | 'application';
+  title: string;
+  body: string;
+  referenceLabel?: string;
+  bookCode?: string;
+  chapter?: number;
+  verseStart?: number;
+  verseEnd?: number;
+  translation?: BibleTranslationCode;
+}
+
+export interface BibleStudySession {
+  id: number;
+  title: string;
+  topic: string;
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  translation: BibleTranslationCode;
+  general_notes: string;
+  outline_blocks: BibleStudyOutlineBlock[];
+  ai_insights: BibleStudyAssistantResult[];
+  notes: BibleStudyNote[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BibleStudyAssistantResult {
+  id: string;
+  query: string;
+  passageReference: string;
+  translation: BibleTranslationCode;
+  providerUsed: 'local' | 'gemini';
+  explicitCloudOptIn: boolean;
+  scripturePassages: BibleVerse[];
+  aiAnalysis: {
+    summary: string;
+    themes: string[];
+    historicalContext: string;
+    verifiedCrossRefs: Array<{
+      bookCode: string;
+      bookNameAr: string;
+      bookNameEn: string;
+      chapter: number;
+      verseStart: number;
+      verseEnd: number;
+      previewText: string;
+      relationKind: string;
+      noteAr: string;
+      noteEn: string;
+    }>;
+    commentaryExcerpts: Array<{
+      title: string;
+      author: string;
+      sourceName: string;
+      text: string;
+      language: 'ar' | 'en';
+    }>;
+    dictionaryTerms: Array<{
+      termAr: string;
+      termEn: string;
+      category: string;
+      summaryAr: string;
+      summaryEn: string;
+    }>;
+    disclaimerAr: string;
+    disclaimerEn: string;
+  };
+  verifiedRefsOnly: true;
+  createdAt: string;
+}
+

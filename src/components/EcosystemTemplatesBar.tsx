@@ -182,7 +182,7 @@ export const EcosystemTemplatesBar: React.FC<{
               <button
                 type="button"
                 onClick={async () => { await studioFetch(`/api/ecosystem/templates/${tpl.id}`, { method: 'DELETE' }).catch(() => {}); load(); }}
-                className="p-1.5 rounded-lg border border-rose-500/30 text-rose-400"
+                className="p-1.5 rounded-lg border border-[color-mix(in_srgb,var(--semantic-danger)_35%,transparent)] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_12%,transparent)]"
                 aria-label="Delete template"
               >
                 <Trash2 className="w-3.5 h-3.5" />

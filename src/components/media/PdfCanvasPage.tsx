@@ -8,7 +8,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const pdfDocumentCache = new Map<string, Promise<pdfjsLib.PDFDocumentProxy>>();
 
-function loadPdfDocument(pdfUrl: string): Promise<pdfjsLib.PDFDocumentProxy> {
+export function loadPdfDocument(pdfUrl: string): Promise<pdfjsLib.PDFDocumentProxy> {
   const existing = pdfDocumentCache.get(pdfUrl);
   if (existing) return existing;
   const task = pdfjsLib.getDocument({
@@ -29,6 +29,9 @@ interface PdfCanvasPageProps {
   pageNumber?: number;
   compact?: boolean;
   title?: string;
+  zoomScale?: number;
+  fitMode?: 'contain' | 'width';
+  rotationDeltaDeg?: number;
   onNumPages?: (total: number) => void;
 }
 
@@ -37,6 +40,9 @@ export const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
   pageNumber = 1,
   compact = false,
   title,
+  zoomScale = 1,
+  fitMode = 'contain',
+  rotationDeltaDeg = 0,
   onNumPages,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -86,12 +92,17 @@ export const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
         const canvas = canvasRef.current;
         if (!canvas) return;
 
-        const baseVp = page.getViewport({ scale: 1 });
+        const totalRotation = (((page.rotate || 0) + (rotationDeltaDeg || 0)) % 360 + 360) % 360;
+        const baseVp = page.getViewport({ scale: 1, rotation: totalRotation });
         const targetW = Math.max(200, size.width || (compact ? 360 : 1280));
         const targetH = Math.max(120, size.height || (compact ? 200 : 720));
-        const fitScale = Math.min(targetW / baseVp.width, targetH / baseVp.height);
+        const baseFit =
+          fitMode === 'width'
+            ? targetW / baseVp.width
+            : Math.min(targetW / baseVp.width, targetH / baseVp.height);
+        const effectiveScale = Math.max(0.2, baseFit * (zoomScale || 1));
         const dpr = Math.min(compact ? 1.5 : 2, window.devicePixelRatio || 1);
-        const renderVp = page.getViewport({ scale: Math.max(0.2, fitScale) * dpr });
+        const renderVp = page.getViewport({ scale: effectiveScale * dpr, rotation: totalRotation });
 
         canvas.width = Math.max(1, Math.floor(renderVp.width));
         canvas.height = Math.max(1, Math.floor(renderVp.height));
@@ -126,20 +137,24 @@ export const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
         // ignore cancelled render tasks
       }
     };
-  }, [pdfUrl, pageNumber, size.width, size.height, compact, onNumPages]);
+  }, [pdfUrl, pageNumber, size.width, size.height, compact, zoomScale, fitMode, rotationDeltaDeg, onNumPages]);
+
+  const scrollable = !compact && ((zoomScale && zoomScale > 1.01) || fitMode === 'width');
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-[#0B0D10] flex items-center justify-center overflow-hidden select-none"
+      className={`relative w-full h-full bg-[#0B0D10] flex select-none ${
+        scrollable ? 'items-start justify-center overflow-auto p-3' : 'items-center justify-center overflow-hidden'
+      }`}
     >
       {error ? (
         <div className="text-center px-6 py-4 space-y-1.5 text-slate-300">
-          <FileText className="w-8 h-8 text-rose-400 mx-auto" />
+          <FileText className="w-8 h-8 text-[var(--semantic-danger)] mx-auto" />
           <div className="text-xs font-semibold text-white truncate max-w-xs mx-auto">
             {title || 'PDF Document'}
           </div>
-          <div className="text-[11px] text-rose-300">
+          <div className="text-[11px] text-[var(--semantic-danger)]">
             تعذر عرض صفحة الـ PDF · {error}
           </div>
         </div>
@@ -148,7 +163,7 @@ export const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
           <canvas
             ref={canvasRef}
             aria-label={title ? `${title} - Page ${pageNumber}` : `PDF Page ${pageNumber}`}
-            className="block max-w-full max-h-full shadow-lg"
+            className={scrollable ? 'block shadow-lg shrink-0' : 'block max-w-full max-h-full shadow-lg'}
           />
           {loading && !compact && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/25 pointer-events-none">

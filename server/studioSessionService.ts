@@ -101,6 +101,21 @@ export function isDirectLoopbackRequest(req: http.IncomingMessage | express.Requ
   return remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
 }
 
+/**
+ * Resolves the caller IP for rate limiting without trusting spoofable X-Forwarded-For headers
+ * unless Express trust proxy or CHURCHLY_TRUST_PROXY=1 is explicitly enabled.
+ */
+export function getTrustedClientIp(req: express.Request): string {
+  const trustProxy = Boolean(
+    process.env.CHURCHLY_TRUST_PROXY === '1' || req.app?.get?.('trust proxy')
+  );
+  if (trustProxy) {
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (fwd) return fwd;
+  }
+  return String(req.ip || req.socket?.remoteAddress || 'anon').trim() || 'anon';
+}
+
 export function isSameOriginOrTrustedLocal(req: http.IncomingMessage | express.Request): boolean {
   const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
   if (secFetchSite === 'cross-site') {

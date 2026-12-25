@@ -51,6 +51,7 @@ import type {
   PresentationState,
   PresentationTheme,
   PreviewDeckState,
+  ProjectorQrOverlay,
   ProviderStatusInfo,
   SecondaryOutputState,
   ServiceCueItem,
@@ -208,9 +209,12 @@ const recentTranscripts: string[] = [];
 let lastUniversalSearch: UniversalSearchResponse | null = null;
 let activeUniversalResult: UniversalHymnResult | null = null;
 
-interface SocketMeta {
+export interface SocketMeta {
   ws: WebSocket;
-  role: 'operator' | 'projector' | 'remote' | 'stage';
+  role: 'operator' | 'projector' | 'remote' | 'stage' | 'audience';
+  subRole?: 'operator' | 'worship_leader' | 'speaker' | 'audience';
+  qrTokenId?: string;
+  studioSessionToken?: string;
   remoteId?: string;
   deviceName?: string;
 }
@@ -358,6 +362,8 @@ export function getProjectorSafeState(): PresentationState {
   const full = getState();
   return {
     ...full,
+    pairingCode: '',
+    connectedRemotes: [],
     stageDisplay: undefined,
     musicianStage: undefined,
     activeCueId: undefined,
@@ -412,10 +418,20 @@ export function broadcastState() {
   maybePersistRecoveryCheckpoint();
   const snapshot = getState();
   const fullPayload = JSON.stringify({ type: 'state:sync', state: snapshot });
+  const stagePayload = JSON.stringify({
+    type: 'state:sync',
+    state: {
+      ...snapshot,
+      pairingCode: '',
+      connectedRemotes: [],
+    },
+  });
   const projectorPayload = JSON.stringify({
     type: 'state:sync',
     state: {
       ...snapshot,
+      pairingCode: '',
+      connectedRemotes: [],
       stageDisplay: undefined,
       musicianStage: undefined,
       activeCueId: undefined,
@@ -429,7 +445,13 @@ export function broadcastState() {
   });
   for (const client of sockets) {
     if (client.ws.readyState === 1) {
-      client.ws.send(client.role === 'projector' ? projectorPayload : fullPayload);
+      if (client.role === 'projector' || client.role === 'audience') {
+        client.ws.send(projectorPayload);
+      } else if (client.role === 'stage' && client.subRole !== 'operator') {
+        client.ws.send(stagePayload);
+      } else {
+        client.ws.send(fullPayload);
+      }
     }
   }
 }
@@ -442,6 +464,39 @@ export function broadcastProjectorCommand(
   for (const client of sockets) {
     if (client.ws.readyState === 1 && client.role === 'projector') {
       client.ws.send(msg);
+    }
+  }
+}
+
+export function setProjectorQrOverlay(overlay: ProjectorQrOverlay): PresentationState {
+  // Strictly isolated overlay field: NEVER mutates slides, currentSlideIndex, preview, or live flags.
+  state.projectorQrOverlay = overlay;
+  broadcastState();
+  return getState();
+}
+
+export function clearProjectorQrOverlay(): PresentationState {
+  if (state.projectorQrOverlay) {
+    state.projectorQrOverlay = null;
+    broadcastState();
+  }
+  return getState();
+}
+
+export function broadcastScopedEvent(
+  eventType: string,
+  payload: unknown,
+  allowedRoles: Array<'operator' | 'projector' | 'remote' | 'stage' | 'audience'>
+) {
+  const msg = JSON.stringify({ type: eventType, payload, timestamp: new Date().toISOString() });
+  const roleSet = new Set(allowedRoles);
+  for (const client of sockets) {
+    if (client.ws.readyState === 1 && roleSet.has(client.role as 'operator' | 'projector' | 'remote' | 'stage' | 'audience')) {
+      try {
+        client.ws.send(msg);
+      } catch {
+        // ignore transient closed socket
+      }
     }
   }
 }
@@ -501,17 +556,32 @@ export function getActiveUniversalResult(): UniversalHymnResult | null {
 
 export function registerSocket(
   ws: WebSocket,
-  role: 'operator' | 'projector' | 'remote' | 'stage',
-  deviceName?: string
+  role: 'operator' | 'projector' | 'remote' | 'stage' | 'audience',
+  deviceName?: string,
+  authMeta?: {
+    subRole?: 'operator' | 'worship_leader' | 'speaker' | 'audience';
+    qrTokenId?: string;
+    studioSessionToken?: string;
+  }
 ): SocketMeta {
   const meta: SocketMeta = {
     ws,
     role,
+    subRole: authMeta?.subRole,
+    qrTokenId: authMeta?.qrTokenId,
+    studioSessionToken: authMeta?.studioSessionToken,
     remoteId: role === 'remote' ? crypto.randomUUID().slice(0, 8) : undefined,
-    deviceName: deviceName || (role === 'stage' ? 'Stage Display' : 'Mobile Remote'),
+    deviceName:
+      deviceName ||
+      (role === 'stage' ? 'Stage Display' : role === 'audience' ? 'Connect Audience' : 'Mobile Remote'),
   };
   sockets.add(meta);
-  const initialState = role === 'projector' ? getProjectorSafeState() : getState();
+  const initialState =
+    role === 'projector' || role === 'audience'
+      ? getProjectorSafeState()
+      : role === 'stage' && authMeta?.subRole !== 'operator'
+      ? { ...getState(), pairingCode: '', connectedRemotes: [] }
+      : getState();
   ws.send(JSON.stringify({ type: 'state:sync', state: initialState }));
   broadcastState();
   return meta;
@@ -520,6 +590,44 @@ export function registerSocket(
 export function unregisterSocket(meta: SocketMeta) {
   sockets.delete(meta);
   broadcastState();
+}
+
+export function evictSocketsByQrTokenId(tokenId: string, reason = 'QR token revoked or rotated'): number {
+  if (!tokenId) return 0;
+  let closed = 0;
+  for (const client of sockets) {
+    if (client.qrTokenId === tokenId) {
+      closed += 1;
+      try {
+        if (client.ws.readyState === 1) {
+          client.ws.send(JSON.stringify({ type: 'error', code: 'QR_REVOKED', message: reason }));
+        }
+        client.ws.close(4003, reason);
+      } catch {
+        // ignore closed socket error
+      }
+    }
+  }
+  return closed;
+}
+
+export function evictSocketsByStudioSessionToken(rawToken: string, reason = 'Studio session revoked or rotated'): number {
+  if (!rawToken) return 0;
+  let closed = 0;
+  for (const client of sockets) {
+    if (client.studioSessionToken === rawToken) {
+      closed += 1;
+      try {
+        if (client.ws.readyState === 1) {
+          client.ws.send(JSON.stringify({ type: 'error', code: 'SESSION_REVOKED', message: reason }));
+        }
+        client.ws.close(4003, reason);
+      } catch {
+        // ignore closed socket error
+      }
+    }
+  }
+  return closed;
 }
 
 export function verifyPairingCode(code: string): boolean {
@@ -1256,16 +1364,96 @@ export function previewHymn(hymn: Hymn, slideIndex = 0) {
   return getState();
 }
 
-export function previewMediaItem(item: MediaItem, slideIndex = 0) {
+export function previewMediaItem(item: MediaItem, slideIndex = 0, options?: { pageStart?: number; pageEnd?: number }) {
   const built = buildMediaSlides(item);
+  let slides = built.slides;
+  let nextIdx = slideIndex;
+  if (
+    item.media_type === 'pdf' &&
+    typeof options?.pageStart === 'number' &&
+    options.pageStart >= 1
+  ) {
+    const startIdx = Math.max(0, Math.min(built.slides.length - 1, Math.floor(options.pageStart) - 1));
+    const endIdx =
+      typeof options.pageEnd === 'number' && options.pageEnd >= options.pageStart
+        ? Math.max(startIdx, Math.min(built.slides.length - 1, Math.floor(options.pageEnd) - 1))
+        : startIdx;
+    slides = built.slides.slice(startIdx, endIdx + 1);
+    nextIdx = 0;
+  }
   state.preview = {
     activeTitle: item.title,
     activeItemType: built.activeItemType,
-    slides: built.slides,
-    currentSlideIndex: Math.max(0, Math.min(built.slides.length - 1, slideIndex)),
+    slides,
+    currentSlideIndex: Math.max(0, Math.min(slides.length - 1, nextIdx)),
     mediaId: item.id,
     updatedAt: new Date().toISOString(),
   };
+  broadcastState();
+  return getState();
+}
+
+export function previewPresentationDeck(input: {
+  activeTitle: string;
+  activeItemType: PreviewDeckState['activeItemType'];
+  slides: PresentationSlide[];
+  startIndex?: number;
+  mediaId?: number;
+  hymnId?: number;
+  bibleContext?: PreviewDeckState['bibleContext'];
+}) {
+  if (!input.slides || input.slides.length === 0) {
+    throw new Error('Preview deck requires at least one slide');
+  }
+  const idx = Math.max(0, Math.min(input.slides.length - 1, Number(input.startIndex || 0)));
+  state.preview = {
+    activeTitle: (input.activeTitle || input.slides[idx]?.title || 'Preview Deck').trim(),
+    activeItemType: input.activeItemType,
+    slides: input.slides,
+    currentSlideIndex: idx,
+    mediaId: input.mediaId,
+    hymnId: input.hymnId,
+    bibleContext: input.bibleContext,
+    updatedAt: new Date().toISOString(),
+  };
+  broadcastState();
+  return getState();
+}
+
+export function presentPresentationDeck(input: {
+  activeTitle: string;
+  activeItemType: PresentationState['activeItemType'];
+  slides: PresentationSlide[];
+  startIndex?: number;
+  mediaId?: number;
+  hymnId?: number;
+  bibleContext?: PresentationState['activeBibleContext'];
+  sourceTrigger?: string;
+}) {
+  if (!input.slides || input.slides.length === 0) {
+    throw new Error('Presentation deck requires at least one slide');
+  }
+  const idx = Math.max(0, Math.min(input.slides.length - 1, Number(input.startIndex || 0)));
+  state.slides = input.slides;
+  state.currentSlideIndex = idx;
+  state.isPresenting = true;
+  state.isBlackScreen = false;
+  state.isBlankScreen = false;
+  state.activeItemType = input.activeItemType;
+  state.activeTitle = (input.activeTitle || input.slides[idx]?.title || 'Presentation').trim();
+  state.activeMediaId = input.mediaId;
+  state.activeHymnId = input.hymnId;
+  state.activeBibleContext = input.bibleContext;
+  state.videoControl = { ...state.videoControl, playing: false, mediaId: undefined };
+
+  recordPresentationHistory(
+    input.activeItemType === 'bible' || input.activeItemType === 'hymn' ? input.activeItemType : 'custom',
+    state.activeTitle,
+    `${input.activeItemType.toUpperCase()} · ${input.slides.length} slides`,
+    input.slides[idx]?.body || state.activeTitle,
+    { deckTitle: state.activeTitle, slideCount: input.slides.length, bibleContext: input.bibleContext },
+    input.sourceTrigger || 'deck-present'
+  );
   broadcastState();
   return getState();
 }
@@ -2064,12 +2252,56 @@ export function activatePlaylistCue(cueId: string, target: 'live' | 'preview' = 
   ) {
     const media = getMediaById(cue.mediaId);
     if (!media) throw new Error('Media item in playlist not found');
-    return target === 'preview'
-      ? previewMediaItem(media, 0)
-      : presentMediaItem(media, 0, 'service-playlist');
+    const startSlideIdx =
+      cue.itemType === 'pdf' && typeof cue.pdfPageStart === 'number' && cue.pdfPageStart >= 1
+        ? Math.max(0, Math.floor(cue.pdfPageStart) - 1)
+        : 0;
+    if (target === 'preview') {
+      return previewMediaItem(
+        media,
+        startSlideIdx,
+        cue.itemType === 'pdf' && cue.pdfPageStart
+          ? { pageStart: cue.pdfPageStart, pageEnd: cue.pdfPageEnd }
+          : undefined
+      );
+    }
+    return presentMediaItem(media, startSlideIdx, 'service-playlist');
   }
   if (cue.itemType === 'announcement' && cue.announcementId) {
     return presentAnnouncementById(cue.announcementId, target, 'service-playlist');
+  }
+  if (cue.customDeck && cue.customDeck.slides.length > 0) {
+    const deckSlides: PresentationSlide[] = cue.customDeck.slides.map((s, idx) => ({
+      id: `cue-deck-${cue.id}-${idx}`,
+      itemType: s.itemType === 'bible' ? 'bible' : 'custom',
+      title: s.title || cue.customDeck!.title,
+      subtitle: s.subtitle,
+      body: s.body,
+      secondaryBody: s.secondaryBody,
+      reference: s.reference || s.title,
+      label: s.label || `${idx + 1}/${cue.customDeck!.slides.length}`,
+      direction:
+        s.direction && s.direction !== 'auto'
+          ? s.direction
+          : /[\u0600-\u06FF]/.test(`${s.title} ${s.body}`)
+          ? 'rtl'
+          : 'ltr',
+    }));
+    const deckType = deckSlides.some((s) => s.itemType === 'bible') ? 'bible' : 'custom';
+    return target === 'preview'
+      ? previewPresentationDeck({
+          activeTitle: cue.customDeck.title,
+          activeItemType: deckType,
+          slides: deckSlides,
+          bibleContext: cue.customDeck.bibleContext,
+        })
+      : presentPresentationDeck({
+          activeTitle: cue.customDeck.title,
+          activeItemType: deckType,
+          slides: deckSlides,
+          bibleContext: cue.customDeck.bibleContext,
+          sourceTrigger: 'service-playlist',
+        });
   }
   if (cue.customSlide) {
     return target === 'preview'

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   CheckSquare,
   Download,
   Edit3,
@@ -16,8 +18,10 @@ import {
   Maximize2,
   MonitorPlay,
   Music,
+  Plus,
   Presentation,
   Search,
+  Sliders,
   Star,
   Trash2,
   UploadCloud,
@@ -30,8 +34,10 @@ import {
   validateMediaUploadCandidate,
 } from '../shared/mediaUtils';
 import { compatibilityBadgeMeta } from '../shared/playbackEngine';
+import { studioFetch } from '../utils/studioApi';
 import { PptxSlideRenderer } from './media/PptxSlideRenderer';
-import { PdfCanvasPage, PdfViewerModal } from './media/PdfCanvasPage';
+import { PdfCanvasPage } from './media/PdfCanvasPage';
+import { PdfWorkspaceModal } from './media/PdfWorkspaceModal';
 import { PowerPointViewer } from './media/PowerPointViewer';
 import { ImageGalleryView } from './media/ImageGalleryView';
 import { VideoPlayerView } from './media/VideoPlayerView';
@@ -49,6 +55,8 @@ import type {
   MediaStorageStats,
   MediaStorageStatus,
   MediaType,
+  MediaUsageReferences,
+  PptxSlide,
   ServicePlaylistItem,
   UILanguage,
 } from '../shared/types';
@@ -61,6 +69,7 @@ interface MediaCenterViewProps {
   onRefreshPresentation: () => void;
   onPreviewMedia?: (item: MediaItem, slideIndex?: number) => void;
   onAddPlaylistCue?: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
+  onOpenMediaTools?: (mediaId: number) => void;
   // Persistent background audio controls managed in App
   activeAudioTrack: ActiveAudioTrack | null;
   audioPlaying: boolean;
@@ -90,6 +99,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
   onRefreshPresentation,
   onPreviewMedia,
   onAddPlaylistCue,
+  onOpenMediaTools,
   activeAudioTrack,
   audioPlaying,
   audioTime,
@@ -162,6 +172,15 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
   const [editingItem, setEditingItem] = useState<MediaItem | null>(null);
   const [editForm, setEditForm] = useState({ title: '', category: '', tags: '', description: '', folderId: '' });
   const [deleteTarget, setDeleteTarget] = useState<{ mode: 'single'; item: MediaItem } | { mode: 'bulk'; ids: number[] } | null>(null);
+  const [deleteRefs, setDeleteRefs] = useState<MediaUsageReferences | null>(null);
+
+  // Create New PPTX Deck modal
+  const [createDeckOpen, setCreateDeckOpen] = useState(false);
+  const [newDeckTitle, setNewDeckTitle] = useState('');
+  const [newDeckDir, setNewDeckDir] = useState<'rtl' | 'ltr'>(lang === 'ar' ? 'rtl' : 'ltr');
+  const [newDeckBg, setNewDeckBg] = useState('#0D1F18');
+  const [newDeckRawSlides, setNewDeckRawSlides] = useState('');
+  const [creatingDeck, setCreatingDeck] = useState(false);
 
   // Folder creation & rename
   const [newFolderName, setNewFolderName] = useState('');
@@ -203,6 +222,25 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
         .catch(() => {});
     }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!deleteTarget || deleteTarget.mode !== 'single') {
+      setDeleteRefs(null);
+      return;
+    }
+    fetch(`/api/media/${deleteTarget.item.id}/references`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: MediaUsageReferences | null) => {
+        if (active) setDeleteRefs(data);
+      })
+      .catch(() => {
+        if (active) setDeleteRefs(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [deleteTarget]);
 
   const markOpened = async (item: MediaItem) => {
     try {
@@ -487,6 +525,97 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
     loadAll();
   };
 
+  const handleCreateDeckSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDeckTitle.trim()) return;
+    setCreatingDeck(true);
+    try {
+      const isRtl = newDeckDir === 'rtl';
+      const chunks = (newDeckRawSlides.trim() || `${newDeckTitle.trim()}\n${lang === 'ar' ? 'شريحة افتتاحية' : 'Opening Slide'}`)
+        .split(/\n\s*---\s*\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const slides: PptxSlide[] = chunks.map((block, idx) => {
+        const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+        const sTitle = lines[0] || `${newDeckTitle.trim()} #${idx + 1}`;
+        const sBody = lines.slice(1).join('\n') || '';
+        const darkBg = newDeckBg.toUpperCase() !== '#F6F2EA';
+        return {
+          slideNumber: idx + 1,
+          title: sTitle,
+          backgroundColor: newDeckBg,
+          notesText: '',
+          plainText: [sTitle, sBody].filter(Boolean).join('\n'),
+          elements: [
+            {
+              id: `new-title-${idx}`,
+              kind: 'shape',
+              xPct: 8,
+              yPct: sBody ? 14 : 32,
+              wPct: 84,
+              hPct: 22,
+              verticalAlign: 'middle',
+              paragraphs: [
+                {
+                  align: isRtl ? 'right' : 'center',
+                  rtl: isRtl,
+                  runs: [{ text: sTitle, bold: true, fontSizePt: 30, color: darkBg ? '#D6B56D' : '#132019' }],
+                },
+              ],
+            },
+            ...(sBody
+              ? [
+                  {
+                    id: `new-body-${idx}`,
+                    kind: 'shape' as const,
+                    xPct: 8,
+                    yPct: 40,
+                    wPct: 84,
+                    hPct: 46,
+                    verticalAlign: 'top' as const,
+                    paragraphs: sBody.split('\n').map((line) => ({
+                      align: (isRtl ? 'right' : 'center') as 'left' | 'center' | 'right',
+                      rtl: isRtl,
+                      runs: [{ text: line, fontSizePt: 20, color: darkBg ? '#F6F2EA' : '#26362E' }],
+                    })),
+                  },
+                ]
+              : []),
+          ],
+        };
+      });
+
+      const res = await studioFetch<{ ok: boolean; item: MediaItem }>('/api/media/pptx/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: newDeckTitle.trim(),
+          slides,
+          folderId: typeof filters.folderId === 'number' ? filters.folderId : null,
+        }),
+      });
+      setCreateDeckOpen(false);
+      setNewDeckTitle('');
+      setNewDeckRawSlides('');
+      await loadAll();
+      setOpenPptx(res.item);
+      setUploadBanner({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم إنشاء العرض "${res.item.title}" وحفظه كملف .pptx في المكتبة.`
+            : `Created new deck "${res.item.title}" (.pptx) in library.`,
+      });
+    } catch (err) {
+      setUploadBanner({
+        type: 'err',
+        text: (err as Error).message || 'Failed to create deck.',
+      });
+    } finally {
+      setCreatingDeck(false);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     if (deleteTarget.mode === 'single') {
@@ -505,6 +634,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
       setSelectedIds(new Set());
     }
     setDeleteTarget(null);
+    setDeleteRefs(null);
     loadAll();
   };
 
@@ -634,8 +764,18 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
 
           <button
             type="button"
+            data-testid="create-pptx-deck-btn"
+            onClick={() => setCreateDeckOpen(true)}
+            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-lg whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[var(--accent-ink)]" />
+            <span>{lang === 'ar' ? 'عرض شرائح جديد' : 'New Slide Deck'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="studio-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs rounded-lg whitespace-nowrap"
+            className="studio-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs rounded-lg whitespace-nowrap cursor-pointer"
           >
             <UploadCloud className="w-4 h-4" />
             <span>{lang === 'ar' ? 'رفع ملفات وسائط' : 'Upload Media'}</span>
@@ -1293,7 +1433,17 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                         )}
                       </button>
 
-                      {formatProviderBadge(item) && (
+                      {item.file_missing && (
+                        <span
+                          data-testid={`media-file-missing-badge-${item.id}`}
+                          className="absolute bottom-2 start-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-red-950/90 border border-red-400/60 text-red-200 backdrop-blur-sm"
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5" />
+                          <span>{lang === 'ar' ? 'ملف مفقود' : 'File Missing'}</span>
+                        </span>
+                      )}
+
+                      {!item.file_missing && formatProviderBadge(item) && (
                         <span
                           className={`absolute bottom-2 start-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold backdrop-blur-sm border ${
                             item.storage_status === 'external_embed'
@@ -1439,6 +1589,21 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
 
+                        {onOpenMediaTools &&
+                          (item.media_type === 'video' || item.media_type === 'audio' || item.media_type === 'image' || item.media_type === 'pdf' || item.media_type === 'presentation') &&
+                          (item.storage_status || 'local') === 'local' && (
+                            <button
+                              type="button"
+                              data-testid={`media-open-tools-${item.id}`}
+                              onClick={() => onOpenMediaTools(item.id)}
+                              title={lang === 'ar' ? 'أدوات القص والترجمة والتحويل' : 'Editor, Trim & Subtitles'}
+                              aria-label={`Media tools for ${item.title}`}
+                              className="studio-btn-secondary p-1.5 rounded-lg text-[var(--accent-ink)]"
+                            >
+                              <Sliders className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
                         {(item.storage_status || 'local') === 'local' && item.download_url ? (
                           <a
                             href={item.download_url}
@@ -1544,7 +1709,18 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                   </div>
                   <div className="p-4 space-y-3">
                     <div>
-                      <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{deckItem.title}</h3>
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{deckItem.title}</h3>
+                        {deckItem.file_missing && (
+                          <span
+                            data-testid={`media-file-missing-badge-${deckItem.id}`}
+                            className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-[10px] font-semibold text-[var(--semantic-danger)]"
+                          >
+                            <AlertCircle className="w-3 h-3" />
+                            {lang === 'ar' ? 'ملف مفقود' : 'File Missing'}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
                         {deckItem.pptx_deck?.slideCount || 0} {lang === 'ar' ? 'شريحة' : 'slides'} ·{' '}
                         {deckItem.file_ext.replace('.', '').toUpperCase()} · {formatBytes(deckItem.file_size)}
@@ -1632,6 +1808,12 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                         <PdfCanvasPage pdfUrl={pdfItem.stream_url} pageNumber={1} compact title={pdfItem.title} />
                       </div>
                     </button>
+                    {pdfItem.file_missing && (
+                      <span className="absolute bottom-2 start-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-red-950/90 border border-red-400/60 text-red-200">
+                        <AlertTriangle className="w-2.5 h-2.5" />
+                        <span>{lang === 'ar' ? 'ملف مفقود' : 'File Missing'}</span>
+                      </span>
+                    )}
                     <label className="absolute top-2.5 start-2.5 bg-black/75 rounded-md p-1 cursor-pointer">
                       <input
                         type="checkbox"
@@ -1836,13 +2018,17 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
         </SectionTransition>
       )}
 
-      {/* PowerPoint Viewer Modal */}
+      {/* PowerPoint Viewer & Editor Modal */}
       {openPptx && (
         <PowerPointViewer
           item={openPptx}
           lang={lang}
           onClose={() => setOpenPptx(null)}
           onProjectToScreen={(deck, idx) => handleProjectMedia(deck, idx)}
+          onPreviewDeck={(deck, idx) => handlePreviewMedia(deck, idx)}
+          onAddToQueue={onAddPlaylistCue ? (deck) => handleQueueMediaCue(deck) : undefined}
+          onRefreshLibrary={loadAll}
+          onSavedCopy={(newDeck) => setOpenPptx(newDeck)}
           onOpenChurchMode={(deck, idx) => {
             setOpenPptx(null);
             setChurchModeTarget({ item: deck, slideIdx: idx });
@@ -1850,13 +2036,19 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
         />
       )}
 
-      {/* PDF Viewer Modal */}
+      {/* PDF Workspace Modal */}
       {openPdf && (
-        <PdfViewerModal
+        <PdfWorkspaceModal
           item={openPdf}
           lang={lang}
+          allPdfItems={items.filter((i) => i.media_type === 'pdf')}
           onClose={() => setOpenPdf(null)}
           onProjectToScreen={(pdfItem, pageIdx) => handleProjectMedia(pdfItem, pageIdx)}
+          onPreviewMedia={(pdfItem, pageIdx) => handlePreviewMedia(pdfItem, pageIdx)}
+          onAddToQueue={onAddPlaylistCue ? (cue) => onAddPlaylistCue(cue) : undefined}
+          onRefreshPresentation={onRefreshPresentation}
+          onRefreshLibrary={loadAll}
+          onOpenMediaItem={(newItem) => setOpenPdf(newItem)}
         />
       )}
 
@@ -1865,10 +2057,14 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
         <UniversalMediaViewer
           item={universalViewerItem}
           lang={lang}
+          allPdfItems={items.filter((i) => i.media_type === 'pdf')}
           onClose={() => setUniversalViewerItem(null)}
           onProjectToScreen={(it, idx) => handleProjectMedia(it, idx)}
           onPreviewMedia={(it, idx) => handlePreviewMedia(it, idx)}
           onAddToQueue={onAddPlaylistCue ? (it) => handleQueueMediaCue(it) : undefined}
+          onAddPlaylistCue={onAddPlaylistCue}
+          onRefreshLibrary={loadAll}
+          onRefreshPresentation={onRefreshPresentation}
           onOpenChurchMode={(it, idx) => {
             setUniversalViewerItem(null);
             setChurchModeTarget({ item: it, slideIdx: idx || 0 });
@@ -2059,6 +2255,121 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
         )}
       </AnimatedModal>
 
+      {/* Create New Slide Deck Modal */}
+      <AnimatedModal
+        open={createDeckOpen}
+        onClose={() => setCreateDeckOpen(false)}
+        ariaLabel={lang === 'ar' ? 'إنشاء عرض شرائح PowerPoint جديد' : 'Create New PowerPoint Deck'}
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleCreateDeckSubmit} className="p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
+            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Presentation className="w-4 h-4 text-[var(--accent-ink)]" />
+              <span>{lang === 'ar' ? 'إنشاء عرض PowerPoint (.pptx) جديد' : 'Create New PowerPoint (.pptx) Deck'}</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setCreateDeckOpen(false)}
+              aria-label="Close"
+              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <label className="block space-y-1">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                {lang === 'ar' ? 'عنوان العرض التقديمي' : 'Presentation Title'}
+              </span>
+              <input
+                type="text"
+                required
+                data-testid="new-deck-title-input"
+                value={newDeckTitle}
+                onChange={(e) => setNewDeckTitle(e.target.value)}
+                placeholder={lang === 'ar' ? 'مثلاً: عظة أحد الرجاء' : 'e.g., Sunday Hope Sermon'}
+                className="w-full studio-input rounded-lg px-3 py-2"
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="font-semibold text-[var(--text-secondary)]">
+                  {lang === 'ar' ? 'الاتجاه واللغة' : 'Direction'}
+                </span>
+                <select
+                  value={newDeckDir}
+                  onChange={(e) => setNewDeckDir(e.target.value === 'ltr' ? 'ltr' : 'rtl')}
+                  className="w-full studio-input rounded-lg px-3 py-2"
+                >
+                  <option value="rtl">{lang === 'ar' ? 'عربي (RTL)' : 'Arabic (RTL)'}</option>
+                  <option value="ltr">{lang === 'ar' ? 'إنجليزي (LTR)' : 'English (LTR)'}</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-[var(--text-secondary)]">
+                  {lang === 'ar' ? 'لون الخلفية' : 'Slide Theme'}
+                </span>
+                <select
+                  value={newDeckBg}
+                  onChange={(e) => setNewDeckBg(e.target.value)}
+                  className="w-full studio-input rounded-lg px-3 py-2"
+                >
+                  <option value="#0D1F18">{lang === 'ar' ? 'زمردي داكن' : 'Luxury Emerald'}</option>
+                  <option value="#0F172A">{lang === 'ar' ? 'أزرق ليلي' : 'Midnight Slate'}</option>
+                  <option value="#262D1D">{lang === 'ar' ? 'زيتوني دافئ' : 'Warm Olive'}</option>
+                  <option value="#F6F2EA">{lang === 'ar' ? 'عاجي فاتح' : 'Soft Ivory'}</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                {lang === 'ar'
+                  ? 'الشرائح الأولية (افصل بين كل شريحة بسطر يحتوي ---)'
+                  : 'Initial Slides (separate slides with a line containing ---)'}
+              </span>
+              <textarea
+                rows={6}
+                dir="auto"
+                data-testid="new-deck-slides-input"
+                value={newDeckRawSlides}
+                onChange={(e) => setNewDeckRawSlides(e.target.value)}
+                placeholder={
+                  lang === 'ar'
+                    ? 'العنوان الرئيسي\nالنص الفرعي للشريحة الأولى\n---\nالنقطة الثانية\nتفاصيل الشريحة الثانية'
+                    : 'Main Title\nOpening slide subtitle\n---\nSecond Point\nDetails for slide 2'
+                }
+                className="w-full studio-input rounded-lg px-3 py-2 leading-relaxed"
+              />
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+            <button
+              type="button"
+              onClick={() => setCreateDeckOpen(false)}
+              className="studio-btn-secondary px-3.5 py-2 text-xs rounded-lg font-medium cursor-pointer"
+            >
+              {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              data-testid="new-deck-submit-btn"
+              disabled={creatingDeck || !newDeckTitle.trim()}
+              className="studio-btn-primary px-4 py-2 text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
+            >
+              {creatingDeck
+                ? lang === 'ar' ? 'جاري الإنشاء...' : 'Creating...'
+                : lang === 'ar' ? 'إنشاء وفتح المحرر' : 'Create & Open Editor'}
+            </button>
+          </div>
+        </form>
+      </AnimatedModal>
+
       {/* Delete Confirmation Modal */}
       <AnimatedModal
         open={Boolean(deleteTarget)}
@@ -2080,6 +2391,40 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                 ? `هل تريد حذف ${deleteTarget.ids.length} ملفات محددة نهائياً؟`
                 : `Permanently delete ${deleteTarget.ids.length} selected files?`}
             </p>
+            {deleteTarget.mode === 'single' && deleteRefs?.referenced && (
+              <div
+                data-testid="media-delete-references-warning"
+                className="text-[11px] text-[var(--semantic-warning)] bg-[var(--semantic-warning)]/12 border border-[var(--semantic-warning)]/40 rounded-lg px-3 py-2 space-y-1"
+              >
+                <div className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'تنبيه: هذا الملف مستخدم حالياً في الخدمة أو الخطط:'
+                      : 'Warning: this file is currently referenced:'}
+                  </span>
+                </div>
+                {deleteRefs.servicePlans.length > 0 && (
+                  <div>
+                    {lang === 'ar' ? 'خطط الخدمة: ' : 'Service Plans: '}
+                    {deleteRefs.servicePlans.map((p) => p.name).join('، ')}
+                  </div>
+                )}
+                {deleteRefs.playlists.length > 0 && (
+                  <div>
+                    {lang === 'ar' ? 'قوائم التشغيل: ' : 'Playlists: '}
+                    {deleteRefs.playlists.map((p) => p.name).join('، ')}
+                  </div>
+                )}
+                {deleteRefs.activeQueueCount > 0 && (
+                  <div>
+                    {lang === 'ar'
+                      ? `موجود في قائمة الخدمة الحالية (${deleteRefs.activeQueueCount})`
+                      : `In Active Service Queue (${deleteRefs.activeQueueCount} cue)`}
+                  </div>
+                )}
+              </div>
+            )}
             {deleteTarget.mode === 'single' && deleteTarget.item.storage_status === 'external_embed' && (
               <p className="text-[11px] text-[var(--accent-ink)] bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30 rounded-lg px-3 py-2">
                 {lang === 'ar'
@@ -2097,6 +2442,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
               </button>
               <button
                 type="button"
+                data-testid="media-delete-confirm-btn"
                 onClick={confirmDelete}
                 className="px-4 py-2 text-xs font-semibold bg-[var(--semantic-danger)] hover:opacity-90 text-white rounded-lg transition-opacity"
               >

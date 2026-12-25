@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ensureStudioServerSession } from '../utils/studioApi';
 import type {
   AiRequestStatus,
   PresentationState,
@@ -245,7 +246,8 @@ export function usePresentationSync(
   role: 'operator' | 'projector' | 'remote' | 'stage',
   pairingCode?: string,
   deviceName?: string,
-  onProjectorCommand?: (cmd: ProjectorRemoteCommand['command']) => void
+  onProjectorCommand?: (cmd: ProjectorRemoteCommand['command']) => void,
+  qrToken?: string
 ) {
   const [state, setState] = useState<PresentationState | null>(null);
   const [connected, setConnected] = useState(false);
@@ -294,8 +296,29 @@ export function usePresentationSync(
 
   const fetchSnapshot = useCallback(async () => {
     try {
-      const url = role === 'projector' ? '/api/presentation/state?role=projector' : '/api/presentation/state';
-      const res = await fetch(url);
+      const headers: Record<string, string> = {};
+      let url = '/api/presentation/state';
+      if (role === 'projector') {
+        url = '/api/presentation/state?role=projector';
+      } else if (role === 'stage' && qrToken) {
+        url = `/api/presentation/state?qr=${encodeURIComponent(qrToken)}`;
+        headers['x-stage-qr-token'] = qrToken;
+      } else if (role === 'remote' && pairingCode) {
+        headers['x-pairing-code'] = pairingCode;
+      } else if (role === 'operator' || role === 'stage') {
+        await ensureStudioServerSession();
+      }
+      const res = await fetch(url, { credentials: 'same-origin', headers });
+      if (res.status === 401 && !qrToken && (role === 'operator' || role === 'stage')) {
+        await ensureStudioServerSession(true);
+        const retry = await fetch(url, { credentials: 'same-origin', headers });
+        if (retry.ok) {
+          const data = (await retry.json()) as PresentationState;
+          applyIncomingState(data, 'http');
+          return data;
+        }
+        return null;
+      }
       if (res.ok) {
         const data = (await res.json()) as PresentationState;
         applyIncomingState(data, 'http');
@@ -305,7 +328,7 @@ export function usePresentationSync(
       // ignore transient network errors
     }
     return null;
-  }, [applyIncomingState, role]);
+  }, [applyIncomingState, role, pairingCode, qrToken]);
 
   useEffect(() => {
     let active = true;
@@ -332,14 +355,19 @@ export function usePresentationSync(
       }
     }
 
-    const connect = () => {
+    const connect = async () => {
       if (!active) return;
       if (role === 'remote' && !pairingCode) return;
+      if (role === 'operator' || (role === 'stage' && !qrToken)) {
+        await ensureStudioServerSession();
+        if (!active) return;
+      }
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const params = new URLSearchParams({ role });
       if (pairingCode) params.set('code', pairingCode);
       if (deviceName) params.set('device', deviceName);
+      if (qrToken) params.set('qr', qrToken);
 
       const ws = new WebSocket(`${proto}//${window.location.host}/ws?${params.toString()}`);
       wsRef.current = ws;
@@ -382,7 +410,15 @@ export function usePresentationSync(
         if (!active) return;
         setConnected(false);
         if (ev.code === 4001) {
-          setAuthError('Invalid pairing code');
+          setAuthError(
+            role === 'stage'
+              ? 'Stage authorization required or QR token invalid'
+              : 'Invalid pairing code or session'
+          );
+          return;
+        }
+        if (ev.code === 4003) {
+          setAuthError('Access revoked or forbidden for this role');
           return;
         }
         reconnectTimer.current = window.setTimeout(connect, 1800);
@@ -408,7 +444,7 @@ export function usePresentationSync(
       if (wsRef.current) wsRef.current.close();
       if (bcRef.current) bcRef.current.close();
     };
-  }, [role, pairingCode, deviceName, fetchSnapshot, applyIncomingState]);
+  }, [role, pairingCode, deviceName, qrToken, fetchSnapshot, applyIncomingState]);
 
   const sendWs = useCallback((type: string, payload?: unknown) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {

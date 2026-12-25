@@ -131,7 +131,7 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
               <button
                 type="button"
                 onClick={async () => { await studioFetch(`/api/bible/highlights/${h.id}`, { method: 'DELETE' }).catch(() => {}); load(); }}
-                className="text-rose-400"
+                className="text-[var(--semantic-danger)]"
                 aria-label="Delete highlight"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -164,7 +164,7 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
               <button
                 type="button"
                 onClick={async () => { await studioFetch(`/api/bible/study-collections/${c.id}`, { method: 'DELETE' }).catch(() => {}); load(); }}
-                className="text-rose-400"
+                className="text-[var(--semantic-danger)]"
                 aria-label="Delete study collection"
               >
                 <Trash2 className="w-3.5 h-3.5" />

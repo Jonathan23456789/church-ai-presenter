@@ -34,9 +34,9 @@ import type {
 
 const execFileAsync = promisify(execFile);
 
-const MEDIA_ROOT = path.resolve(process.cwd(), 'data', 'media');
-const FILES_DIR = path.join(MEDIA_ROOT, 'files');
-const PPTX_ASSETS_DIR = path.join(MEDIA_ROOT, 'pptx_assets');
+export const MEDIA_ROOT = path.resolve(process.cwd(), 'data', 'media');
+export const FILES_DIR = path.join(MEDIA_ROOT, 'files');
+export const PPTX_ASSETS_DIR = path.join(MEDIA_ROOT, 'pptx_assets');
 const THUMBNAILS_DIR = path.join(MEDIA_ROOT, 'thumbnails');
 const COVERS_DIR = path.join(MEDIA_ROOT, 'covers');
 const SUBTITLES_DIR = path.join(MEDIA_ROOT, 'subtitles');
@@ -274,6 +274,16 @@ function mapMediaRow(row: Record<string, any>, includePptxDeck = false): MediaIt
     owner_role: row.owner_role ? String(row.owner_role) : 'operator',
     last_played_at: row.last_played_at ? String(row.last_played_at) : null,
     last_error_json: row.last_error_json ? String(row.last_error_json) : '',
+    file_missing:
+      storageStatus === 'local'
+        ? (() => {
+            const fp = row.file_path ? String(row.file_path) : '';
+            if (!fp) return true;
+            const resolved = path.resolve(process.cwd(), fp);
+            if (resolved !== MEDIA_ROOT && !resolved.startsWith(MEDIA_ROOT + path.sep)) return true;
+            return !fs.existsSync(resolved);
+          })()
+        : false,
     source_metadata: sourceMeta,
   };
 }
@@ -529,7 +539,7 @@ export function getMediaById(id: number): MediaItem | null {
   return row ? mapMediaRow(row, true) : null;
 }
 
-function resolveConfinedMediaPath(relOrAbsPath: string | null | undefined): string | null {
+export function resolveConfinedMediaPath(relOrAbsPath: string | null | undefined): string | null {
   if (!relOrAbsPath) return null;
   const resolved = path.resolve(process.cwd(), String(relOrAbsPath));
   if (resolved !== MEDIA_ROOT && !resolved.startsWith(MEDIA_ROOT + path.sep)) {
@@ -830,10 +840,88 @@ export function saveMediaSubtitle(id: number, buffer: Buffer, originalFilename: 
   return getMediaById(id)!;
 }
 
+export function getMediaUsageReferences(mediaId: number): {
+  mediaId: number;
+  referenced: boolean;
+  servicePlans: Array<{ id: number; name: string; status: string }>;
+  playlists: Array<{ id: number; name: string }>;
+  activeQueueCount: number;
+} {
+  const db = getDb();
+  const playlists = db
+    .prepare(
+      `SELECT DISTINCT p.id, p.name
+       FROM media_playlist_items pi
+       JOIN media_playlists p ON p.id = pi.playlist_id
+       WHERE pi.media_id = ?
+       ORDER BY p.name ASC`
+    )
+    .all(mediaId) as Array<{ id: number; name: string }>;
+
+  const servicePlans: Array<{ id: number; name: string; status: string }> = [];
+  try {
+    const plans = db
+      .prepare('SELECT id, name, status, sections_json, items_json FROM service_plans')
+      .all() as Array<{ id: number; name: string; status: string; sections_json: string; items_json: string }>;
+    for (const p of plans) {
+      let matched = false;
+      try {
+        const secs = JSON.parse(p.sections_json || '[]') as Array<{ cue?: { mediaId?: number } }>;
+        if (secs.some((s) => Number(s?.cue?.mediaId) === mediaId)) matched = true;
+      } catch {
+        // ignore malformed json
+      }
+      if (!matched) {
+        try {
+          const items = JSON.parse(p.items_json || '[]') as Array<{ mediaId?: number }>;
+          if (items.some((it) => Number(it?.mediaId) === mediaId)) matched = true;
+        } catch {
+          // ignore malformed json
+        }
+      }
+      if (matched) {
+        servicePlans.push({ id: Number(p.id), name: String(p.name), status: String(p.status || 'draft') });
+      }
+    }
+  } catch {
+    // ignore if service_plans table missing in legacy isolated tests
+  }
+
+  let activeQueueCount = 0;
+  try {
+    const cues = db.prepare('SELECT cue_json FROM service_playlist_cues').all() as Array<{ cue_json: string }>;
+    for (const row of cues) {
+      try {
+        const parsed = JSON.parse(row.cue_json) as { mediaId?: number };
+        if (Number(parsed.mediaId) === mediaId) activeQueueCount += 1;
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return {
+    mediaId,
+    referenced: playlists.length > 0 || servicePlans.length > 0 || activeQueueCount > 0,
+    servicePlans,
+    playlists,
+    activeQueueCount,
+  };
+}
+
 export function deleteMediaItem(id: number): void {
   const db = getDb();
   const row = db.prepare('SELECT * FROM media_items WHERE id = ?').get(id) as Record<string, any> | undefined;
   if (!row) return;
+
+  // Clean up media_playlist_items references safely so playlists don't keep dangling media_id
+  try {
+    db.prepare('DELETE FROM media_playlist_items WHERE media_id = ?').run(id);
+  } catch {
+    // ignore if fk/table handles cascade
+  }
 
   // Only delete local files on disk; deleting an external embed entry never modifies external platforms.
   if (!row.storage_status || row.storage_status === 'local') {

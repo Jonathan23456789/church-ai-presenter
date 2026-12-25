@@ -1,5 +1,6 @@
 // © 2026 Jonathan. All Rights Reserved.
 // Behavioral verification for Feature #25: Automatic Subtitle Generator (Arabic + English ASR, Offline Policy Enforcement, VTT Editing & Persistence).
+import './helpers/isolatedDbSetup';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -408,7 +408,9 @@ test('Feature #11: Multi-room output isolation keeps primary projector state unt
   let roomId = 0;
   let roomSlug = '';
   try {
-    const primaryBefore = (await (await fetch(`${BASE}/api/presentation/state`)).json()) as { activeTitle: string };
+    const primaryBefore = (await (
+      await fetch(`${BASE}/api/presentation/state`, { headers: { Cookie: s.cookie } })
+    ).json()) as { activeTitle: string };
 
     const createRes = await fetch(`${BASE}/api/rooms`, {
       method: 'POST',
@@ -445,7 +447,9 @@ test('Feature #11: Multi-room output isolation keeps primary projector state unt
     assert.equal(roomState.mirroredFromPrimary, false);
     assert.equal(roomState.state.activeTitle, '__QA_YOUTH_EXCLUSIVE_SLIDE__');
 
-    const primaryAfter = (await (await fetch(`${BASE}/api/presentation/state`)).json()) as { activeTitle: string };
+    const primaryAfter = (await (
+      await fetch(`${BASE}/api/presentation/state`, { headers: { Cookie: s.cookie } })
+    ).json()) as { activeTitle: string };
     assert.equal(primaryAfter.activeTitle, primaryBefore.activeTitle, 'Primary sanctuary state must NOT be overwritten by independent room push');
 
     // Primary room deletion must be refused

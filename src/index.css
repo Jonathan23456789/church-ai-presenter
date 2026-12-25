@@ -2,62 +2,84 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #FDF7FA;
-  --bg-surface: #FFFFFF;
-  --bg-surface-subtle: #F7EEF2;
-  --bg-surface-hover: #EFE1E8;
-  --border-hairline: #E7D4DD;
-  --border-subtle: #E7D4DD;
-  --border-strong: #D1B4C3;
-  --text-primary: #1E1318;
-  --text-secondary: #59414C;
-  --text-muted: #6E5662;
-  --accent-primary: #BE185D;
-  --accent-primary-hover: #9D174D;
+  /* Soft Ivory & Warm Neutral Surfaces */
+  --bg-canvas: #F6F3EB;
+  --bg-surface: #FFFDF8;
+  --bg-surface-subtle: #ECE8DC;
+  --bg-surface-hover: #E3DEC9;
+  --border-hairline: #D8D2C2;
+  --border-subtle: #D8D2C2;
+  --border-strong: #BEB69F;
+
+  /* Forest Charcoal Typography */
+  --text-primary: #18201B;
+  --text-secondary: #434E45;
+  --text-muted: #586359;
+
+  /* Luxury Emerald Primary Accent */
+  --accent-primary: #0F513D;
+  --accent-primary-hover: #0A3C2D;
   --accent-primary-fg: #FFFFFF;
-  --accent-ink: #BE185D;
-  --accent-tint: #FCE7F3;
-  --accent-secondary: #86198F;
-  --accent-secondary-solid: #7E22CE;
-  --accent-sanctuary: #9A742B;
-  --semantic-live: #BF303C;
-  --semantic-live-solid: #B91C1C;
-  --semantic-success: #1B7250;
-  --semantic-warning: #B06410;
-  --semantic-danger: #BA2C39;
-  --semantic-danger-solid: #B91C1C;
-  --shadow-sm: 0 1px 2px rgba(30, 19, 24, 0.05);
-  --shadow-modal: 0 20px 50px -12px rgba(30, 19, 24, 0.16);
+  --accent-ink: #0F513D;
+  --accent-tint: #E2EFEA;
+
+  /* Warm Olive Secondary Accent */
+  --accent-secondary: #566135;
+  --accent-secondary-solid: #4E5830;
+  --accent-secondary-tint: #EBEFDE;
+  --accent-sanctuary: #836426;
+
+  /* Muted Burgundy Live & Semantic Accents */
+  --semantic-live: #7E2438;
+  --semantic-live-solid: #7A2034;
+  --semantic-success: #166547;
+  --semantic-warning: #925610;
+  --semantic-danger: #8D2337;
+  --semantic-danger-solid: #7A2034;
+
+  --shadow-sm: 0 1px 2px rgba(24, 32, 27, 0.06);
+  --shadow-modal: 0 22px 52px -12px rgba(24, 32, 27, 0.18);
   --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .dark {
-  --bg-canvas: #120B0F;
-  --bg-surface: #1B1117;
-  --bg-surface-subtle: #24161E;
-  --bg-surface-hover: #2F1D27;
-  --border-hairline: #38232F;
-  --border-subtle: #38232F;
-  --border-strong: #523446;
-  --text-primary: #FAF2F6;
-  --text-secondary: #C6B1BC;
-  --text-muted: #A08995;
-  --accent-primary: #BE185D;
-  --accent-primary-hover: #9D174D;
-  --accent-primary-fg: #FFFFFF;
-  --accent-ink: #F472B6;
-  --accent-tint: #331526;
-  --accent-secondary: #C084FC;
-  --accent-secondary-solid: #7E22CE;
-  --accent-sanctuary: #D1A954;
-  --semantic-live: #FB7185;
-  --semantic-live-solid: #B91C1C;
-  --semantic-success: #38B982;
-  --semantic-warning: #E29A3B;
-  --semantic-danger: #FB7185;
-  --semantic-danger-solid: #B91C1C;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
-  --shadow-modal: 0 24px 60px -12px rgba(0, 0, 0, 0.68);
+  /* Deep Emerald Obsidian Surfaces */
+  --bg-canvas: #0D1311;
+  --bg-surface: #141D19;
+  --bg-surface-subtle: #1B2722;
+  --bg-surface-hover: #24332C;
+  --border-hairline: #2B3B34;
+  --border-subtle: #2B3B34;
+  --border-strong: #3F544A;
+
+  /* Soft Ivory Typography */
+  --text-primary: #F4F1E8;
+  --text-secondary: #C4CBC1;
+  --text-muted: #94A094;
+
+  /* Luxury Emerald Primary Accent */
+  --accent-primary: #176D52;
+  --accent-primary-hover: #125842;
+  --accent-primary-fg: #FAF8F2;
+  --accent-ink: #6AC8A6;
+  --accent-tint: #163128;
+
+  /* Warm Olive Secondary Accent */
+  --accent-secondary: #AEB979;
+  --accent-secondary-solid: #556134;
+  --accent-secondary-tint: #252B1B;
+  --accent-sanctuary: #D1B26D;
+
+  /* Muted Burgundy Live & Semantic Accents */
+  --semantic-live: #E07A8E;
+  --semantic-live-solid: #7E2438;
+  --semantic-success: #4CC393;
+  --semantic-warning: #E5A94C;
+  --semantic-danger: #E07A8E;
+  --semantic-danger-solid: #7E2438;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.36);
+  --shadow-modal: 0 24px 60px -12px rgba(0, 0, 0, 0.7);
 }
 
 @layer base {

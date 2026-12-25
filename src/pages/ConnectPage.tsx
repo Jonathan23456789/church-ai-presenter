@@ -11,10 +11,14 @@ import {
   Globe,
   Home,
   Megaphone,
+  MessageSquare,
   Play,
   Radio,
+  Send,
   ShieldCheck,
   User,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 
 type ConnectTab = 'home' | 'events' | 'media' | 'notifications' | 'profile';
@@ -93,11 +97,44 @@ export const ConnectPage: React.FC = () => {
     try { return localStorage.getItem('churchly_connect_consent') === '1'; } catch { return false; }
   });
   const [profileMsg, setProfileMsg] = useState('');
+  const [wsConnected, setWsConnected] = useState(false);
+  const [qrBanner, setQrBanner] = useState('');
+  const [connectSessionToken, setConnectSessionToken] = useState(() => {
+    try { return localStorage.getItem('churchly_connect_session_token') || ''; } catch { return ''; }
+  });
+  const [publicResponses, setPublicResponses] = useState<
+    Array<{ id: number; author_label: string; question_text: string; response_text: string; delivery_status: string; responded_at: string | null }>
+  >([]);
+  const [publicNotes, setPublicNotes] = useState<
+    Array<{ id: number; segment_title: string; note_text: string; updated_at: string }>
+  >([]);
+  const [qaText, setQaText] = useState('');
+  const [qaStatus, setQaStatus] = useState<'idle' | 'pending' | 'received' | 'failed'>('idle');
+  const [qaMessage, setQaMessage] = useState('');
 
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = isAr ? 'rtl' : 'ltr';
   }, [lang, isAr]);
+
+  const loadExtras = async () => {
+    try {
+      const [respRes, notesRes] = await Promise.all([
+        fetch('/api/phase2/connect/public/responses'),
+        fetch('/api/phase2/connect/public/notes'),
+      ]);
+      if (respRes.ok) {
+        const j = await respRes.json();
+        if (Array.isArray(j.responses)) setPublicResponses(j.responses);
+      }
+      if (notesRes.ok) {
+        const j = await notesRes.json();
+        if (Array.isArray(j.notes)) setPublicNotes(j.notes);
+      }
+    } catch {
+      // ignore transient network failure
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -111,18 +148,148 @@ export const ConnectPage: React.FC = () => {
           setError('');
         }
       } catch {
-        if (active) setError(isAr ? 'تعذر تحميل التحديثات مؤقتاً.' : 'Temporarily unable to load updates.');
+        if (active) setError(isAr ? 'تعذر تحميل التحديثات مؤقتاً — يمكنك المحاولة مجدداً.' : 'Temporarily unable to load updates — retrying automatically.');
       } finally {
         if (active) setLoading(false);
       }
     };
     loadFeed();
-    const timer = setInterval(loadFeed, 15000);
+    loadExtras();
+    const timer = setInterval(() => {
+      loadFeed();
+      loadExtras();
+    }, 15000);
     return () => {
       active = false;
       clearInterval(timer);
     };
   }, [isAr]);
+
+  // Handle QR entry (?qr=...) to initialize a scoped audience-only Connect identity session
+  useEffect(() => {
+    const qrParam = new URLSearchParams(window.location.search).get('qr');
+    if (!qrParam) return;
+    let active = true;
+    fetch(`/api/phase2/qr/validate?token=${encodeURIComponent(qrParam)}&scope=connect`)
+      .then(async (r) => {
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          if (active) {
+            setQrBanner(
+              j.reason === 'expired'
+                ? isAr
+                  ? 'انتهت صلاحية رمز QR. يرجى مسح الرمز المحدّث.'
+                  : 'QR link expired. Please scan the latest QR code.'
+                : isAr
+                ? 'تم إلغاء هذا الرابط أو أنه غير صالح.'
+                : 'This QR link was revoked or is invalid.'
+            );
+          }
+          return;
+        }
+        const sessRes = await fetch('/api/phase2/connect/identity/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceKey,
+            displayName,
+            preferredLang: lang,
+            notificationsConsent: notifConsent,
+            qrToken: qrParam,
+          }),
+        });
+        if (sessRes.ok && active) {
+          const s = await sessRes.json();
+          if (s.sessionToken) {
+            setConnectSessionToken(s.sessionToken);
+            try { localStorage.setItem('churchly_connect_session_token', s.sessionToken); } catch { /* ignore */ }
+          }
+          setQrBanner('');
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [deviceKey]);
+
+  // Read-only audience WebSocket for instant updates (with safe reconnection)
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let closedByUser = false;
+    let retryTimer: number | null = null;
+
+    const connectWs = () => {
+      if (closedByUser) return;
+      try {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${proto}//${window.location.host}/ws?role=audience&device=connect-mobile`);
+        ws.onopen = () => setWsConnected(true);
+        ws.onclose = () => {
+          setWsConnected(false);
+          if (!closedByUser) retryTimer = window.setTimeout(connectWs, 4000);
+        };
+        ws.onerror = () => setWsConnected(false);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'connect:updated' || msg.type === 'interaction:updated') {
+              loadExtras();
+              fetch('/api/connect/public/feed')
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => d && setFeed(d))
+                .catch(() => {});
+            }
+          } catch {
+            // ignore malformed
+          }
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+    connectWs();
+    return () => {
+      closedByUser = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      try { ws?.close(); } catch { /* ignore */ }
+    };
+  }, []);
+
+  const handleSubmitQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = qaText.trim();
+    if (!text) return;
+    setQaStatus('pending');
+    setQaMessage('');
+    const idemKey = `qa_${deviceKey}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-idempotency-key': idemKey,
+      };
+      if (connectSessionToken) headers['x-connect-session'] = connectSessionToken;
+      const res = await fetch('/api/phase2/connect/public/interactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          authorLabel: displayName || undefined,
+          questionText: text,
+          idempotencyKey: idemKey,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        setQaStatus('failed');
+        setQaMessage(errBody.error || (isAr ? 'تعذر إرسال السؤال. حاول مجدداً.' : 'Could not deliver question. Please retry.'));
+        return;
+      }
+      setQaText('');
+      setQaStatus('received');
+      setQaMessage(isAr ? 'تم استلام سؤالك بنجاح من الاستوديو.' : 'Your question was received by the church team.');
+    } catch {
+      setQaStatus('failed');
+      setQaMessage(isAr ? 'انقطع الاتصال. لم يتم إرسال السؤال.' : 'Network unavailable. Question could not be sent.');
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,6 +335,12 @@ export const ConnectPage: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <span
+              title={wsConnected ? (isAr ? 'متصل مباشر' : 'Live Sync') : (isAr ? 'إعادة اتصال' : 'Reconnecting')}
+              className={`inline-flex items-center text-[11px] ${wsConnected ? 'text-[var(--semantic-live)]' : 'text-[var(--text-muted)]'}`}
+            >
+              {wsConnected ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            </span>
             {feed?.interactionEnabled && (
               <a
                 href="/audience"
@@ -193,6 +366,11 @@ export const ConnectPage: React.FC = () => {
 
       {/* Main Content */}
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 pb-24 space-y-5">
+        {qrBanner && (
+          <div data-testid="connect-qr-warning" className="rounded-xl border border-[var(--accent-burgundy)]/40 bg-[var(--accent-burgundy)]/10 px-4 py-3 text-xs text-[var(--accent-burgundy)]">
+            {qrBanner}
+          </div>
+        )}
         {loading && (
           <div className="studio-surface rounded-2xl p-6 text-center text-sm text-[var(--text-secondary)]">
             {isAr ? 'جاري تحميل المحتوى المنشور...' : 'Loading published church updates...'}
@@ -267,6 +445,76 @@ export const ConnectPage: React.FC = () => {
                     {s.body && <p className="text-xs text-[var(--text-secondary)] whitespace-pre-line">{s.body}</p>}
                   </article>
                 ))
+              )}
+            </section>
+
+            {/* Public Approved Notes (ONLY notes explicitly marked public_approved) */}
+            {publicNotes.length > 0 && (
+              <section className="space-y-2.5" data-testid="connect-public-notes">
+                <h2 className="text-sm font-semibold flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-[var(--accent-ink)]" />
+                  {isAr ? 'ملاحظات الخدمة المعتمدة' : 'Approved Service Notes'}
+                </h2>
+                {publicNotes.map((n) => (
+                  <article key={n.id} className="studio-surface rounded-2xl p-4 space-y-1">
+                    {n.segment_title && <div className="text-xs font-semibold text-[var(--accent-ink)]">{n.segment_title}</div>}
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed whitespace-pre-line">{n.note_text}</p>
+                  </article>
+                ))}
+              </section>
+            )}
+
+            {/* Audience Questions & Published Operator Responses */}
+            <section className="studio-surface rounded-2xl p-4 space-y-3" data-testid="connect-qa-section">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <MessageSquare className="w-4 h-4 text-[var(--accent-ink)]" />
+                <span>{isAr ? 'اسأل أو أرسل طلب صلاة' : 'Ask a Question / Share Prayer Request'}</span>
+              </div>
+              <form onSubmit={handleSubmitQuestion} className="flex gap-2">
+                <input
+                  type="text"
+                  data-testid="connect-qa-input"
+                  value={qaText}
+                  onChange={(e) => setQaText(e.target.value)}
+                  maxLength={400}
+                  placeholder={isAr ? 'اكتب سؤالك هنا...' : 'Write your question...'}
+                  className="flex-1 min-h-[42px] px-3 rounded-xl studio-input text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={qaStatus === 'pending' || !qaText.trim()}
+                  data-testid="connect-qa-submit-btn"
+                  className="inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-xl studio-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إرسال' : 'Send'}</span>
+                </button>
+              </form>
+              {qaMessage && (
+                <p
+                  data-testid="connect-qa-status"
+                  className={`text-xs font-medium ${
+                    qaStatus === 'failed'
+                      ? 'text-[var(--accent-burgundy)]'
+                      : qaStatus === 'received'
+                      ? 'text-[var(--semantic-live)]'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {qaMessage}
+                </p>
+              )}
+              {publicResponses.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[var(--border-hairline)]">
+                  {publicResponses.map((r) => (
+                    <div key={r.id} className="p-3 rounded-xl bg-[var(--bg-surface-subtle)] space-y-1 text-xs">
+                      <div className="font-semibold text-[var(--text-primary)]">{r.question_text}</div>
+                      {r.response_text && (
+                        <div className="text-[var(--accent-ink)] leading-relaxed">{r.response_text}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
             </section>
           </div>

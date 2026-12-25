@@ -317,7 +317,15 @@ export function buildOfflineSyncManifest() {
   const hymns = (db.prepare('SELECT COUNT(*) as c FROM hymns').get() as { c: number }).c;
   const media = (db.prepare('SELECT COUNT(*) as c FROM media_items').get() as { c: number }).c;
   const plans = (db.prepare('SELECT COUNT(*) as c FROM service_plans').get() as { c: number }).c;
-  const qc = (db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string })?.quick_check || 'unknown';
+  let qc = (db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string })?.quick_check || 'unknown';
+  try {
+    db.exec("INSERT INTO hymns_fts(hymns_fts) VALUES('integrity-check');");
+  } catch (ftsErr) {
+    const ftsMsg = (ftsErr as Error).message || 'fts5 integrity-check failed';
+    if (qc === 'ok') {
+      qc = ftsMsg;
+    }
+  }
   const queryLatencyMs = Number((performance.now() - t0).toFixed(2));
 
   const dbSizeBytes = fs.existsSync(dbPath) ? fs.statSync(dbPath).size : 0;

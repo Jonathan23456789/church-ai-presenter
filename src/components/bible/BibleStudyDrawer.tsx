@@ -8,12 +8,14 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
+import { BibleStudyAssistantPanel } from './BibleStudyAssistantPanel';
 import type {
   BibleCommentaryEntry,
   BibleCrossReference,
   BibleDictionaryCategory,
   BibleDictionaryEntry,
   BibleTranslationCode,
+  BibleVerse,
   UILanguage,
 } from '../../shared/types';
 
@@ -30,7 +32,10 @@ interface BibleStudyDrawerProps {
   bookCode: string;
   chapter: number;
   selectedVerse?: number;
+  verseEnd?: number;
   onNavigatePassage: (bookCode: string, chapter: number, verse?: number, pushHistory?: boolean) => void;
+  onPresentVerses?: (verses: BibleVerse[], translation: BibleTranslationCode, groupSize: number) => void;
+  onPreviewVerses?: (verses: BibleVerse[], translation: BibleTranslationCode, groupSize: number) => void;
   historyStack: BibleReadingHistoryItem[];
   onPopHistory: () => void;
 }
@@ -41,12 +46,15 @@ export const BibleStudyDrawer: React.FC<BibleStudyDrawerProps> = ({
   bookCode,
   chapter,
   selectedVerse,
+  verseEnd,
   onNavigatePassage,
+  onPresentVerses,
+  onPreviewVerses,
   historyStack,
   onPopHistory,
 }) => {
   const isAr = lang === 'ar';
-  const [activeTab, setActiveTab] = useState<'crossrefs' | 'commentary' | 'dictionary'>('crossrefs');
+  const [activeTab, setActiveTab] = useState<'crossrefs' | 'commentary' | 'dictionary' | 'ai'>('crossrefs');
 
   // #9 Cross References
   const [crossRefs, setCrossRefs] = useState<BibleCrossReference[]>([]);
@@ -221,6 +229,20 @@ export const BibleStudyDrawer: React.FC<BibleStudyDrawerProps> = ({
           >
             <BookMarked className="w-3.5 h-3.5" />
             <span>{isAr ? 'القاموس الكتابي' : 'Dictionary'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="study-tab-ai"
+            onClick={() => setActiveTab('ai')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              activeTab === 'ai'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{isAr ? 'المساعد الكتابي' : 'AI Study'}</span>
           </button>
         </div>
       </div>
@@ -533,6 +555,23 @@ export const BibleStudyDrawer: React.FC<BibleStudyDrawerProps> = ({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Phase 3 AI Study Assistant Tab */}
+      {activeTab === 'ai' && (
+        <div data-testid="study-ai-panel">
+          <BibleStudyAssistantPanel
+            lang={lang}
+            translation={translation}
+            bookCode={bookCode}
+            chapter={chapter}
+            verseStart={selectedVerse || 1}
+            verseEnd={verseEnd || selectedVerse || 1}
+            onNavigatePassage={onNavigatePassage}
+            onPresentVerses={onPresentVerses}
+            onPreviewVerses={onPreviewVerses}
+          />
         </div>
       )}
     </section>

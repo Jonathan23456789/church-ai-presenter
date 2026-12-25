@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { openStageWindow } from '../hooks/usePresentationSync';
+import { studioFetch } from '../utils/studioApi';
 import {
   SERVICE_SECTION_CATALOG,
   calculateTotalDurationSec,
@@ -127,6 +128,9 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   const [stageNoteDraft, setStageNoteDraft] = useState('');
   const [stageTimerMin, setStageTimerMin] = useState(15);
   const [stageTimerRunning, setStageTimerRunning] = useState(false);
+  const [destProjector, setDestProjector] = useState(true);
+  const [destStage, setDestStage] = useState(true);
+  const [destConnect, setDestConnect] = useState(false);
   const [biblePicker, setBiblePicker] = useState<{
     translation: BibleTranslationCode;
     bookCode: string;
@@ -145,8 +149,15 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   const lastLoadedIdRef = useRef<number>(0);
 
   useEffect(() => {
-    fetch('/api/stage/state')
-      .then((r) => (r.ok ? r.json() : null))
+    studioFetch<{
+      stageDisplay?: {
+        operatorNotes?: string;
+        stageNote?: string;
+        timer?: { running?: boolean; durationSec?: number };
+        timerRunning?: boolean;
+        timerDurationSec?: number;
+      };
+    }>('/api/stage/state')
       .then((d) => {
         if (d?.stageDisplay) {
           setStageNoteDraft(d.stageDisplay.operatorNotes ?? d.stageDisplay.stageNote ?? '');
@@ -163,16 +174,13 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   const handleStageTimer = async (action: 'start' | 'pause' | 'reset') => {
     try {
       const durationSec = Math.max(60, stageTimerMin * 60);
-      const res = await fetch('/api/stage/timer', {
+      const updated = await studioFetch<{
+        stageDisplay?: { timer?: { running?: boolean } };
+        timerRunning?: boolean;
+      }>('/api/stage/timer', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, durationSec, mode: 'countdown' }),
       });
-      if (!res.ok) {
-        pushToast(isAr ? 'تعذر تحديث مؤقت المنصة' : 'Failed to update stage timer', 'error');
-        return;
-      }
-      const updated = await res.json();
       setStageTimerRunning(Boolean(updated?.stageDisplay?.timer?.running ?? updated?.timerRunning));
       pushToast(
         action === 'start'
@@ -189,24 +197,19 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
         'info'
       );
     } catch {
-      pushToast(isAr ? 'تعذر الاتصال بخادم المؤقت' : 'Could not reach timer server', 'error');
+      pushToast(isAr ? 'تعذر تحديث مؤقت المنصة' : 'Failed to update stage timer', 'error');
     }
   };
 
   const handlePushStageNote = async () => {
     try {
-      const res = await fetch('/api/stage/update', {
+      await studioFetch('/api/stage/update', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ operatorNotes: stageNoteDraft, stageNote: stageNoteDraft }),
       });
-      if (!res.ok) {
-        pushToast(isAr ? 'تعذر إرسال الملاحظة إلى شاشة المنصة' : 'Failed to update Stage Display note', 'error');
-        return;
-      }
       pushToast(isAr ? 'تم إرسال الملاحظة إلى شاشة المنصة' : 'Stage note sent to Stage Display', 'success');
     } catch {
-      pushToast(isAr ? 'تعذر الاتصال بشاشة المنصة' : 'Could not update Stage Display', 'error');
+      pushToast(isAr ? 'تعذر إرسال الملاحظة إلى شاشة المنصة' : 'Failed to update Stage Display note', 'error');
     }
   };
 
@@ -260,6 +263,17 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
     () => calculateTotalDurationSec(selectedPlan.sections),
     [selectedPlan.sections]
   );
+
+  // Relocated Service Timeline cumulative schedule (Previous / Current / Up Next + planned marks)
+  const timelineSchedule = useMemo(() => {
+    let cursor = 0;
+    return selectedPlan.sections.map((sec) => {
+      const startSec = cursor;
+      const dur = sec.skipped ? 0 : Math.max(0, sec.durationSec || 0);
+      cursor += dur;
+      return { id: sec.id, title: sec.title, startSec, endSec: cursor, durationSec: dur, skipped: Boolean(sec.skipped) };
+    });
+  }, [selectedPlan.sections]);
 
   const savePlanToServer = useCallback(
     async (planToSave: ServicePlanV2, silent = false) => {
@@ -519,17 +533,17 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 studio-surface rounded-2xl p-5">
-        <div>
-          <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <ListChecks className="w-5 h-5 text-[var(--accent-ink)]" />
-            <span>{isAr ? 'مخطط الخدمة الاحترافي (Service Planner V2)' : 'Service Planner V2'}</span>
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 studio-surface rounded-2xl px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2">
+            <ListChecks className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+            <span>{isAr ? 'مخطط الخدمة والجدول الزمني' : 'Service Planner & Timeline'}</span>
           </h2>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
             {isAr
-              ? 'رتّب فقرات الاجتماع بالسحب والإفلات، اربط الترانيم والكتاب المقدس والوسائط، وأطلق الخدمة مباشرة مع مؤقت المنصة'
-              : 'Organize sections with drag-and-drop, attach Hymns, Scripture, Media & Announcements, and launch live with Stage Display.'}
+              ? 'تجهيز الفقرات، المتكلمين، ملاحظات المنصة، وجهات النشر، والجدول الزمني للخدمة.'
+              : 'Prepare items, speakers, private Stage notes, output destinations, and service timeline.'}
           </p>
         </div>
 
@@ -840,6 +854,88 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
           </div>
+
+          {/* Publishing Destinations Selector (Strict Stage vs Audience separation) */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[var(--border-hairline)]">
+            <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+              {isAr ? 'وجهات النشر والعرض الافتراضية:' : 'Output Destinations:'}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={destProjector}
+                onClick={() => setDestProjector((v) => !v)}
+                className={`px-2.5 min-h-[32px] rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                  destProjector
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)]'
+                    : 'studio-btn-secondary'
+                }`}
+              >
+                {isAr ? 'البروجكتور' : 'Projector'}
+              </button>
+              <button
+                type="button"
+                aria-pressed={destStage}
+                onClick={() => setDestStage((v) => !v)}
+                className={`px-2.5 min-h-[32px] rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                  destStage
+                    ? 'bg-[var(--accent-secondary-tint)] border-[var(--accent-secondary)] text-[var(--accent-secondary)]'
+                    : 'studio-btn-secondary'
+                }`}
+              >
+                {isAr ? 'المنصة (خاص)' : 'Stage · Private'}
+              </button>
+              <button
+                type="button"
+                aria-pressed={destConnect}
+                onClick={() => setDestConnect((v) => !v)}
+                className={`px-2.5 min-h-[32px] rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                  destConnect
+                    ? 'bg-[color-mix(in_srgb,var(--semantic-live)_12%,transparent)] border-[var(--semantic-live)] text-[var(--semantic-live)]'
+                    : 'studio-btn-secondary'
+                }`}
+              >
+                {isAr ? 'Churchly Connect' : 'Churchly Connect'}
+              </button>
+            </div>
+          </div>
+
+          {/* Relocated Service Timeline Strip */}
+          {timelineSchedule.length > 0 && (
+            <div
+              data-testid="planner-service-timeline"
+              className="rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] p-3 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>{isAr ? 'الخط الزمني للخدمة' : 'Service Timeline'}</span>
+                </span>
+                <span className="font-mono-tabular font-semibold text-[var(--accent-ink)]">
+                  {isAr ? 'الإجمالي المخطط:' : 'Total Planned:'} {formatMinutesSeconds(totalDurationSec)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                {timelineSchedule.map((slot, i) => (
+                  <div
+                    key={slot.id}
+                    className={`shrink-0 px-2.5 py-1.5 rounded-lg border text-[11px] ${
+                      slot.skipped
+                        ? 'opacity-45 border-[var(--border-hairline)] bg-[var(--bg-surface)] line-through'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    <div className="font-mono-tabular text-[10px] text-[var(--text-muted)]">
+                      {formatMinutesSeconds(slot.startSec)} – {formatMinutesSeconds(slot.endSec)}
+                    </div>
+                    <div className="font-medium text-[var(--text-primary)] truncate max-w-[140px]">
+                      {i + 1}. {slot.title}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Action Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-hairline)]">

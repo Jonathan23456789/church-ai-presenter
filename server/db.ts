@@ -1559,36 +1559,63 @@ export function ensureBroadcastSchema(db: DatabaseSync): void {
 }
 
 export function rebuildHymnsFts(db: DatabaseSync): void {
-  db.exec('DELETE FROM hymns_fts;');
-  const allHymns = db
-    .prepare(
-      'SELECT id, title, title_ar, title_en, title_cop, lyrics_ar, lyrics_en, lyrics_cop, keywords, category, transliteration FROM hymns'
-    )
-    .all() as Array<{
-    id: number;
-    title: string;
-    title_ar: string;
-    title_en: string;
-    title_cop: string;
-    lyrics_ar: string;
-    lyrics_en: string;
-    lyrics_cop: string;
-    keywords: string;
-    category: string;
-    transliteration: string;
-  }>;
-  const getSlides = db.prepare(
-    'SELECT text_primary, text_secondary FROM hymn_slides WHERE hymn_id = ? ORDER BY slide_order ASC'
-  );
-  const insertFts = db.prepare(
-    'INSERT INTO hymns_fts (hymn_id, title, lyrics, keywords, category, transliteration) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  for (const h of allHymns) {
-    const slides = getSlides.all(h.id) as Array<{ text_primary: string; text_secondary: string }>;
-    const slideLyrics = slides.map((s) => `${s.text_primary} ${s.text_secondary || ''}`).join(' ');
-    const titles = normalizeBasic(`${h.title} ${h.title_ar} ${h.title_en} ${h.title_cop}`);
-    const lyrics = normalizeBasic(`${h.lyrics_ar} ${h.lyrics_en} ${h.lyrics_cop} ${slideLyrics}`);
-    insertFts.run(h.id, titles, lyrics, normalizeBasic(h.keywords), h.category, normalizeBasic(h.transliteration));
+  const alreadyInTx = Boolean((db as unknown as { isTransaction?: boolean }).isTransaction);
+  const spName = 'sp_rebuild_hymns_fts';
+  if (alreadyInTx) {
+    db.exec(`SAVEPOINT ${spName};`);
+  } else {
+    db.exec('BEGIN IMMEDIATE;');
+  }
+  try {
+    db.exec('DELETE FROM hymns_fts;');
+    const allHymns = db
+      .prepare(
+        'SELECT id, title, title_ar, title_en, title_cop, lyrics_ar, lyrics_en, lyrics_cop, keywords, category, transliteration FROM hymns'
+      )
+      .all() as Array<{
+      id: number;
+      title: string;
+      title_ar: string;
+      title_en: string;
+      title_cop: string;
+      lyrics_ar: string;
+      lyrics_en: string;
+      lyrics_cop: string;
+      keywords: string;
+      category: string;
+      transliteration: string;
+    }>;
+    const getSlides = db.prepare(
+      'SELECT text_primary, text_secondary FROM hymn_slides WHERE hymn_id = ? ORDER BY slide_order ASC'
+    );
+    const insertFts = db.prepare(
+      'INSERT INTO hymns_fts (hymn_id, title, lyrics, keywords, category, transliteration) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    for (const h of allHymns) {
+      const slides = getSlides.all(h.id) as Array<{ text_primary: string; text_secondary: string }>;
+      const slideLyrics = slides.map((s) => `${s.text_primary} ${s.text_secondary || ''}`).join(' ');
+      const titles = normalizeBasic(`${h.title} ${h.title_ar} ${h.title_en} ${h.title_cop}`);
+      const lyrics = normalizeBasic(`${h.lyrics_ar} ${h.lyrics_en} ${h.lyrics_cop} ${slideLyrics}`);
+      insertFts.run(h.id, titles, lyrics, normalizeBasic(h.keywords), h.category, normalizeBasic(h.transliteration));
+    }
+    db.exec("INSERT INTO hymns_fts(hymns_fts) VALUES('optimize');");
+    db.exec("INSERT INTO hymns_fts(hymns_fts) VALUES('integrity-check');");
+    if (alreadyInTx) {
+      db.exec(`RELEASE SAVEPOINT ${spName};`);
+    } else {
+      db.exec('COMMIT;');
+    }
+  } catch (err) {
+    try {
+      if (alreadyInTx) {
+        db.exec(`ROLLBACK TO SAVEPOINT ${spName}; RELEASE SAVEPOINT ${spName};`);
+      } else {
+        db.exec('ROLLBACK;');
+      }
+    } catch {
+      // Ignore rollback errors if connection state already unwound
+    }
+    throw err;
   }
 }
 
@@ -1840,10 +1867,33 @@ export function ensureWorshipSchema(db: DatabaseSync): void {
 
 function preserveCorruptFileIfNonEmpty(dbPath: string): void {
   try {
-    if (fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0) {
-      const corruptBak = `${dbPath}.corrupt-${Date.now()}.bak`;
-      fs.copyFileSync(dbPath, corruptBak);
+    if (!fs.existsSync(dbPath)) return;
+    const stat = fs.statSync(dbPath);
+    if (stat.size <= 0) return;
+
+    const dir = path.dirname(dbPath);
+    const basePrefix = `${path.basename(dbPath)}.corrupt-`;
+    const incomingHash = crypto.createHash('sha256').update(fs.readFileSync(dbPath)).digest('hex');
+
+    if (fs.existsSync(dir)) {
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.startsWith(basePrefix) || !name.endsWith('.bak')) continue;
+        const full = path.join(dir, name);
+        try {
+          if (fs.statSync(full).size === stat.size) {
+            const existingHash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+            if (existingHash === incomingHash) {
+              return; // Exact forensic copy already preserved; avoid duplicate spam
+            }
+          }
+        } catch {
+          // ignore unreadable sibling
+        }
+      }
     }
+
+    const corruptBak = `${dbPath}.corrupt-${Date.now()}.bak`;
+    fs.copyFileSync(dbPath, corruptBak);
   } catch {
     // best-effort forensic backup before self-heal
   }
@@ -1919,7 +1969,12 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
       if (fs.existsSync(backupsDir)) {
         const candidates = fs
           .readdirSync(backupsDir)
-          .filter((f) => f.endsWith('.db'))
+          .filter(
+            (f) =>
+              (f.endsWith('.db') || f.endsWith('.sqlite.bak')) &&
+              !f.startsWith('safety_stub_') &&
+              !f.startsWith('incomplete_preserved_')
+          )
           .map((f) => {
             const full = path.join(backupsDir, f);
             const stat = fs.statSync(full);
@@ -2185,6 +2240,11 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
 export function closeDb(): void {
   if (dbInstance) {
     try {
+      dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch {
+      // Non-fatal if closing read-only or corrupt connection
+    }
+    try {
       dbInstance.close();
     } catch {
       // ignore close errors
@@ -2275,7 +2335,11 @@ export function getDb(): DatabaseSync {
     try {
       dbInstance = new DatabaseSync(targetDbPath);
       activeDbPath = targetDbPath;
-      configureConnectionPragmas(dbInstance);
+      dbInstance.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+      const qc = dbInstance.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+      if (qc?.quick_check !== 'ok') {
+        throw new Error(`Database quick_check failed: ${qc?.quick_check || 'unknown'}`);
+      }
       const present = new Set(
         (dbInstance.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
           (r) => r.name
@@ -2284,17 +2348,14 @@ export function getDb(): DatabaseSync {
       if (!present.has('books') || !present.has('verses') || !present.has('hymns')) {
         throw new Error('Database schema missing (empty or truncated database file)');
       }
-      const qc = dbInstance.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
-      if (qc?.quick_check !== 'ok') {
-        throw new Error(`Database quick_check failed: ${qc?.quick_check || 'unknown'}`);
-      }
+      configureConnectionPragmas(dbInstance);
     } catch (err) {
       closeDb();
       if (isBusyOrLockedError(err)) {
         // NEVER overwrite/destroy user data on transient SQLITE_BUSY lock contention
         throw err;
       }
-      console.warn('Database check failed on boot, attempting self-heal:', (err as Error).message);
+      console.info('Database check failed on boot, attempting self-heal:', (err as Error).message);
       if (!restoreDatabaseFromPackage(targetDbPath)) {
         throw err;
       }
@@ -2314,6 +2375,11 @@ export function getDb(): DatabaseSync {
       ensureServiceFlowSchema(dbInstance);
       ensureBibleStudySchema(dbInstance);
       ensureWorshipSchema(dbInstance);
+      try {
+        dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch {
+        // Non-fatal checkpoint after self-heal
+      }
       migrated = true;
     }
   }
@@ -2325,6 +2391,11 @@ export function getDb(): DatabaseSync {
     ensureServiceFlowSchema(dbInstance);
     ensureBibleStudySchema(dbInstance);
     ensureWorshipSchema(dbInstance);
+    try {
+      dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch {
+      // Non-fatal checkpoint after boot migrations
+    }
     migrated = true;
   }
   if (!bootProtectionState || activeDbPath !== targetDbPath) {

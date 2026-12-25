@@ -95,10 +95,13 @@ test('Security: all new operator mutations reject missing session (401) and miss
 });
 
 test('Group 5 & 6: QR code, Poll dedup, Q&A moderation, Quiz reveal, Stage isolation from /present & /audience', async () => {
-  const { headers } = await getSessionHeaders();
+  const { cookie, headers } = await getSessionHeaders();
+
+  const qrUnauthRes = await fetch(`${BASE}/api/congregation/qr`);
+  assert.equal(qrUnauthRes.status, 401, 'Unauthenticated GET /api/congregation/qr must return 401');
 
   // QR code payload
-  const qrRes = await fetch(`${BASE}/api/congregation/qr`);
+  const qrRes = await fetch(`${BASE}/api/congregation/qr`, { headers: { Cookie: cookie } });
   assert.equal(qrRes.status, 200);
   const qr = (await qrRes.json()) as { audienceUrl: string; qrDataUrl: string; token: string; expiresAt: string };
   assert.ok(qr.audienceUrl.includes('/audience?token='), 'QR URL must contain active token');
@@ -263,7 +266,7 @@ test('Group 5 & 6: QR code, Poll dedup, Q&A moderation, Quiz reveal, Stage isola
     if (createdPollId) await fetch(`${BASE}/api/congregation/polls/${createdPollId}`, { method: 'DELETE', headers });
     if (createdQuizId) await fetch(`${BASE}/api/congregation/quizzes/${createdQuizId}`, { method: 'DELETE', headers });
     if (createdAlertId) {
-      await fetch(`${BASE}/api/stage/announcements/${createdAlertId}/dismiss`, { method: 'POST', headers });
+      await fetch(`${BASE}/api/stage/announcements/${createdAlertId}`, { method: 'DELETE', headers });
     }
     if (createdQuestionId) {
       await fetch(`${BASE}/api/congregation/questions/${createdQuestionId}`, {
@@ -272,11 +275,12 @@ test('Group 5 & 6: QR code, Poll dedup, Q&A moderation, Quiz reveal, Stage isola
         body: JSON.stringify({ status: 'dismissed' }),
       });
     }
-    // Clean exact test rows directly so DB stays spotless
-    const db = new DatabaseSync(path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db'));
-    if (createdAlertId) db.prepare('DELETE FROM stage_announcements WHERE id = ?').run(createdAlertId);
-    if (createdQuestionId) db.prepare('DELETE FROM congregation_questions WHERE id = ?').run(createdQuestionId);
-    db.close();
+    // Clean remaining question test row cleanly
+    if (createdQuestionId) {
+      const db = new DatabaseSync(path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db'));
+      db.prepare('DELETE FROM congregation_questions WHERE id = ?').run(createdQuestionId);
+      db.close();
+    }
   }
 });
 

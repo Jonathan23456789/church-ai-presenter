@@ -272,12 +272,32 @@ test('Controlled HTTP & WebSocket Performance Load Benchmark', async () => {
     maxMs: Number((latencies[latencies.length - 1] || 0).toFixed(2)),
   };
 
+  // WebSocket security: bare /ws and unauthenticated operator WS must close 4001
+  const unauthOpClose = await new Promise<number>((resolve) => {
+    const ws = new WebSocket(`${WS_BASE}/ws?role=operator`);
+    ws.on('close', (code) => resolve(code));
+    ws.on('error', () => resolve(4001));
+  });
+  assert.equal(unauthOpClose, 4001, 'Unauthenticated operator WS must be rejected with 4001');
+
+  const sessRes = await fetch(`${BASE_URL}/api/studio/session`, {
+    headers: { Accept: 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+  });
+  assert.equal(sessRes.status, 200);
+  const setCookieList = sessRes.headers.getSetCookie?.() || [];
+  const studioCookie = setCookieList.length
+    ? setCookieList[0].split(';')[0]
+    : (sessRes.headers.get('set-cookie') || '').split(';')[0];
+
   // WebSocket multi-client round-trip latency (5 clients: 1 operator, 4 projectors)
   const wsClients = await Promise.all(
     Array.from({ length: 5 }, (_, i) => {
       return new Promise<WebSocket>((resolve, reject) => {
         const role = i === 0 ? 'operator' : 'projector';
-        const ws = new WebSocket(`${WS_BASE}/ws?role=${role}`);
+        const ws =
+          role === 'operator'
+            ? new WebSocket(`${WS_BASE}/ws?role=${role}`, { headers: { Cookie: studioCookie } })
+            : new WebSocket(`${WS_BASE}/ws?role=${role}`);
         ws.once('open', () => resolve(ws));
         ws.once('error', reject);
       });

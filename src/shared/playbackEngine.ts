@@ -862,7 +862,7 @@ export function compatibilityBadgeMeta(
     case 'RESTRICTED':
       return {
         label: isAr ? 'مقيد' : 'Restricted',
-        toneClass: 'bg-rose-500/15 text-rose-200 border-rose-400/35',
+        toneClass: 'bg-[color-mix(in_srgb,var(--semantic-danger)_18%,transparent)] text-[var(--semantic-danger)] border-[color-mix(in_srgb,var(--semantic-danger)_40%,transparent)]',
       };
     case 'TEMPORARILY_UNAVAILABLE':
       return {
@@ -873,7 +873,7 @@ export function compatibilityBadgeMeta(
     case 'INVALID_URL':
       return {
         label: isAr ? 'غير مدعوم' : 'Unsupported',
-        toneClass: 'bg-rose-500/15 text-rose-200 border-rose-400/35',
+        toneClass: 'bg-[color-mix(in_srgb,var(--semantic-danger)_18%,transparent)] text-[var(--semantic-danger)] border-[color-mix(in_srgb,var(--semantic-danger)_40%,transparent)]',
       };
     default:
       return {

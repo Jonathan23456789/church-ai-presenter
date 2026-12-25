@@ -66,13 +66,24 @@ interface SnapshotTargetOption {
   label: string;
 }
 
-export const MediaToolsPanel: React.FC<{ lang: UILanguage; onRefreshPresentation?: () => void }> = ({
+export const MediaToolsPanel: React.FC<{
+  lang: UILanguage;
+  initialMediaId?: number;
+  onRefreshPresentation?: () => void;
+}> = ({
   lang,
+  initialMediaId,
   onRefreshPresentation,
 }) => {
   const isAr = lang === 'ar';
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
-  const [selectedId, setSelectedId] = useState<number>(0);
+  const [selectedId, setSelectedId] = useState<number>(initialMediaId || 0);
+
+  useEffect(() => {
+    if (initialMediaId && initialMediaId > 0) {
+      setSelectedId(initialMediaId);
+    }
+  }, [initialMediaId]);
 
   // Ambient (#23)
   const [presets, setPresets] = useState<AmbientPreset[]>([]);
@@ -134,7 +145,11 @@ export const MediaToolsPanel: React.FC<{ lang: UILanguage; onRefreshPresentation
         const data = await mRes.json();
         const list = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
         setMediaItems(list);
-        if (!selectedId && list.length > 0) setSelectedId(list[0].id);
+        setSelectedId((cur) => {
+          if (initialMediaId && list.some((m: MediaItem) => m.id === initialMediaId)) return initialMediaId;
+          if (cur && list.some((m: MediaItem) => m.id === cur)) return cur;
+          return list[0]?.id || 0;
+        });
       }
       if (bRes.ok) {
         const data = await bRes.json();

@@ -9,6 +9,7 @@ import {
   ListPlus,
   Megaphone,
   MonitorPlay,
+  Music,
   Sliders,
   Star,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ interface MediaLibrarySectionProps {
   onPresentHymn: (hymn: Hymn) => void;
   onPreviewHymn: (hymn: Hymn) => void;
   onOpenPresentationsTab?: (tab: 'announcements' | 'templatesStudio') => void;
+  onOpenHymnsTab?: () => void;
   // Background audio props
   activeAudioTrack: ActiveAudioTrack | null;
   audioPlaying: boolean;
@@ -70,6 +72,7 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
   onPresentHymn,
   onPreviewHymn,
   onOpenPresentationsTab,
+  onOpenHymnsTab,
   activeAudioTrack,
   audioPlaying,
   audioTime,
@@ -98,6 +101,7 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
 
   const [favoriteHymns, setFavoriteHymns] = useState<Hymn[]>([]);
   const [loadingFavHymns, setLoadingFavHymns] = useState(false);
+  const [selectedToolsMediaId, setSelectedToolsMediaId] = useState<number | undefined>(undefined);
 
   const loadFavoriteHymns = () => {
     setLoadingFavHymns(true);
@@ -163,26 +167,41 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
           ]}
         />
 
-        {onOpenPresentationsTab && (
+        {(onOpenPresentationsTab || onOpenHymnsTab) && (
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="library-shortcut-templates"
-              onClick={() => onOpenPresentationsTab('templatesStudio')}
-              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium min-h-[40px] cursor-pointer"
-            >
-              <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-              <span>{lang === 'ar' ? 'القوالب' : 'Templates'}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="library-shortcut-announcements"
-              onClick={() => onOpenPresentationsTab('announcements')}
-              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium min-h-[40px] cursor-pointer"
-            >
-              <Megaphone className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-              <span>{lang === 'ar' ? 'الإعلانات' : 'Announcements'}</span>
-            </button>
+            {onOpenHymnsTab && (
+              <button
+                type="button"
+                data-testid="library-shortcut-hymns"
+                onClick={onOpenHymnsTab}
+                className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium min-h-[40px] cursor-pointer"
+              >
+                <Music className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                <span>{lang === 'ar' ? 'الترانيم' : 'Hymns'}</span>
+              </button>
+            )}
+            {onOpenPresentationsTab && (
+              <>
+                <button
+                  type="button"
+                  data-testid="library-shortcut-templates"
+                  onClick={() => onOpenPresentationsTab('templatesStudio')}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium min-h-[40px] cursor-pointer"
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>{lang === 'ar' ? 'القوالب' : 'Templates'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="library-shortcut-announcements"
+                  onClick={() => onOpenPresentationsTab('announcements')}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium min-h-[40px] cursor-pointer"
+                >
+                  <Megaphone className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>{lang === 'ar' ? 'الإعلانات' : 'Announcements'}</span>
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -199,7 +218,11 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
         {subTab === 'calendar' && <ChurchCalendarView lang={lang} />}
 
         {subTab === 'tools' && (
-          <MediaToolsPanel lang={lang} onRefreshPresentation={onRefreshPresentation} />
+          <MediaToolsPanel
+            lang={lang}
+            initialMediaId={selectedToolsMediaId}
+            onRefreshPresentation={onRefreshPresentation}
+          />
         )}
 
         {subTab === 'files' && (
@@ -209,6 +232,10 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
             onRefreshPresentation={onRefreshPresentation}
             onPreviewMedia={onPreviewMedia}
             onAddPlaylistCue={onAddPlaylistCue}
+            onOpenMediaTools={(mediaId) => {
+              setSelectedToolsMediaId(mediaId);
+              setSubTab('tools');
+            }}
             activeAudioTrack={activeAudioTrack}
             audioPlaying={audioPlaying}
             audioTime={audioTime}

@@ -268,14 +268,45 @@ export const AudienceDisplay: React.FC<AudienceDisplayProps> = ({ channel = 'pri
           ambientActive={isAmbientActive}
         />
       </div>
+      {effectiveState.projectorQrOverlay?.visible && effectiveState.projectorQrOverlay.qrDataUrl && (
+        <div
+          data-testid="projector-qr-overlay"
+          data-qr-type={effectiveState.projectorQrOverlay.accessType}
+          className="fixed inset-0 z-40 flex flex-col items-center justify-center p-8 text-center"
+          style={{
+            background:
+              'radial-gradient(circle at 30% 20%, rgba(110,127,92,0.32), transparent 55%), linear-gradient(155deg, #10241E 0%, #17342B 55%, #0D1C17 100%)',
+            color: '#FAF8F4',
+          }}
+        >
+          <div className="max-w-xl w-full flex flex-col items-center gap-5">
+            <div className="text-xs font-semibold uppercase tracking-[0.28em] text-[#D8C79B]">
+              CHURCHLY{effectiveState.projectorQrOverlay.serviceTitle ? ` · ${effectiveState.projectorQrOverlay.serviceTitle}` : ''}
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#FAF8F4]">
+              {effectiveState.projectorQrOverlay.title}
+            </h1>
+            <div className="p-5 rounded-3xl bg-[#FAF8F4] shadow-2xl border border-[#D8C79B]/50">
+              <img
+                src={effectiveState.projectorQrOverlay.qrDataUrl}
+                alt={effectiveState.projectorQrOverlay.title}
+                className="w-64 h-64 sm:w-80 sm:h-80 object-contain"
+              />
+            </div>
+            <p className="text-base sm:text-lg text-[#EAE5DA] max-w-md leading-relaxed">
+              {effectiveState.projectorQrOverlay.instruction}
+            </p>
+          </div>
+        </div>
+      )}
       {calibration?.showTestPattern && (
         <div
           aria-hidden="true"
           data-testid="projector-test-pattern"
-          className="pointer-events-none fixed inset-0 z-50 border-4 border-pink-400/80"
+          className="pointer-events-none fixed inset-0 z-50 border-4 border-[var(--accent-sanctuary)]/85"
           style={{
             backgroundImage:
-              'linear-gradient(to right, rgba(244,114,182,0.3) 1px, transparent 1px), linear-gradient(to bottom, rgba(244,114,182,0.3) 1px, transparent 1px)',
+              'linear-gradient(to right, rgba(106,200,166,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(106,200,166,0.28) 1px, transparent 1px)',
             backgroundSize: '10% 10%',
           }}
         >

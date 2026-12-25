@@ -20,6 +20,7 @@ import {
   Radio,
   Search,
   Settings,
+  Share2,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -66,6 +67,10 @@ import {
   SettingsManagementSection,
   type SettingsSubTab,
 } from './components/sections/SettingsManagementSection';
+import {
+  ConnectStageSection,
+  type ConnectStageSubTab,
+} from './components/sections/ConnectStageSection';
 import { VoiceAssistantView } from './components/VoiceAssistantView';
 import type { ActiveAudioTrack } from './components/media/AudioPlayerView';
 import { ProjectorPage } from './pages/ProjectorPage';
@@ -97,6 +102,7 @@ type MainSectionKey =
   | 'liveStudio'
   | 'bibleHymns'
   | 'presentations'
+  | 'connectStage'
   | 'mediaLibrary'
   | 'aiAssistant'
   | 'settings';
@@ -192,6 +198,7 @@ function OperatorConsole() {
   const [liveSubTab, setLiveSubTab] = useState<LiveSubTab>('console');
   const [bibleHymnsSubTab, setBibleHymnsSubTab] = useState<BibleHymnsSubTab>('bible');
   const [presentationsSubTab, setPresentationsSubTab] = useState<PresentationsSubTab>('stage');
+  const [connectStageSubTab, setConnectStageSubTab] = useState<ConnectStageSubTab>('connect');
   const [mediaLibrarySubTab, setMediaLibrarySubTab] = useState<MediaLibSubTab>('files');
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('general');
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
@@ -711,6 +718,7 @@ function OperatorConsole() {
     { id: 'liveStudio', label: t.nav5.liveStudio, shortLabel: lang === 'ar' ? 'الاستوديو' : 'Studio', icon: Radio },
     { id: 'bibleHymns', label: t.nav5.bibleHymns, shortLabel: lang === 'ar' ? 'الكتاب' : 'Bible', icon: BookOpen },
     { id: 'presentations', label: t.nav5.presentations, shortLabel: lang === 'ar' ? 'العروض' : 'Slides', icon: Presentation },
+    { id: 'connectStage', label: t.nav5.connectStage, shortLabel: lang === 'ar' ? 'المنصة' : 'Connect', icon: Share2 },
     { id: 'mediaLibrary', label: t.nav5.mediaLibrary, shortLabel: lang === 'ar' ? 'المكتبة' : 'Library', icon: FolderOpen },
     { id: 'aiAssistant', label: t.nav5.aiAssistant, shortLabel: lang === 'ar' ? 'المساعد' : 'AI', icon: Sparkles },
     { id: 'settings', label: t.nav5.settingsManagement, shortLabel: lang === 'ar' ? 'الإعدادات' : 'Settings', icon: Settings },
@@ -802,6 +810,13 @@ function OperatorConsole() {
     if (section === 'liveStudio') {
       setActiveSection('liveStudio');
     }
+    if (section === 'connectStage') {
+      setActiveSection('connectStage');
+      if (subTab === 'connect' || subTab === 'stage' || subTab === 'qr') {
+        setConnectStageSubTab(subTab);
+      }
+      return;
+    }
   };
 
   const isQuickServiceActive = activeSection === 'live' && liveSubTab === 'quickService';
@@ -822,7 +837,7 @@ function OperatorConsole() {
           }`}
         >
           <div className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'justify-center' : ''}`}>
-            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border border-white/15 flex items-center justify-center font-bold text-sm tracking-tight shrink-0 shadow-[var(--shadow-sm)]">
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border border-[color-mix(in_srgb,var(--accent-sanctuary)_45%,transparent)] flex items-center justify-center font-bold text-sm tracking-tight shrink-0 shadow-[var(--shadow-sm)]">
               C
             </div>
             {!sidebarCollapsed && (
@@ -1282,6 +1297,14 @@ function OperatorConsole() {
               onNextAudio={() => stepAudioQueue(1)}
               onPrevAudio={() => stepAudioQueue(-1)}
             />
+          ) : activeSection === 'connectStage' ? (
+            <ConnectStageSection
+              lang={lang}
+              state={state}
+              subTab={connectStageSubTab}
+              onChangeSubTab={setConnectStageSubTab}
+              onRefreshState={refresh}
+            />
           ) : activeSection === 'mediaLibrary' ? (
             <MediaLibrarySection
               lang={lang}
@@ -1296,6 +1319,10 @@ function OperatorConsole() {
               onOpenPresentationsTab={(tab) => {
                 setPresentationsSubTab(tab);
                 setActiveSection('presentations');
+              }}
+              onOpenHymnsTab={() => {
+                setBibleHymnsSubTab('hymns');
+                setActiveSection('bibleHymns');
               }}
               activeAudioTrack={activeAudioTrack}
               audioPlaying={audioPlaying}

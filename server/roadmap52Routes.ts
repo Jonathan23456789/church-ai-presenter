@@ -65,7 +65,11 @@ import {
 import { createSlidingWindowRateLimiter } from './mediaImport/safeNetwork';
 import { broadcastVisualSync, getProjectorSafeState, getSetting, presentCustomSlide } from './presentationState';
 import { checkBroadcastPermission } from './studioService';
-import { getStudioSessionFromRequest, verifyCsrfForMutation } from './studioSessionService';
+import {
+  getStudioSessionFromRequest,
+  getTrustedClientIp,
+  verifyCsrfForMutation,
+} from './studioSessionService';
 import { OfflinePolicyViolationError } from './localAi/offlinePolicyManager';
 import type { BroadcastPermissionAction } from '../src/shared/studioTypes';
 
@@ -315,6 +319,11 @@ export function registerRoadmap52Routes(app: express.Application): void {
   });
 
   app.get('/api/congregation/qr', async (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Valid server-issued studio session required' });
+      return;
+    }
     try {
       res.json(await buildAudienceQrPayload(getBaseUrl(req)));
     } catch (err) {
@@ -339,7 +348,7 @@ export function registerRoadmap52Routes(app: express.Application): void {
       res.status(403).json({ error: 'Live interaction is currently disabled for this service.' });
       return;
     }
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'anon').split(',')[0].trim();
+    const ip = getTrustedClientIp(req);
     if (!publicLimiter(`poll:${ip}`).allowed) {
       res.status(429).json({ error: 'Too many requests, please wait a moment.' });
       return;
@@ -366,7 +375,7 @@ export function registerRoadmap52Routes(app: express.Application): void {
       res.status(400).json({ error: 'Question text is required.' });
       return;
     }
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'anon').split(',')[0].trim();
+    const ip = getTrustedClientIp(req);
     if (!publicLimiter(`q:${ip}`).allowed || !qaCooldown(`qcd:${ip}`).allowed) {
       res.status(429).json({ error: 'Please wait a few seconds before submitting another question.' });
       return;
@@ -388,7 +397,7 @@ export function registerRoadmap52Routes(app: express.Application): void {
       res.status(403).json({ error: 'Live interaction is currently disabled for this service.' });
       return;
     }
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'anon').split(',')[0].trim();
+    const ip = getTrustedClientIp(req);
     if (!publicLimiter(`quiz:${ip}`).allowed) {
       res.status(429).json({ error: 'Too many requests, please wait a moment.' });
       return;

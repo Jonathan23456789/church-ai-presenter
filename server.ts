@@ -12,7 +12,7 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
-import { getDbPath, getDb, replaceDatabaseFile } from './server/db';
+import { closeDb, getDbPath, getDb, replaceDatabaseFile } from './server/db';
 import {
   addVerseToCollection,
   createVerseCollection,
@@ -184,6 +184,8 @@ import {
   previewCustomSlide,
   previewHymn,
   previewMediaItem,
+  previewPresentationDeck,
+  presentPresentationDeck,
   queueUniversalSuggestions,
   queueWorshipSetToService,
   refreshLiveHymnIfActive,
@@ -327,10 +329,16 @@ import { createBroadcastWebSocketServer, registerStudioRoutes } from './server/s
 import { registerProductionOsRoutes } from './server/productionOsRoutes';
 import { registerRoadmap52Routes } from './server/roadmap52Routes';
 import { registerEcosystemRoutes } from './server/ecosystemRoutes';
+import { registerPhase2Routes } from './server/phase2Routes';
+import { registerPhase3Routes } from './server/phase3Routes';
+import { ensurePhase2Schema, isQrTokenIdStillActive, validateQrAccessToken } from './server/phase2Service';
 import {
   ensureAutoSessionCookieOnDocument,
   getStudioSessionFromRequest,
   isSameOriginOrTrustedLocal,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  validateStudioSessionToken,
   verifyCsrfForMutation,
 } from './server/studioSessionService';
 import { logStructuredError } from './server/reliabilityService';
@@ -466,93 +474,326 @@ async function startServer() {
 
   const ecosystemSocketMeta = new Map<WsWebSocket, { role: string; room: string }>();
 
+  const requireStudioRead = (req: express.Request, res: express.Response): boolean => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
+      return false;
+    }
+    return true;
+  };
+
+  const requireStudioMutation = (req: express.Request, res: express.Response): boolean => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
+      return false;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token', code: 'CSRF_INVALID' });
+      return false;
+    }
+    return true;
+  };
+
+  const authorizeLegacyStageEndpoint = (
+    req: express.Request,
+    res: express.Response,
+    allowedQrTypes: readonly ('stage_worship' | 'stage_speaker')[]
+  ): { scope: 'operator' | 'worship_leader' | 'speaker' } | null => {
+    const studioSession = getStudioSessionFromRequest(req);
+    if (studioSession) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        const csrf = verifyCsrfForMutation(req, studioSession);
+        if (!csrf.ok) {
+          res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token', code: 'CSRF_INVALID' });
+          return null;
+        }
+      }
+      return { scope: 'operator' };
+    }
+    const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || req.query.token || '').trim();
+    if (!rawQr) {
+      res.status(401).json({
+        error: 'Stage control requires an authorized Studio session or a valid Stage QR link.',
+        code: 'STAGE_AUTH_REQUIRED',
+      });
+      return null;
+    }
+    const check = validateQrAccessToken(rawQr, allowedQrTypes, { trackUse: false });
+    if (!check.valid || !check.token) {
+      const status = check.reason === 'scope_mismatch' ? 403 : 401;
+      res.status(status).json({
+        error:
+          check.reason === 'scope_mismatch'
+            ? 'QR token scope is not authorized for this Stage endpoint.'
+            : check.reason === 'expired'
+            ? 'Stage QR link has expired.'
+            : check.reason === 'revoked'
+            ? 'Stage QR link has been revoked.'
+            : 'Invalid Stage QR link.',
+        code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
+      });
+      return null;
+    }
+    return { scope: check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker' };
+  };
+
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', 'http://localhost');
     const roleParam = url.searchParams.get('role');
-    const role: 'operator' | 'projector' | 'remote' | 'stage' =
-      roleParam === 'projector'
-        ? 'projector'
-        : roleParam === 'remote'
-        ? 'remote'
-        : roleParam === 'stage'
-        ? 'stage'
-        : 'operator';
     const roomParam = (url.searchParams.get('room') || 'main-sanctuary').trim().toLowerCase().slice(0, 48) || 'main-sanctuary';
+    const rawStudioToken = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
+    const studioSession = validateStudioSessionToken(rawStudioToken);
 
-    if (role === 'remote') {
+    let role: 'operator' | 'projector' | 'remote' | 'stage' | 'audience';
+    let subRole: 'operator' | 'worship_leader' | 'speaker' | 'audience' = 'audience';
+    let qrTokenId: string | undefined;
+    let boundStudioToken: string | undefined;
+
+    if (roleParam === 'projector') {
+      role = 'projector';
+      if (studioSession) {
+        subRole = 'operator';
+        boundStudioToken = rawStudioToken;
+      } else {
+        subRole = 'audience';
+      }
+    } else if (roleParam === 'audience') {
+      const qrToken = url.searchParams.get('qr') || '';
+      if (qrToken) {
+        const check = validateQrAccessToken(qrToken, ['connect_audience'], { trackUse: false });
+        if (!check.valid || !check.token) {
+          ws.send(JSON.stringify({ type: 'error', code: 'QR_INVALID', message: 'Invalid, expired, or revoked Connect QR token' }));
+          ws.close(check.reason === 'scope_mismatch' ? 4003 : 4001, 'Unauthorized Connect QR');
+          return;
+        }
+        qrTokenId = check.token.id;
+      }
+      role = 'audience';
+      subRole = 'audience';
+    } else if (roleParam === 'remote') {
       const code = url.searchParams.get('code') || '';
       if (!verifyPairingCode(code)) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Invalid pairing code' }));
+        ws.send(JSON.stringify({ type: 'error', code: 'INVALID_PAIRING_CODE', message: 'Invalid pairing code' }));
         ws.close(4001, 'Invalid pairing code');
         return;
       }
+      role = 'remote';
+      subRole = 'operator';
+    } else if (roleParam === 'stage') {
+      const qrToken = url.searchParams.get('qr') || '';
+      if (qrToken) {
+        const check = validateQrAccessToken(qrToken, ['stage_worship', 'stage_speaker'], { trackUse: false });
+        if (!check.valid || !check.token) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
+              message:
+                check.reason === 'scope_mismatch'
+                  ? 'Audience QR tokens cannot connect to Stage WebSocket'
+                  : 'Invalid, expired, or revoked Stage QR token',
+            })
+          );
+          ws.close(check.reason === 'scope_mismatch' ? 4003 : 4001, 'Unauthorized Stage QR');
+          return;
+        }
+        role = 'stage';
+        subRole = check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker';
+        qrTokenId = check.token.id;
+      } else if (studioSession) {
+        role = 'stage';
+        subRole = 'operator';
+        boundStudioToken = rawStudioToken;
+      } else {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'STAGE_AUTH_REQUIRED',
+            message: 'Stage WebSocket requires Studio session or valid Stage QR token',
+          })
+        );
+        ws.close(4001, 'Stage auth required');
+        return;
+      }
+    } else {
+      // Never default unauthenticated sockets to operator!
+      if (!studioSession) {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'STUDIO_AUTH_REQUIRED',
+            message: 'Valid Studio session required for operator WebSocket access',
+          })
+        );
+        ws.close(4001, 'Studio authentication required');
+        return;
+      }
+      role = 'operator';
+      subRole = 'operator';
+      boundStudioToken = rawStudioToken;
     }
 
     const deviceName = url.searchParams.get('device') || (role === 'remote' ? 'Mobile Phone' : role);
-    const meta = registerSocket(ws, role, deviceName);
+    const meta = registerSocket(ws, role, deviceName, {
+      subRole,
+      qrTokenId,
+      studioSessionToken: boundStudioToken,
+    });
     ecosystemSocketMeta.set(ws, { role, room: roomParam });
+
+    const revalidateSocketAuth = (): boolean => {
+      if (meta.qrTokenId) {
+        const status = isQrTokenIdStillActive(meta.qrTokenId);
+        if (!status.valid) {
+          if (ws.readyState === 1) {
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                code: 'QR_REVOKED',
+                message: `Forbidden: QR token ${status.reason || 'invalid'}`,
+              })
+            );
+          }
+          ws.close(4003, 'QR token expired or revoked');
+          return false;
+        }
+      }
+      if (meta.studioSessionToken) {
+        const activeSession = validateStudioSessionToken(meta.studioSessionToken, { allowRenew: false });
+        if (!activeSession) {
+          if (ws.readyState === 1) {
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                code: 'SESSION_REVOKED',
+                message: 'Forbidden: Studio session expired or revoked',
+              })
+            );
+          }
+          ws.close(4003, 'Studio session invalid');
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const revalidationInterval =
+      meta.qrTokenId || meta.studioSessionToken
+        ? setInterval(() => {
+            if (ws.readyState === 1) revalidateSocketAuth();
+          }, 15_000)
+        : null;
+    if (revalidationInterval && typeof revalidationInterval.unref === 'function') {
+      revalidationInterval.unref();
+    }
+
     ws.on('close', () => {
+      if (revalidationInterval) clearInterval(revalidationInterval);
       ecosystemSocketMeta.delete(ws);
+      unregisterSocket(meta);
     });
 
     ws.on('message', (rawData) => {
       try {
+        if (!revalidateSocketAuth()) return;
         const msg = JSON.parse(rawData.toString());
-        const isControlCapable = role === 'operator' || role === 'remote';
-        const isProjectorBoothShortcut =
-          role === 'projector' &&
-          (msg.type === 'slide:next' || msg.type === 'slide:prev' || msg.type === 'controls:update' || msg.type === 'video:telemetry');
-        const isStageControl =
-          role === 'stage' &&
-          (msg.type === 'slide:next' ||
-            msg.type === 'slide:prev' ||
-            msg.type === 'stage:timer' ||
-            msg.type === 'stage:handoff_ack' ||
-            msg.type === 'stage:musician_step' ||
-            msg.type === 'stage:musician_cue_mode');
+        const msgType = String(msg?.type || '');
 
-        if (!isControlCapable && !isProjectorBoothShortcut && !isStageControl) {
-          ws.send(JSON.stringify({ type: 'error', message: `Forbidden: "${role}" socket cannot dispatch "${String(msg.type || 'unknown')}"` }));
+        const isFullControl = role === 'operator' || role === 'remote';
+        const isAuthedProjectorShortcut =
+          role === 'projector' &&
+          subRole === 'operator' &&
+          (msgType === 'slide:next' ||
+            msgType === 'slide:prev' ||
+            msgType === 'controls:update' ||
+            msgType === 'video:telemetry');
+
+        let isStageAllowed = false;
+        if (role === 'stage') {
+          if (subRole === 'operator') {
+            isStageAllowed =
+              msgType === 'slide:next' ||
+              msgType === 'slide:prev' ||
+              msgType === 'stage:timer' ||
+              msgType === 'stage:update' ||
+              msgType === 'stage:handoff_ack' ||
+              msgType === 'stage:musician_step' ||
+              msgType === 'stage:musician_cue_mode';
+          } else if (subRole === 'worship_leader') {
+            isStageAllowed =
+              msgType === 'slide:next' ||
+              msgType === 'slide:prev' ||
+              msgType === 'stage:timer' ||
+              msgType === 'stage:musician_step' ||
+              msgType === 'stage:musician_cue_mode';
+          } else if (subRole === 'speaker') {
+            isStageAllowed =
+              msgType === 'slide:next' ||
+              msgType === 'slide:prev' ||
+              msgType === 'stage:timer' ||
+              msgType === 'stage:update' ||
+              msgType === 'stage:handoff_ack';
+          }
+        }
+
+        if (!isFullControl && !isAuthedProjectorShortcut && !isStageAllowed) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'WS_FORBIDDEN',
+              message: `Forbidden: "${role}${role === 'stage' ? `/${subRole}` : ''}" socket cannot dispatch "${msgType || 'unknown'}"`,
+            })
+          );
           return;
         }
 
-        if (msg.type === 'slide:next') navigateSlide(1);
-        else if (msg.type === 'slide:prev') navigateSlide(-1);
-        else if (msg.type === 'slide:goto') {
+        if (msgType === 'slide:next') navigateSlide(1);
+        else if (msgType === 'slide:prev') navigateSlide(-1);
+        else if (msgType === 'slide:goto') {
           const targetIdx = typeof msg.index === 'number' ? msg.index : typeof msg.payload === 'number' ? msg.payload : NaN;
           if (!Number.isNaN(targetIdx)) goToSlideIndex(targetIdx);
-        } else if (msg.type === 'controls:update') updatePresentationControls(msg.payload || {});
-        else if (msg.type === 'video:control') controlLiveVideo(msg.payload || {});
-        else if (msg.type === 'video:telemetry') updateVideoTelemetry(msg.payload || {});
-        else if (msg.type === 'preview:goto' && typeof msg.payload === 'number') goToPreviewSlideIndex(msg.payload);
-        else if (msg.type === 'preview:go_live') sendPreviewLive();
-        else if (msg.type === 'preview:clear') clearPreview();
-        else if (msg.type === 'stage:timer' && msg.payload) controlStageTimer(msg.payload);
-        else if (msg.type === 'stage:update' && msg.payload) updateStageDisplayState(msg.payload);
-        else if (msg.type === 'stage:handoff_ack') acknowledgeSpeakerHandoff();
-        else if (msg.type === 'stage:musician_step' && msg.payload) {
+        } else if (msgType === 'controls:update') updatePresentationControls(msg.payload || {});
+        else if (msgType === 'video:control') controlLiveVideo(msg.payload || {});
+        else if (msgType === 'video:telemetry') updateVideoTelemetry(msg.payload || {});
+        else if (msgType === 'preview:goto' && typeof msg.payload === 'number') goToPreviewSlideIndex(msg.payload);
+        else if (msgType === 'preview:go_live') sendPreviewLive();
+        else if (msgType === 'preview:clear') clearPreview();
+        else if (msgType === 'stage:timer' && msg.payload) controlStageTimer(msg.payload);
+        else if (msgType === 'stage:update' && msg.payload) updateStageDisplayState(msg.payload);
+        else if (msgType === 'stage:handoff_ack') acknowledgeSpeakerHandoff();
+        else if (msgType === 'stage:musician_step' && msg.payload) {
           try {
             stepWorshipSet(msg.payload);
           } catch {
             // ignore if no active worship set
           }
-        } else if (msg.type === 'stage:musician_cue_mode' && msg.payload?.cuePreviewMode) {
+        } else if (msgType === 'stage:musician_cue_mode' && msg.payload?.cuePreviewMode) {
           setMusicianStageCueMode(msg.payload.cuePreviewMode);
-        } else if (msg.type === 'projector:command' && msg.payload?.command) {
+        } else if (msgType === 'projector:command' && msg.payload?.command) {
           broadcastProjectorCommand(msg.payload.command, msg.payload);
         }
       } catch {
         // ignore malformed client messages
       }
     });
-
-    ws.on('close', () => {
-      unregisterSocket(meta);
-    });
   });
 
   // --- Health & Stats ---
+  // Unauthenticated /api/health exposes strictly minimal operational metadata (never private Studio/Stage state or pairingCode).
   app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      status: 'ready',
+      uptimeSec: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/health/details', (req, res) => {
+    if (!requireStudioRead(req, res)) return;
     res.json({ ok: true, state: getState() });
   });
 
@@ -2129,7 +2370,27 @@ async function startServer() {
       res.json(getProjectorSafeState());
       return;
     }
-    res.json(getState());
+    const studioSession = getStudioSessionFromRequest(req);
+    const pairingCode = String(req.headers['x-pairing-code'] || req.query.code || '').trim();
+    if (studioSession || (pairingCode && verifyPairingCode(pairingCode))) {
+      res.json(getState());
+      return;
+    }
+    const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || '').trim();
+    if (rawQr) {
+      const check = validateQrAccessToken(rawQr, ['stage_worship', 'stage_speaker'], { trackUse: false });
+      if (check.valid) {
+        const st = getState();
+        res.json({ ...st, pairingCode: '', connectedRemotes: [] });
+        return;
+      }
+      res.status(check.reason === 'scope_mismatch' ? 403 : 401).json({
+        error: 'Unauthorized Stage QR token',
+        code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
+      });
+      return;
+    }
+    res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
   });
 
   app.post('/api/presentation/bible/compare', (req, res) => {
@@ -2317,13 +2578,67 @@ async function startServer() {
 
   app.post('/api/presentation/preview/media', (req, res) => {
     try {
-      const { mediaId, slideIndex = 0 } = req.body || {};
+      const { mediaId, slideIndex = 0, pageStart, pageEnd } = req.body || {};
       const item = getMediaById(Number(mediaId));
       if (!item) {
         res.status(404).json({ error: 'Media item not found' });
         return;
       }
-      res.json(previewMediaItem(item, Number(slideIndex) || 0));
+      res.json(
+        previewMediaItem(item, Number(slideIndex) || 0, {
+          pageStart: pageStart ? Number(pageStart) : undefined,
+          pageEnd: pageEnd ? Number(pageEnd) : undefined,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/presentation/preview/deck', (req, res) => {
+    try {
+      const { activeTitle, activeItemType = 'custom', slides, startIndex = 0, mediaId, hymnId, bibleContext } =
+        req.body || {};
+      if (!Array.isArray(slides) || slides.length === 0) {
+        res.status(400).json({ error: 'slides array is required' });
+        return;
+      }
+      res.json(
+        previewPresentationDeck({
+          activeTitle: String(activeTitle || 'Preview Deck'),
+          activeItemType,
+          slides,
+          startIndex: Number(startIndex) || 0,
+          mediaId: mediaId ? Number(mediaId) : undefined,
+          hymnId: hymnId ? Number(hymnId) : undefined,
+          bibleContext,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/presentation/deck', (req, res) => {
+    try {
+      const { activeTitle, activeItemType = 'custom', slides, startIndex = 0, mediaId, hymnId, bibleContext, sourceTrigger } =
+        req.body || {};
+      if (!Array.isArray(slides) || slides.length === 0) {
+        res.status(400).json({ error: 'slides array is required' });
+        return;
+      }
+      res.json(
+        presentPresentationDeck({
+          activeTitle: String(activeTitle || 'Presentation Deck'),
+          activeItemType,
+          slides,
+          startIndex: Number(startIndex) || 0,
+          mediaId: mediaId ? Number(mediaId) : undefined,
+          hymnId: hymnId ? Number(hymnId) : undefined,
+          bibleContext,
+          sourceTrigger,
+        })
+      );
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -2376,6 +2691,9 @@ async function startServer() {
           cueKind: body.cueKind,
           skipped: Boolean(body.skipped),
           bibleRef: body.bibleRef,
+          pdfPageStart: body.pdfPageStart ? Number(body.pdfPageStart) : undefined,
+          pdfPageEnd: body.pdfPageEnd ? Number(body.pdfPageEnd) : undefined,
+          customDeck: body.customDeck,
           customSlide: body.customSlide,
         })
       );
@@ -3358,11 +3676,35 @@ async function startServer() {
     }
   });
 
-  // --- Stage Display API ---
-  app.get('/api/stage/state', (_req, res) => {
+  // --- Stage Display API (server-side protected: Studio session OR valid Stage QR token) ---
+  app.get('/api/stage/state', (req, res) => {
+    const studioSession = getStudioSessionFromRequest(req);
+    if (!studioSession) {
+      const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || req.query.token || '').trim();
+      if (rawQr) {
+        const check = validateQrAccessToken(rawQr, ['stage_worship', 'stage_speaker'], { trackUse: false });
+        if (!check.valid) {
+          res.status(check.reason === 'scope_mismatch' ? 403 : 401).json({
+            error:
+              check.reason === 'scope_mismatch'
+                ? 'Audience QR tokens cannot access private Stage state.'
+                : 'Invalid, expired, or revoked Stage QR link.',
+            code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
+          });
+          return;
+        }
+      } else {
+        res.status(401).json({
+          error: 'Stage access requires an authorized Studio session or a valid Stage QR link.',
+          code: 'STAGE_AUTH_REQUIRED',
+        });
+        return;
+      }
+    }
     const st = getState();
     res.json({
       stageDisplay: st.stageDisplay,
+      speakerHandoff: st.speakerHandoff,
       currentSlide: st.slides[st.currentSlideIndex] || null,
       nextSlide: st.slides[st.currentSlideIndex + 1] || null,
       currentSlideIndex: st.currentSlideIndex,
@@ -3375,10 +3717,12 @@ async function startServer() {
   });
 
   app.post('/api/stage/update', (req, res) => {
+    if (!authorizeLegacyStageEndpoint(req, res, ['stage_worship', 'stage_speaker'])) return;
     res.json(updateStageDisplayState(req.body || {}));
   });
 
   app.post('/api/stage/timer', (req, res) => {
+    if (!authorizeLegacyStageEndpoint(req, res, ['stage_worship', 'stage_speaker'])) return;
     try {
       const { action = 'start', durationSec, mode } = req.body || {};
       res.json(controlStageTimer({ action, durationSec, mode }));
@@ -3387,16 +3731,19 @@ async function startServer() {
     }
   });
 
-  app.post('/api/stage/handoff/ack', (_req, res) => {
+  app.post('/api/stage/handoff/ack', (req, res) => {
+    if (!authorizeLegacyStageEndpoint(req, res, ['stage_speaker'])) return;
     res.json(acknowledgeSpeakerHandoff());
   });
 
   app.post('/api/stage/musician/mode', (req, res) => {
+    if (!authorizeLegacyStageEndpoint(req, res, ['stage_worship'])) return;
     const mode = req.body?.cuePreviewMode === 'nextSection' ? 'nextSection' : 'next3words';
     res.json(setMusicianStageCueMode(mode));
   });
 
   app.post('/api/stage/musician/step', (req, res) => {
+    if (!authorizeLegacyStageEndpoint(req, res, ['stage_worship'])) return;
     try {
       const { delta, index, present } = req.body || {};
       res.json(
@@ -3412,11 +3759,13 @@ async function startServer() {
   });
 
   // --- Service Flow Cues (#3), Speaker Handoff (#4), Emergency Control (#5), Live Notes (#6), Recovery (#7) ---
-  app.get('/api/service-flow/cues', (_req, res) => {
+  app.get('/api/service-flow/cues', (req, res) => {
+    if (!authorizeLegacyStageEndpoint(req, res, ['stage_worship', 'stage_speaker'])) return;
     res.json(getState().serviceCues || []);
   });
 
   app.post('/api/service-flow/cues', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       const { segmentId, title, note, cueKind, targetTimeOffsetSec } = req.body || {};
       if (!title || !String(title).trim()) {
@@ -3430,10 +3779,12 @@ async function startServer() {
   });
 
   app.post('/api/service-flow/cues/:id/dismiss', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     res.json(dismissServiceCue(req.params.id));
   });
 
   app.post('/api/service-flow/handoff/trigger', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       res.json(triggerSpeakerHandoff(req.body || {}));
     } catch (err: any) {
@@ -3441,11 +3792,13 @@ async function startServer() {
     }
   });
 
-  app.post('/api/service-flow/handoff/acknowledge', (_req, res) => {
+  app.post('/api/service-flow/handoff/acknowledge', (req, res) => {
+    if (!authorizeLegacyStageEndpoint(req, res, ['stage_speaker'])) return;
     res.json(acknowledgeSpeakerHandoff());
   });
 
-  app.post('/api/service-flow/emergency/skip', (_req, res) => {
+  app.post('/api/service-flow/emergency/skip', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       res.json(emergencySkipCurrent());
     } catch (err: any) {
@@ -3454,6 +3807,7 @@ async function startServer() {
   });
 
   app.post('/api/service-flow/emergency/jump', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       const cueId = String(req.body?.cueId || '').trim();
       if (!cueId) {
@@ -3467,6 +3821,7 @@ async function startServer() {
   });
 
   app.post('/api/service-flow/emergency/insert', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       res.json(emergencyInsertUnscheduled(req.body || {}));
     } catch (err: any) {
@@ -3474,7 +3829,8 @@ async function startServer() {
     }
   });
 
-  app.post('/api/service-flow/emergency/return', (_req, res) => {
+  app.post('/api/service-flow/emergency/return', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       res.json(emergencyReturnToInterrupted());
     } catch (err: any) {
@@ -3483,6 +3839,7 @@ async function startServer() {
   });
 
   app.post('/api/service-flow/emergency/blackout-stop', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       res.json(emergencyBlackoutStop({ confirm: req.body?.confirm === true }));
     } catch (err: any) {
@@ -3491,6 +3848,7 @@ async function startServer() {
   });
 
   app.get('/api/service-notes', (req, res) => {
+    if (!requireStudioRead(req, res)) return;
     const servicePlanId = req.query.servicePlanId ? Number(req.query.servicePlanId) : undefined;
     const segmentId = req.query.segmentId ? String(req.query.segmentId) : undefined;
     const q = req.query.q ? String(req.query.q) : undefined;
@@ -3498,6 +3856,7 @@ async function startServer() {
   });
 
   app.post('/api/service-notes', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     try {
       const body = req.body || {};
       const saved = upsertLiveServiceNote({
@@ -3515,6 +3874,7 @@ async function startServer() {
   });
 
   app.delete('/api/service-notes/:id', (req, res) => {
+    if (!requireStudioMutation(req, res)) return;
     const deleted = deleteLiveServiceNote(Number(req.params.id));
     res.json({ ok: deleted });
   });
@@ -3951,6 +4311,20 @@ async function startServer() {
     },
   });
 
+  ensurePhase2Schema();
+  registerPhase2Routes(app, {
+    getConnectedClientsSummary: () => {
+      const byRole: Record<string, number> = {};
+      const byRoom: Record<string, number> = {};
+      for (const [, info] of ecosystemSocketMeta) {
+        byRole[info.role] = (byRole[info.role] || 0) + 1;
+        byRoom[info.room] = (byRoom[info.room] || 0) + 1;
+      }
+      return { total: ecosystemSocketMeta.size, byRole, byRoom };
+    },
+  });
+  registerPhase3Routes(app);
+
   // Structured JSON error handler for Multer/upload & body-parser errors
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (!err) {
@@ -4006,6 +4380,18 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Churchly running on http://0.0.0.0:${PORT}`);
   });
+
+  const gracefulShutdown = () => {
+    try {
+      closeDb();
+    } catch {
+      // ignore close errors on shutdown
+    }
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.once('SIGTERM', gracefulShutdown);
+  process.once('SIGINT', gracefulShutdown);
 }
 
 startServer().catch((err) => {

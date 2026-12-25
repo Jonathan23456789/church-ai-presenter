@@ -304,7 +304,7 @@ export const ConnectPublishPanel: React.FC<{ lang: UILanguage }> = ({ lang }) =>
                   <button
                     type="button"
                     onClick={() => deletePub(p.id)}
-                    className="p-1.5 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+                    className="p-1.5 rounded-lg border border-[color-mix(in_srgb,var(--semantic-danger)_35%,transparent)] text-[var(--semantic-danger)] hover:bg-[color-mix(in_srgb,var(--semantic-danger)_12%,transparent)]"
                     aria-label="Delete publication"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

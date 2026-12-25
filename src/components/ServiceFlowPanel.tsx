@@ -23,6 +23,7 @@ import {
 } from '../shared/servicePlannerUtils';
 import { AnimatedModal, CollapsiblePanel } from './ui/MotionPrimitives';
 import { useToast } from './ui/ToastProvider';
+import { studioFetch } from '../utils/studioApi';
 import type {
   LiveServiceNote,
   PresentationState,
@@ -117,9 +118,8 @@ export const ServiceFlowPanel: React.FC<ServiceFlowPanelProps> = ({
       const params = new URLSearchParams();
       if (noteSearch.trim()) params.set('q', noteSearch.trim());
       if (activeServicePlanId) params.set('servicePlanId', String(activeServicePlanId));
-      const res = await fetch(`/api/service-notes?${params.toString()}`);
-      if (res.ok) {
-        const list = (await res.json()) as LiveServiceNote[];
+      const list = await studioFetch<LiveServiceNote[]>(`/api/service-notes?${params.toString()}`);
+      if (Array.isArray(list)) {
         setNotesHistory(list);
       }
     } catch {
@@ -138,9 +138,8 @@ export const ServiceFlowPanel: React.FC<ServiceFlowPanelProps> = ({
       if (!text.trim() && !existingId) return;
       setNoteSaveStatus('saving');
       try {
-        const res = await fetch('/api/service-notes', {
+        const saved = await studioFetch<LiveServiceNote>('/api/service-notes', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: existingId,
             service_plan_id: activeServicePlanId,
@@ -150,8 +149,6 @@ export const ServiceFlowPanel: React.FC<ServiceFlowPanelProps> = ({
             timestamp_sec: metrics.actualElapsedSec,
           }),
         });
-        if (!res.ok) throw new Error('Save failed');
-        const saved = (await res.json()) as LiveServiceNote;
         setNoteId(saved.id);
         setNoteSaveStatus('saved');
         fetchNotesHistory();
@@ -182,27 +179,28 @@ export const ServiceFlowPanel: React.FC<ServiceFlowPanelProps> = ({
   const handleAddCue = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cueTitleDraft.trim()) return;
-    const res = await fetch('/api/service-flow/cues', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        segmentId: activeSegmentId,
-        title: cueTitleDraft.trim(),
-        note: cueNoteDraft.trim(),
-        cueKind: cueKindDraft,
-      }),
-    });
-    if (res.ok) {
+    try {
+      await studioFetch('/api/service-flow/cues', {
+        method: 'POST',
+        body: JSON.stringify({
+          segmentId: activeSegmentId,
+          title: cueTitleDraft.trim(),
+          note: cueNoteDraft.trim(),
+          cueKind: cueKindDraft,
+        }),
+      });
       setCueTitleDraft('');
       setCueNoteDraft('');
       setAddingCue(false);
       onRefreshState();
       pushToast(isAr ? 'تمت إضافة تنبيه التشغيل' : 'Operator cue added', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Failed to add cue', 'error');
     }
   };
 
   const handleDismissCue = async (cueId: string) => {
-    await fetch(`/api/service-flow/cues/${cueId}/dismiss`, { method: 'POST' });
+    await studioFetch(`/api/service-flow/cues/${cueId}/dismiss`, { method: 'POST' }).catch(() => {});
     onRefreshState();
   };
 
@@ -214,9 +212,8 @@ export const ServiceFlowPanel: React.FC<ServiceFlowPanelProps> = ({
     }
     setHandoffBusy(true);
     try {
-      const res = await fetch('/api/service-flow/handoff/trigger', {
+      await studioFetch('/api/service-flow/handoff/trigger', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           toSpeaker: targetSpeaker,
           fromSpeaker: handoff?.currentSpeaker || '',
@@ -224,88 +221,91 @@ export const ServiceFlowPanel: React.FC<ServiceFlowPanelProps> = ({
           message: handoffMsgDraft.trim(),
         }),
       });
-      if (res.ok) {
-        setHandoffMsgDraft('');
-        onRefreshState();
-        pushToast(isAr ? 'تم إرسال تنبيه التسليم إلى المنصة' : 'Speaker handoff sent to Stage', 'success');
-      }
+      setHandoffMsgDraft('');
+      onRefreshState();
+      pushToast(isAr ? 'تم إرسال تنبيه التسليم إلى المنصة' : 'Speaker handoff sent to Stage', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Handoff failed', 'error');
     } finally {
       setHandoffBusy(false);
     }
   };
 
   const handleEmergencySkip = async () => {
-    const res = await fetch('/api/service-flow/emergency/skip', { method: 'POST' });
-    if (res.ok) {
+    try {
+      await studioFetch('/api/service-flow/emergency/skip', { method: 'POST' });
       onRefreshState();
       pushToast(isAr ? 'تم التخطي للفقرة التالية' : 'Skipped to next active segment', 'info');
-    } else {
-      const err = await res.json().catch(() => ({}));
-      pushToast(err.error || (isAr ? 'لا توجد فقرة تالية متاحة' : 'No remaining segment'), 'error');
+    } catch (err) {
+      pushToast((err as Error).message || (isAr ? 'لا توجد فقرة تالية متاحة' : 'No remaining segment'), 'error');
     }
   };
 
   const handleEmergencyJump = async () => {
     const targetId = jumpCueId || state.servicePlaylist?.[0]?.id;
     if (!targetId) return;
-    const res = await fetch('/api/service-flow/emergency/jump', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cueId: targetId }),
-    });
-    if (res.ok) {
+    try {
+      await studioFetch('/api/service-flow/emergency/jump', {
+        method: 'POST',
+        body: JSON.stringify({ cueId: targetId }),
+      });
       onRefreshState();
       pushToast(isAr ? 'تم الانتقال المباشر للفقرة' : 'Jumped to selected segment', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Jump failed', 'error');
     }
   };
 
   const handleEmergencyInsert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!insertTitle.trim()) return;
-    const res = await fetch('/api/service-flow/emergency/insert', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: insertTitle.trim(),
-        body: insertBody.trim() || insertTitle.trim(),
-        speakerName: insertSpeaker.trim() || undefined,
-      }),
-    });
-    if (res.ok) {
+    try {
+      await studioFetch('/api/service-flow/emergency/insert', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: insertTitle.trim(),
+          body: insertBody.trim() || insertTitle.trim(),
+          speakerName: insertSpeaker.trim() || undefined,
+        }),
+      });
       setInsertTitle('');
       setInsertBody('');
       setInsertSpeaker('');
       setInsertOpen(false);
       onRefreshState();
       pushToast(isAr ? 'تم عرض الفقرة الطارئة فوراً' : 'Emergency slide live (original item saved)', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Insert failed', 'error');
     }
   };
 
   const handleEmergencyReturn = async () => {
-    const res = await fetch('/api/service-flow/emergency/return', { method: 'POST' });
-    if (res.ok) {
+    try {
+      await studioFetch('/api/service-flow/emergency/return', { method: 'POST' });
       onRefreshState();
       pushToast(isAr ? 'تمت العودة للفقرة الأصلية' : 'Returned to interrupted live item', 'success');
-    } else {
+    } catch {
       pushToast(isAr ? 'لا توجد فقرة مقطوعة للعودة إليها' : 'No interrupted item in stack', 'error');
     }
   };
 
   const handleConfirmBlackoutStop = async () => {
-    const res = await fetch('/api/service-flow/emergency/blackout-stop', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirm: true }),
-    });
-    setBlackoutConfirmOpen(false);
-    if (res.ok) {
+    try {
+      await studioFetch('/api/service-flow/emergency/blackout-stop', {
+        method: 'POST',
+        body: JSON.stringify({ confirm: true }),
+      });
       onRefreshState();
       pushToast(isAr ? 'تم تفعيل الإظلام والإيقاف الطارئ' : 'Emergency blackout & stop active', 'info');
+    } catch (err) {
+      pushToast((err as Error).message || 'Blackout failed', 'error');
+    } finally {
+      setBlackoutConfirmOpen(false);
     }
   };
 
   const handleDeleteNote = async (id: number) => {
-    await fetch(`/api/service-notes/${id}`, { method: 'DELETE' });
+    await studioFetch(`/api/service-notes/${id}`, { method: 'DELETE' }).catch(() => {});
     if (noteId === id) {
       skipNextAutosaveRef.current = true;
       setNoteId(undefined);

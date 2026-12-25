@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Copy, Check, Star, FolderPlus, MonitorPlay, Search, Download, Eye, ListPlus, SlidersHorizontal, Calendar, Library, Sparkles, BookText } from 'lucide-react';
+import { BookOpen, Copy, Check, Star, FolderPlus, MonitorPlay, Search, Download, Eye, ListPlus, SlidersHorizontal, Calendar, Library, Sparkles, BookText, NotebookPen } from 'lucide-react';
 import { useT } from '../i18n';
 import { useToast } from './ui/ToastProvider';
 import { CollapsiblePanel, PrevNextPager, SectionTransition } from './ui/MotionPrimitives';
@@ -8,6 +8,8 @@ import { ParallelBibleView } from './bible/ParallelBibleView';
 import { ScriptureReadingMode } from './bible/ScriptureReadingMode';
 import { BibleStudyDrawer, type BibleReadingHistoryItem } from './bible/BibleStudyDrawer';
 import { BibleReadingPlansView } from './bible/BibleReadingPlansModal';
+import { BibleStudySessionsPanel } from './bible/BibleStudySessionsPanel';
+import { BibleStudyAssistantPanel } from './bible/BibleStudyAssistantPanel';
 import type {
   BibleBook,
   BibleMeaningSearchHit,
@@ -87,7 +89,7 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
   const [favorites, setFavorites] = useState<Array<{ book_code: string; chapter: number; verse: number; text: string; book_name_ar: string; book_name_en: string; translation_code: BibleTranslationCode }>>([]);
   const [collections, setCollections] = useState<VerseCollection[]>([]);
   const [newCollectionName, setNewCollectionName] = useState('');
-  const [sidePanel, setSidePanel] = useState<'chapter' | 'readingMode' | 'plans' | 'favorites' | 'collections'>('chapter');
+  const [sidePanel, setSidePanel] = useState<'chapter' | 'readingMode' | 'plans' | 'favorites' | 'collections' | 'studySessions' | 'aiAssistant'>('chapter');
   const [studyDrawerOpen, setStudyDrawerOpen] = useState(false);
   const [readingHistoryStack, setReadingHistoryStack] = useState<BibleReadingHistoryItem[]>([]);
 
@@ -554,6 +556,32 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
               <FolderPlus className="w-3.5 h-3.5 inline me-1" />
               {t.bible.collections} ({collections.length})
             </button>
+            <button
+              type="button"
+              data-testid="bible-study-sessions-tab"
+              onClick={() => setSidePanel('studySessions')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sidePanel === 'studySessions'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] shadow-[var(--shadow-sm)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <NotebookPen className="w-3.5 h-3.5 inline me-1" />
+              {lang === 'ar' ? 'جلسات الدراسة' : 'Study Sessions'}
+            </button>
+            <button
+              type="button"
+              data-testid="bible-ai-assistant-tab"
+              onClick={() => setSidePanel('aiAssistant')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sidePanel === 'aiAssistant'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] shadow-[var(--shadow-sm)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 inline me-1" />
+              {lang === 'ar' ? 'مساعد الدراسة' : 'AI Assistant'}
+            </button>
           </div>
         </div>
       </div>
@@ -656,6 +684,36 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
           <BibleReadingPlansView
             lang={lang}
             onOpenPassageInReader={(bk, ch, vs) => handleNavigatePassage(bk, ch, vs || 1, false)}
+          />
+        ) : sidePanel === 'studySessions' ? (
+          <BibleStudySessionsPanel
+            lang={lang}
+            currentBookCode={selectedBook}
+            currentBookLabel={
+              currentBookObj
+                ? translation === 'SVD'
+                  ? currentBookObj.name_ar
+                  : currentBookObj.name_en
+                : selectedBook
+            }
+            currentChapter={selectedChapter}
+            currentVerseStart={selectedVerseNums.length > 0 ? Math.min(...selectedVerseNums) : 1}
+            currentVerseEnd={selectedVerseNums.length > 0 ? Math.max(...selectedVerseNums) : 1}
+            currentTranslation={translation}
+            onNavigatePassage={(bk, ch, vs, push) => handleNavigatePassage(bk, ch, vs || 1, push)}
+            onRefreshState={onRefreshState}
+          />
+        ) : sidePanel === 'aiAssistant' ? (
+          <BibleStudyAssistantPanel
+            lang={lang}
+            translation={translation}
+            bookCode={selectedBook}
+            chapter={selectedChapter}
+            verseStart={selectedVerseNums.length > 0 ? Math.min(...selectedVerseNums) : 1}
+            verseEnd={selectedVerseNums.length > 0 ? Math.max(...selectedVerseNums) : 1}
+            onNavigatePassage={(bk, ch, vs, push) => handleNavigatePassage(bk, ch, vs || 1, push)}
+            onPresentVerses={onPresentVerses}
+            onPreviewVerses={onPreviewVerses}
           />
         ) : sidePanel === 'favorites' ? (
           <div className="studio-surface rounded-2xl p-5 space-y-3">
@@ -998,6 +1056,24 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
                       <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    data-testid="bible-quick-study-btn"
+                    onClick={() => setSidePanel('studySessions')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <NotebookPen className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'تدوين دراسة' : 'Study Note'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bible-quick-ai-btn"
+                    onClick={() => setSidePanel('aiAssistant')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'اسأل عن النص' : 'Study AI'}</span>
+                  </button>
                 </div>
               </div>
 
@@ -1212,8 +1288,11 @@ export const BibleLibraryView: React.FC<BibleLibraryViewProps> = ({
           translation={translation}
           bookCode={selectedBook}
           chapter={selectedChapter}
-          selectedVerse={selectedVerseNums[0]}
+          selectedVerse={selectedVerseNums.length > 0 ? Math.min(...selectedVerseNums) : undefined}
+          verseEnd={selectedVerseNums.length > 0 ? Math.max(...selectedVerseNums) : undefined}
           onNavigatePassage={handleNavigatePassage}
+          onPresentVerses={onPresentVerses}
+          onPreviewVerses={onPreviewVerses}
           historyStack={readingHistoryStack}
           onPopHistory={handlePopHistory}
         />

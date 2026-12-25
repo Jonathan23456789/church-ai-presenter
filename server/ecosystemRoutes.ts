@@ -54,7 +54,11 @@ import {
 import { broadcastVisualSync, getProjectorSafeState, getSetting, updateSettings } from './presentationState';
 import { createSlidingWindowRateLimiter } from './mediaImport/safeNetwork';
 import { checkBroadcastPermission } from './studioService';
-import { getStudioSessionFromRequest, verifyCsrfForMutation } from './studioSessionService';
+import {
+  getStudioSessionFromRequest,
+  getTrustedClientIp,
+  verifyCsrfForMutation,
+} from './studioSessionService';
 import type { BroadcastPermissionAction } from '../src/shared/studioTypes';
 
 const connectPublicLimiter = createSlidingWindowRateLimiter({ maxRequests: 60, windowMs: 60_000 });
@@ -140,7 +144,7 @@ export function registerEcosystemRoutes(app: express.Application, ctx?: Ecosyste
 
   // === FEATURE #2: Churchly Connect (Public Sanitized Companion) ===
   app.get('/api/connect/public/feed', (req, res) => {
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'anon').split(',')[0].trim();
+    const ip = getTrustedClientIp(req);
     if (!connectPublicLimiter(`feed:${ip}`).allowed) {
       res.status(429).json({ error: 'Too many requests' });
       return;
@@ -153,7 +157,7 @@ export function registerEcosystemRoutes(app: express.Application, ctx?: Ecosyste
   });
 
   app.post('/api/connect/public/profile', (req, res) => {
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'anon').split(',')[0].trim();
+    const ip = getTrustedClientIp(req);
     if (!connectPublicLimiter(`prof:${ip}`).allowed) {
       res.status(429).json({ error: 'Too many requests' });
       return;

@@ -1,3 +1,4 @@
+import './helpers/isolatedDbSetup';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import AdmZip from 'adm-zip';

@@ -19,11 +19,11 @@ import {
   selectViewerForMediaItem,
 } from '../../shared/mediaUtils';
 import { PowerPointViewer } from './PowerPointViewer';
-import { PdfViewerModal } from './PdfCanvasPage';
+import { PdfWorkspaceModal } from './PdfWorkspaceModal';
 import { OfficialEmbedPlayer, type OfficialEmbedPlayerHandle } from './OfficialEmbedPlayer';
 import { ChurchlyVideoControls } from './ChurchlyVideoControls';
 import { compatibilityBadgeMeta, getProviderCapabilities } from '../../shared/playbackEngine';
-import type { MediaItem, MediaPlaybackTelemetry, UILanguage } from '../../shared/types';
+import type { MediaItem, MediaPlaybackTelemetry, ServicePlaylistItem, UILanguage } from '../../shared/types';
 
 interface UniversalMediaViewerProps {
   item: MediaItem;
@@ -32,7 +32,11 @@ interface UniversalMediaViewerProps {
   onProjectToScreen: (item: MediaItem, slideIndex?: number) => void;
   onPreviewMedia: (item: MediaItem, slideIndex?: number) => void;
   onAddToQueue?: (item: MediaItem) => void;
+  onAddPlaylistCue?: (cue: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) => void;
   onOpenChurchMode: (item: MediaItem, slideIndex?: number) => void;
+  allPdfItems?: MediaItem[];
+  onRefreshLibrary?: () => void;
+  onRefreshPresentation?: () => void;
 }
 
 export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
@@ -42,7 +46,11 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
   onProjectToScreen,
   onPreviewMedia,
   onAddToQueue,
+  onAddPlaylistCue,
   onOpenChurchMode,
+  allPdfItems = [],
+  onRefreshLibrary,
+  onRefreshPresentation,
 }) => {
   const isAr = lang === 'ar';
   const viewerKind = selectViewerForMediaItem(item);
@@ -113,7 +121,7 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
     [item.provider, item.playback_strategy, viewerKind]
   );
 
-  // Delegate PPTX and PDF to Churchly's dedicated full-featured viewers
+  // Delegate PPTX and PDF to Churchly's dedicated full-featured workspaces
   if (viewerKind === 'pptx') {
     return (
       <PowerPointViewer
@@ -122,17 +130,31 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
         onClose={onClose}
         onProjectToScreen={(deck, idx) => onProjectToScreen(deck, idx)}
         onOpenChurchMode={(deck, idx) => onOpenChurchMode(deck, idx)}
+        onPreviewDeck={(deck, idx) => onPreviewMedia(deck, idx)}
+        onAddToQueue={onAddToQueue}
+        onRefreshLibrary={onRefreshLibrary}
       />
     );
   }
 
   if (viewerKind === 'pdf') {
     return (
-      <PdfViewerModal
+      <PdfWorkspaceModal
         item={item}
         lang={lang}
+        allPdfItems={allPdfItems}
         onClose={onClose}
         onProjectToScreen={(pdfItem, pageIdx) => onProjectToScreen(pdfItem, pageIdx)}
+        onPreviewMedia={onPreviewMedia}
+        onAddToQueue={
+          onAddPlaylistCue
+            ? onAddPlaylistCue
+            : onAddToQueue
+            ? () => onAddToQueue(item)
+            : undefined
+        }
+        onRefreshPresentation={onRefreshPresentation}
+        onRefreshLibrary={onRefreshLibrary}
       />
     );
   }
