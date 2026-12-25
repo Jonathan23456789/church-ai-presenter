@@ -32,12 +32,17 @@ function getInitialTheme(): UITheme {
 function applyThemeToDom(theme: UITheme) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  if (theme === 'dark') {
+  const isDark = theme === 'dark';
+  if (isDark) {
     root.classList.add('dark');
     root.style.colorScheme = 'dark';
   } else {
     root.classList.remove('dark');
     root.style.colorScheme = 'light';
+  }
+  const favIcon = document.getElementById('churchly-favicon') as HTMLLinkElement | null;
+  if (favIcon) {
+    favIcon.href = isDark ? '/churchly-icon-dark.png' : '/churchly-icon-light.png';
   }
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
