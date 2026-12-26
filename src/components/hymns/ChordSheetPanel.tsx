@@ -17,7 +17,7 @@ export const ChordProRenderer: React.FC<{
 
   if (!content.trim() || sections.length === 0) {
     return (
-      <div className={`text-xs py-6 text-center ${darkSurface ? 'text-[#8994AA]' : 'text-[var(--text-muted)]'}`}>
+      <div className={`text-xs py-6 text-center ${darkSurface ? 'text-[#8CA4B8]' : 'text-[var(--text-muted)]'}`}>
         {emptyLabel}
       </div>
     );
@@ -34,7 +34,7 @@ export const ChordProRenderer: React.FC<{
             key={`${section.label}-${sIdx}`}
             className={`rounded-xl border p-3.5 ${
               darkSurface
-                ? 'bg-[#101A38] border-[rgba(214,181,109,0.2)]'
+                ? 'bg-[#18232E] border-[rgba(101,213,203,0.22)]'
                 : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)]'
             }`}
           >
@@ -43,10 +43,10 @@ export const ChordProRenderer: React.FC<{
                 className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
                   section.sectionType === 'chorus'
                     ? darkSurface
-                      ? 'bg-[#D6B56D]/20 text-[#D6B56D]'
+                      ? 'bg-[#F2A65A]/20 text-[#F2A65A]'
                       : 'bg-[var(--accent-tint)] text-[var(--accent-ink)]'
                     : darkSurface
-                    ? 'bg-[#1C2B50] text-[#AAB4C9]'
+                    ? 'bg-[#263646] text-[#BDD0DF]'
                     : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hairline)]'
                 }`}
               >
@@ -69,7 +69,7 @@ export const ChordProRenderer: React.FC<{
                           } ${
                             hasChord
                               ? darkSurface
-                                ? 'text-[#D6B56D]'
+                                ? 'text-[#65D5CB]'
                                 : 'text-[var(--accent-ink)]'
                               : 'text-transparent'
                           }`}
@@ -78,7 +78,7 @@ export const ChordProRenderer: React.FC<{
                         </span>
                         <span
                           className={`${compact ? 'text-sm' : 'text-base sm:text-lg'} font-medium whitespace-pre-wrap ${
-                            darkSurface ? 'text-[#F8F7F2]' : 'text-[var(--text-primary)]'
+                            darkSurface ? 'text-[#F2F7FB]' : 'text-[var(--text-primary)]'
                           }`}
                         >
                           {lyricDisplay}

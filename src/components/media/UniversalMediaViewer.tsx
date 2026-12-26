@@ -174,7 +174,7 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
       className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col"
     >
       {/* Top Action Bar */}
-      <header className="px-4 md:px-6 py-3 bg-[#10141C] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+      <header className="px-4 md:px-6 py-3 bg-[#141E28] border-b border-[rgba(101,213,203,0.18)] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -186,10 +186,10 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
           </button>
 
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-white truncate">{item.title}</h2>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 mt-0.5">
+            <h2 className="text-sm font-bold text-[#F2F7FB] truncate">{item.title}</h2>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#BDD0DF] mt-0.5">
               <span className="inline-flex items-center gap-1">
-                {isLocal ? <HardDrive className="w-3 h-3 text-emerald-400" /> : <Globe className="w-3 h-3 text-[#D6B56D]" />}
+                {isLocal ? <HardDrive className="w-3 h-3 text-[#65D5CB]" /> : <Globe className="w-3 h-3 text-[#F2A65A]" />}
                 <span>
                   {isLocal
                     ? isAr ? 'ملف محلي' : 'Local File'

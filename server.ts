@@ -12,7 +12,7 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
-import { closeDb, getDbPath, getDb, replaceDatabaseFile } from './server/db';
+import { checkpointDb, closeDb, getDbPath, getDb, replaceDatabaseFile } from './server/db';
 import {
   addVerseToCollection,
   createVerseCollection,
@@ -334,6 +334,7 @@ import { registerPhase3Routes } from './server/phase3Routes';
 import { ensurePhase2Schema, isQrTokenIdStillActive, validateQrAccessToken } from './server/phase2Service';
 import {
   ensureAutoSessionCookieOnDocument,
+  getSafeRequestBaseUrl,
   getStudioSessionFromRequest,
   isSameOriginOrTrustedLocal,
   parseCookies,
@@ -4082,6 +4083,16 @@ async function startServer() {
   });
 
   app.post('/api/backup/snapshot', (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Valid server-issued studio session required' });
+      return;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token' });
+      return;
+    }
     try {
       const type = req.body?.backupType === 'auto' ? 'auto' : 'manual';
       res.status(201).json(createBackupSnapshot(type));
@@ -4165,11 +4176,8 @@ async function startServer() {
   app.get('/api/remote/info', async (req, res) => {
     const st = getState();
     const lanIp = getLocalLanIp();
-    const hostHeader = req.headers.host || `${lanIp}:3000`;
-    const protocol = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-    const baseUrl = process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL'
-      ? process.env.APP_URL
-      : `${protocol}://${hostHeader}`;
+    const configuredUrl = process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL' ? process.env.APP_URL : '';
+    const baseUrl = configuredUrl || getSafeRequestBaseUrl(req, `${lanIp}:3000`);
     const localWifiUrl = `http://${lanIp}:3000/remote?code=${st.pairingCode}`;
     const activeRemoteUrl = `${baseUrl.replace(/\/$/, '')}/remote?code=${st.pairingCode}`;
     const qrDataUrl = await QRCode.toDataURL(activeRemoteUrl, {
@@ -4189,7 +4197,17 @@ async function startServer() {
     });
   });
 
-  app.post('/api/remote/regenerate', (_req, res) => {
+  app.post('/api/remote/regenerate', (req, res) => {
+    const session = getStudioSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Valid server-issued studio session required' });
+      return;
+    }
+    const csrf = verifyCsrfForMutation(req, session);
+    if (!csrf.ok) {
+      res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token' });
+      return;
+    }
     res.json({ pairingCode: regeneratePairingCode() });
   });
 
@@ -4324,6 +4342,7 @@ async function startServer() {
     },
   });
   registerPhase3Routes(app);
+  checkpointDb();
 
   // Structured JSON error handler for Multer/upload & body-parser errors
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {

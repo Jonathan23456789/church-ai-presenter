@@ -91,6 +91,10 @@ def main() -> None:
 
     conn.commit()
     total_hymns = conn.execute("SELECT COUNT(*) FROM hymns").fetchone()[0]
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except Exception:
+        pass
     conn.close()
     print(f"Hymns imported: {inserted} new (total in DB: {total_hymns})")
 

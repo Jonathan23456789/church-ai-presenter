@@ -66,6 +66,7 @@ import { createSlidingWindowRateLimiter } from './mediaImport/safeNetwork';
 import { broadcastVisualSync, getProjectorSafeState, getSetting, presentCustomSlide } from './presentationState';
 import { checkBroadcastPermission } from './studioService';
 import {
+  getSafeRequestBaseUrl,
   getStudioSessionFromRequest,
   getTrustedClientIp,
   verifyCsrfForMutation,
@@ -99,9 +100,7 @@ function requireOperator(
 }
 
 function getBaseUrl(req: express.Request): string {
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0].trim();
-  return `${proto}://${host}`;
+  return getSafeRequestBaseUrl(req, 'localhost:3000');
 }
 
 export function registerRoadmap52Routes(app: express.Application): void {

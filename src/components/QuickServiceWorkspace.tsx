@@ -247,7 +247,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
               )}
           </div>
 
-          <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10]">
+          <div className="aspect-video w-full rounded-xl overflow-hidden border-2 border-[var(--border-strong)] bg-[var(--bg-monitor)]">
             <SlideCanvas
               slide={currentSlide}
               slideIndex={state.currentSlideIndex}
@@ -331,7 +331,7 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={onSendPreviewLive}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[var(--semantic-success)] text-white hover:opacity-90 rounded-lg whitespace-nowrap cursor-pointer"
+                    className="studio-btn-turquoise inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'بث مباشر' : 'Go Live'}</span>
@@ -342,9 +342,9 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
           </div>
 
           <div
-            className={`aspect-video w-full rounded-xl overflow-hidden border flex items-center justify-center ${
+            className={`aspect-video w-full rounded-xl overflow-hidden border-2 flex items-center justify-center ${
               preview && previewSlide
-                ? 'border-[var(--border-strong)] bg-[#0B0D10]'
+                ? 'border-[var(--accent-turquoise)] bg-[var(--bg-monitor)] shadow-[var(--glow-turquoise)]'
                 : 'border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)]'
             }`}
           >

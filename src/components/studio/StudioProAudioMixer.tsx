@@ -197,7 +197,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
           </div>
 
           <div className="flex flex-col items-center gap-1.5">
-            <div className="relative h-32 w-3.5 rounded-md bg-black/40 border border-[var(--border-hairline)] overflow-hidden flex flex-col justify-end">
+            <div className="relative h-32 w-3.5 rounded-md bg-[var(--bg-monitor)] border border-[var(--border-hairline)] overflow-hidden flex flex-col justify-end">
               <div
                 className="w-full transition-[height] duration-75"
                 style={{
@@ -206,13 +206,13 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                     pct > 86
                       ? 'var(--semantic-danger)'
                       : pct > 66
-                      ? 'var(--semantic-warning)'
-                      : 'var(--semantic-success)',
+                      ? 'var(--accent-orange)'
+                      : 'var(--accent-turquoise)',
                 }}
               />
               {!ch.muted && peakPct > 3 && (
                 <div
-                  className="absolute left-0 right-0 h-0.5 bg-white"
+                  className="absolute left-0 right-0 h-0.5 bg-[#F2F7FB]"
                   style={{ bottom: `${Math.min(98, peakPct)}%` }}
                 />
               )}

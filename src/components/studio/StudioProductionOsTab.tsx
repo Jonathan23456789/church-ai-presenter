@@ -549,7 +549,7 @@ export const StudioProductionOsTab: React.FC<StudioProductionOsTabProps> = ({
 
                 {/* Color Preview Swatch */}
                 <div
-                  className="h-10 rounded-lg border border-[var(--border-hairline)] bg-gradient-to-r from-[#0d1311] via-[#0f513d] to-[#e9e4d3]"
+                  className="h-10 rounded-lg border border-[var(--border-hairline)] bg-gradient-to-r from-[#141E28] via-[#176B87] to-[#65D5CB]"
                   style={{ filter: cam.cssFilter || 'none' }}
                 />
 

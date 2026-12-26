@@ -125,7 +125,7 @@ const DELIVERY_META: Record<DeliveryStatus, { en: string; ar: string; cls: strin
   pending: { en: 'Pending', ar: 'قيد الإرسال', cls: 'text-[var(--accent-brass)]' },
   published: { en: 'Published', ar: 'منشور', cls: 'text-[var(--semantic-live)]' },
   received: { en: 'Received', ar: 'تم الاستلام', cls: 'text-[var(--accent-ink)]' },
-  failed: { en: 'Failed', ar: 'فشل', cls: 'text-[var(--accent-burgundy)]' },
+  failed: { en: 'Failed', ar: 'فشل', cls: 'text-[var(--semantic-danger)]' },
 };
 
 const VISIBILITY_OPTIONS: Array<{ value: NoteVisibility; en: string; ar: string; isPublic?: boolean }> = [
@@ -578,7 +578,7 @@ export const ConnectStageSection: React.FC<{
               type="button"
               data-testid="projector-qr-quick-hide"
               onClick={handleHideFromProjector}
-              className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--accent-burgundy)] text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--semantic-danger-solid)] text-white cursor-pointer"
             >
               <MonitorOff className="w-3.5 h-3.5" />
               <span>{isAr ? 'إخفاء QR من الشاشة' : 'Hide QR Overlay'}</span>
@@ -611,7 +611,7 @@ export const ConnectStageSection: React.FC<{
           role="status"
           className={`px-4 py-2.5 rounded-xl border text-xs font-medium ${
             errorMsg
-              ? 'border-[var(--accent-burgundy)]/40 bg-[var(--accent-burgundy)]/10 text-[var(--accent-burgundy)]'
+              ? 'border-[var(--semantic-danger)]/40 bg-[var(--semantic-danger-solid)]/10 text-[var(--semantic-danger)]'
               : 'border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] text-[var(--accent-ink)]'
           }`}
         >
@@ -747,7 +747,7 @@ export const ConnectStageSection: React.FC<{
         {/* ================================================================ */}
         {activeTab === 'stage' && (
           <div className="space-y-5" data-testid="stage-workspace">
-            <div className="studio-card p-4 flex flex-wrap items-center justify-between gap-3 border-s-4 border-s-[var(--accent-brass)]">
+            <div className="studio-surface rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 border-[color-mix(in_srgb,var(--accent-champagne)_38%,transparent)]">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
                   <ShieldCheck className="w-4 h-4 text-[var(--accent-brass)]" />
@@ -880,7 +880,7 @@ export const ConnectStageSection: React.FC<{
                             type="button"
                             onClick={() => handleDeleteStagePub(pub.id)}
                             aria-label="Delete"
-                            className="p-2 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--accent-burgundy)] cursor-pointer"
+                            className="p-2 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--semantic-danger)] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1109,7 +1109,7 @@ export const ConnectStageSection: React.FC<{
                           type="button"
                           onClick={() => handleDeleteNote(n.id)}
                           aria-label="Delete note"
-                          className="p-2 rounded-lg text-[var(--accent-burgundy)] hover:bg-[var(--bg-surface)] cursor-pointer shrink-0"
+                          className="p-2 rounded-lg text-[var(--semantic-danger)] hover:bg-[var(--bg-surface)] cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1176,7 +1176,7 @@ export const ConnectStageSection: React.FC<{
                       </p>
                     </div>
 
-                    <div className="mx-auto p-3 rounded-2xl bg-[#FAF8F4] border border-[var(--border-hairline)]">
+                    <div className="mx-auto p-3 rounded-2xl bg-white border border-[var(--border-hairline)] shadow-[var(--shadow-sm)]">
                       <img
                         src={item.qrDataUrl}
                         alt={`${item.labelEn} QR Code`}
@@ -1231,7 +1231,7 @@ export const ConnectStageSection: React.FC<{
                           type="button"
                           data-testid={`qr-hide-projector-${item.accessType}`}
                           onClick={handleHideFromProjector}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg bg-[var(--accent-burgundy)] text-white text-xs font-semibold cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg bg-[var(--semantic-danger-solid)] text-white text-xs font-semibold cursor-pointer"
                         >
                           <MonitorOff className="w-3.5 h-3.5" />
                           <span>{isAr ? 'إخفاء' : 'Hide'}</span>
@@ -1260,7 +1260,7 @@ export const ConnectStageSection: React.FC<{
                         type="button"
                         data-testid={`qr-revoke-${item.accessType}`}
                         onClick={() => handleRevokeQr(item)}
-                        className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg border border-[var(--accent-burgundy)]/40 text-[var(--accent-burgundy)] text-xs font-medium hover:bg-[var(--accent-burgundy)]/10 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg border border-[var(--semantic-danger)]/40 text-[var(--semantic-danger)] text-xs font-medium hover:bg-[var(--semantic-danger-solid)]/10 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                         <span>{isAr ? 'إلغاء' : 'Revoke'}</span>
@@ -1300,7 +1300,7 @@ export const ConnectStageSection: React.FC<{
         <AnimatedModal open={Boolean(previewQr)} onClose={() => setPreviewQr(null)} ariaLabel={isAr ? previewQr.labelAr : previewQr.labelEn}>
           <div className="space-y-4 text-center p-5 bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)]">
             <h3 className="text-base font-bold text-[var(--text-primary)]">{isAr ? previewQr.labelAr : previewQr.labelEn}</h3>
-            <div className="mx-auto inline-block p-4 rounded-2xl bg-[#FAF8F4] border border-[var(--border-hairline)]">
+            <div className="mx-auto inline-block p-4 rounded-2xl bg-white border border-[var(--border-hairline)] shadow-[var(--shadow-sm)]">
               <img src={previewQr.qrDataUrl} alt={previewQr.labelEn} className="w-56 h-56 mx-auto" />
             </div>
             <p className="text-xs text-[var(--text-secondary)]">

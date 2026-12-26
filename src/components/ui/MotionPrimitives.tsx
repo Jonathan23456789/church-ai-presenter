@@ -46,7 +46,7 @@ export function AnimatedTabBar<T extends string>({
   return (
     <div
       role="tablist"
-      className={`inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-[var(--shadow-sm)] max-w-full overflow-x-auto no-scrollbar ${className}`}
+      className={`inline-flex flex-nowrap sm:flex-wrap items-center gap-0.5 p-1 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] max-w-full overflow-x-auto no-scrollbar ${className}`}
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
@@ -60,7 +60,7 @@ export function AnimatedTabBar<T extends string>({
             aria-selected={active}
             data-testid={tab.testId}
             onClick={() => onChange(tab.id)}
-            className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? 'text-[var(--accent-primary-fg)] font-semibold'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
@@ -71,7 +71,7 @@ export function AnimatedTabBar<T extends string>({
                 layoutId={layoutId}
                 transition={prefersReduced ? { duration: 0 } : INDICATOR_SPRING}
                 aria-hidden="true"
-                className="absolute inset-0 rounded-lg bg-[var(--accent-primary)] shadow-[var(--shadow-sm)]"
+                className="absolute inset-0 rounded-lg bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-primary-hover)] border border-[color-mix(in_srgb,var(--accent-turquoise)_38%,transparent)] shadow-[var(--shadow-sm)]"
               />
             )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -154,15 +154,15 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={ariaLabel}
-          className={`fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex justify-center p-4 overflow-y-auto ${
+          className={`fixed inset-0 z-50 bg-[#0F1B26]/68 backdrop-blur-xs flex justify-center p-4 overflow-y-auto ${
             alignTop ? 'items-start md:pt-12' : 'items-center'
           }`}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            initial={{ opacity: 0, scale: 0.975, y: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 6 }}
-            transition={{ duration: 0.2, ease: EDITORIAL_EASE }}
+            exit={{ opacity: 0, scale: 0.98, y: 4 }}
+            transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${maxWidthClass} bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] overflow-hidden`}
           >
@@ -210,13 +210,13 @@ export const CollapsiblePanel: React.FC<CollapsiblePanelProps> = ({
   };
 
   return (
-    <div className={`studio-surface rounded-2xl overflow-hidden ${className}`}>
+    <div className={`studio-surface rounded-xl overflow-hidden ${className}`}>
       <button
         type="button"
         data-testid={testId}
         aria-expanded={isOpen}
         onClick={toggle}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 min-h-[46px] text-start hover:bg-[var(--bg-surface-subtle)]/60 transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[42px] text-start hover:bg-[var(--bg-surface-subtle)]/70 transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {Icon && <Icon className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />}
@@ -246,7 +246,7 @@ export const CollapsiblePanel: React.FC<CollapsiblePanelProps> = ({
             transition={{ duration: prefersReduced ? 0 : 0.18, ease: EDITORIAL_EASE }}
             className="overflow-hidden border-t border-[var(--border-hairline)]"
           >
-            <div className="p-4">{children}</div>
+            <div className="p-3.5">{children}</div>
           </motion.div>
         )}
       </AnimatePresence>

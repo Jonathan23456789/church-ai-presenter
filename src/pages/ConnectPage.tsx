@@ -20,6 +20,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { ChurchlyAppIcon } from '../components/ui/ChurchlyAppIcon';
 
 type ConnectTab = 'home' | 'events' | 'media' | 'notifications' | 'profile';
 
@@ -325,14 +326,16 @@ export const ConnectPage: React.FC = () => {
       {/* Header */}
       <header className="sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-4 py-3">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--accent-ink)]" />
-              {feed?.churchName || 'Churchly Connect'}
-            </h1>
-            <p className="text-[11px] text-[var(--text-secondary)]">
-              {isAr ? 'رفيق الجماعة — أخبار الكنيسة والمواعيد والعظات' : 'Congregation Companion — News, Services & Resources'}
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ChurchlyAppIcon size={30} />
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">
+                {feed?.churchName || 'Churchly Connect'}
+              </h1>
+              <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                {isAr ? 'رفيق الجماعة — أخبار الكنيسة والمواعيد والعظات' : 'Congregation Companion — News, Services & Resources'}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <span
@@ -367,7 +370,7 @@ export const ConnectPage: React.FC = () => {
       {/* Main Content */}
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 pb-24 space-y-5">
         {qrBanner && (
-          <div data-testid="connect-qr-warning" className="rounded-xl border border-[var(--accent-burgundy)]/40 bg-[var(--accent-burgundy)]/10 px-4 py-3 text-xs text-[var(--accent-burgundy)]">
+          <div data-testid="connect-qr-warning" className="rounded-xl border border-[color-mix(in_srgb,var(--semantic-danger)_38%,transparent)] bg-[color-mix(in_srgb,var(--semantic-danger)_10%,transparent)] px-4 py-3 text-xs text-[var(--semantic-danger)]">
             {qrBanner}
           </div>
         )}
@@ -495,7 +498,7 @@ export const ConnectPage: React.FC = () => {
                   data-testid="connect-qa-status"
                   className={`text-xs font-medium ${
                     qaStatus === 'failed'
-                      ? 'text-[var(--accent-burgundy)]'
+                      ? 'text-[var(--semantic-danger)]'
                       : qaStatus === 'received'
                       ? 'text-[var(--semantic-live)]'
                       : 'text-[var(--text-muted)]'

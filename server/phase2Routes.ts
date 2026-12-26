@@ -5,6 +5,7 @@
 
 import type express from 'express';
 import {
+  getSafeRequestBaseUrl,
   getStudioSessionFromRequest,
   getTrustedClientIp,
   verifyCsrfForMutation,
@@ -52,11 +53,7 @@ import {
 import type { DeliveryStatus, NoteVisibility, QrAccessType } from '../src/shared/types';
 
 function getBaseUrl(req: express.Request): string {
-  const fwdProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-  const proto = fwdProto === 'https' ? 'https' : req.protocol || 'http';
-  const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
-  const host = fwdHost || req.get('host') || 'localhost:3000';
-  return `${proto}://${host}`;
+  return getSafeRequestBaseUrl(req, 'localhost:3000');
 }
 
 function requireStudioRead(req: express.Request, res: express.Response): boolean {

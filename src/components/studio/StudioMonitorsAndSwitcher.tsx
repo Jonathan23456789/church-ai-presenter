@@ -299,9 +299,9 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               type="button"
               data-testid="studio-monitor-view-preview"
               onClick={() => setMonitorMode('preview')}
-              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 monitorMode === 'preview'
-                  ? 'bg-[var(--accent-secondary-solid)] text-white shadow-[var(--shadow-sm)]'
+                  ? 'studio-btn-turquoise shadow-[var(--shadow-sm)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -311,7 +311,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               type="button"
               data-testid="studio-monitor-view-program"
               onClick={() => setMonitorMode('program')}
-              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 monitorMode === 'program'
                   ? 'bg-[var(--semantic-live-solid)] text-white shadow-[var(--shadow-sm)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -323,9 +323,9 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               type="button"
               data-testid="studio-monitor-view-dual"
               onClick={() => setMonitorMode('dual')}
-              className={`hidden xl:inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              className={`hidden lg:inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 monitorMode === 'dual'
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] shadow-[var(--shadow-sm)]'
+                  ? 'studio-btn-primary shadow-[var(--shadow-sm)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -346,7 +346,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
           <span className="text-[var(--border-strong)] hidden sm:inline">|</span>
 
           <div className="inline-flex items-center gap-1.5">
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-secondary-solid)] text-white">
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-turquoise)] text-[#0E202B]">
               PVW
             </span>
             <span className="font-semibold text-[var(--text-secondary)] truncate max-w-[140px]" data-testid="status-pvw-scene-name">
@@ -355,12 +355,12 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
           </div>
 
           {transitionInProgress && (
-            <span className="px-1.5 py-0.5 rounded bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] text-[10px] font-bold">
+            <span className="px-2 py-0.5 rounded bg-[var(--accent-orange)] text-[#122330] text-[10px] font-bold">
               {isAr ? 'جاري الانتقال' : 'TRANSITIONING'}
             </span>
           )}
           {fadeToBlackActive && (
-            <span className="px-1.5 py-0.5 rounded bg-black text-[var(--semantic-danger)] border border-[var(--semantic-danger)] text-[10px] font-bold">
+            <span className="px-1.5 py-0.5 rounded bg-[var(--bg-monitor)] text-[var(--semantic-danger)] border border-[var(--semantic-danger)] text-[10px] font-bold">
               FTB
             </span>
           )}
@@ -369,12 +369,17 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
         <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg studio-well">
             <Volume2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-            <div className="w-14 h-1.5 rounded-full bg-black/35 overflow-hidden">
+            <div className="w-14 h-1.5 rounded-full bg-[var(--bg-monitor)] overflow-hidden">
               <div
                 className="h-full transition-[width] duration-75"
                 style={{
                   width: `${masterVuPct}%`,
-                  background: masterVuPct > 85 ? 'var(--semantic-danger)' : 'var(--semantic-success)',
+                  background:
+                    masterVuPct > 85
+                      ? 'var(--semantic-danger)'
+                      : masterVuPct > 65
+                      ? 'var(--accent-orange)'
+                      : 'var(--accent-turquoise)',
                 }}
               />
             </div>
@@ -403,7 +408,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
           <div className={monitorMode === 'program' ? 'hidden' : 'space-y-2.5'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-secondary)] shrink-0" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-turquoise)] shrink-0" />
                 <h3 className="text-xs font-bold tracking-wide uppercase text-[var(--text-primary)] whitespace-nowrap">
                   {isAr ? 'المعاينة (PVW)' : 'Preview (PVW)'}
                 </h3>
@@ -415,7 +420,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                 data-testid="studio-toggle-safe-area"
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                   safeAreaOverlay
-                    ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] border border-[var(--accent-primary)]'
+                    ? 'bg-[var(--accent-secondary-tint)] text-[var(--accent-ink)] border border-[var(--accent-turquoise)]'
                     : 'studio-btn-secondary'
                 }`}
               >
@@ -423,7 +428,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                 <span>{isAr ? 'شبكة الأمان' : 'Safe Area'}</span>
               </button>
             </div>
-            <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black border-2 border-[var(--accent-secondary)]/75 shadow-[var(--shadow-sm)]">
+            <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-[var(--bg-monitor)] border-2 border-[var(--accent-turquoise)]/85 shadow-[var(--glow-turquoise)]">
               <canvas
                 ref={previewCanvasRef}
                 width={960}
@@ -456,7 +461,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                   data-testid="studio-program-protect-toggle"
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer ${
                     previewProgramSettings.confirmProgramSwitch
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                      ? 'studio-btn-orange'
                       : 'studio-btn-secondary'
                   }`}
                 >
@@ -478,7 +483,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
             </div>
 
             <div
-              className={`relative aspect-video w-full rounded-xl overflow-hidden bg-black border-2 shadow-[var(--shadow-sm)] ${
+              className={`relative aspect-video w-full rounded-xl overflow-hidden bg-[var(--bg-monitor)] border-2 shadow-[var(--shadow-panel)] ${
                 isLiveStreaming ? 'border-[var(--semantic-live)]' : 'border-[var(--border-strong)]'
               }`}
             >
@@ -494,7 +499,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
         </div>
 
         {/* Always-accessible Quick Preview Source Cue Strip */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border-hairline)]">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-hairline)]">
           <span className="text-[11px] font-bold text-[var(--text-muted)] px-1">
             {isAr ? 'تجهيز المعاينة (PVW):' : 'Cue to Preview:'}
           </span>
@@ -509,7 +514,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                 onClick={() => onSelectPreviewSource(opt.id)}
                 className={`px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer ${
                   isActive
-                    ? 'bg-[var(--accent-secondary-solid)] text-white'
+                    ? 'studio-btn-turquoise'
                     : 'studio-btn-secondary'
                 }`}
               >
@@ -574,8 +579,8 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
               data-testid="studio-ftb-btn"
               className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl font-extrabold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
                 fadeToBlackActive
-                  ? 'bg-black text-[var(--semantic-danger)] border-2 border-[var(--semantic-danger)]'
-                  : 'bg-[var(--semantic-danger)]/12 text-[var(--semantic-danger)] border border-[var(--semantic-danger)]/40'
+                  ? 'bg-[var(--bg-monitor)] text-[var(--semantic-danger)] border-2 border-[var(--semantic-danger)]'
+                  : 'bg-[var(--semantic-danger)]/12 text-[var(--semantic-danger)] border border-[var(--semantic-danger)]/40 hover:bg-[var(--semantic-danger)]/20'
               }`}
             >
               <span>{fadeToBlackActive ? (isAr ? 'إلغاء FTB' : 'RESTORE FTB') : 'FTB'}</span>
@@ -826,8 +831,8 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                   isProgram
                     ? 'bg-[var(--semantic-live)]/8 border-[var(--semantic-live)] shadow-[var(--shadow-sm)]'
                     : isPreview
-                    ? 'bg-[var(--accent-secondary)]/10 border-[var(--accent-secondary)] shadow-[var(--shadow-sm)]'
-                    : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                    ? 'bg-[var(--accent-turquoise)]/10 border-[var(--accent-turquoise)] shadow-[var(--glow-turquoise)]'
+                    : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] studio-card-hover'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -852,7 +857,7 @@ export const StudioMonitorsAndSwitcher: React.FC<StudioMonitorsAndSwitcherProps>
                       </span>
                     )}
                     {isPreview && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-secondary-solid)] text-white">
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-turquoise)] text-[#0E202B]">
                         PVW
                       </span>
                     )}

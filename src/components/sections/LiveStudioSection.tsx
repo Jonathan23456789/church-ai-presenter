@@ -1848,7 +1848,7 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
       {/* Top Studio Master Bar */}
       <header className="studio-surface rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] flex items-center justify-center shrink-0 shadow-[var(--shadow-sm)]">
+          <div className="w-10 h-10 rounded-xl studio-btn-primary flex items-center justify-center shrink-0">
             <Radio className="w-5 h-5" />
           </div>
           <div className="min-w-0 flex-1">
@@ -1858,7 +1858,11 @@ export const LiveStudioSection: React.FC<LiveStudioSectionProps> = ({
               </h2>
               <span
                 data-testid="studio-air-status-badge"
-                className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]"
+                className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-md border ${
+                  isStreaming
+                    ? 'bg-[var(--semantic-live)]/12 border-[var(--semantic-live)]/35 text-[var(--semantic-live)]'
+                    : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                }`}
               >
                 <LiveBeacon active={isStreaming} />
                 <span>{isStreaming ? (isAr ? 'على الهواء' : 'ON AIR') : isAr ? 'جاهز' : 'STANDBY'}</span>

@@ -304,16 +304,16 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                 setDraggedTileId(null);
               }}
               data-testid={`multiview-tile-${tile.sourceId}`}
-              className={`rounded-xl overflow-hidden border-2 bg-black transition-all flex flex-col ${
+              className={`rounded-xl overflow-hidden border-2 bg-[var(--bg-monitor)] transition-all flex flex-col ${
                 inProgram
                   ? 'border-[var(--semantic-live)] shadow-[0_0_0_1px_var(--semantic-live)]'
                   : inPreview
-                  ? 'border-[var(--accent-secondary)] shadow-[0_0_0_1px_var(--accent-secondary)]'
+                  ? 'border-[var(--accent-turquoise)] shadow-[var(--glow-turquoise)]'
                   : 'border-[var(--border-strong)] hover:border-[var(--accent-primary)]'
               }`}
             >
               {/* Video Tile Canvas */}
-              <div className="relative aspect-video w-full bg-black group">
+              <div className="relative aspect-video w-full bg-[var(--bg-monitor)] group">
                 <canvas
                   ref={(el) => {
                     if (el) tileCanvasRefs.current.set(tile.id, el);
@@ -328,7 +328,7 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                 {config.showLabels && (
                   <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1.5 pointer-events-none">
                     <div className="flex items-center gap-1">
-                      <span className="text-[10px] font-mono-tabular font-bold px-1.5 py-0.5 rounded bg-black/75 text-white/85">
+                      <span className="text-[10px] font-mono-tabular font-bold px-1.5 py-0.5 rounded bg-[#0F1B26]/80 text-white/90">
                         #{idx + 1}
                       </span>
                       {inProgram ? (
@@ -336,22 +336,22 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                           PROGRAM
                         </span>
                       ) : inPreview ? (
-                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[var(--accent-secondary-solid)] text-white">
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[var(--accent-turquoise)] text-[#0E202B]">
                           PREVIEW
                         </span>
                       ) : isConnected ? (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--semantic-success)]/85 text-white">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent-primary)] text-white">
                           {isAr ? 'متصل' : 'CONNECTED'}
                         </span>
                       ) : (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/75 text-white/65">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#0F1B26]/80 text-white/70">
                           {isAr ? 'لا توجد إشارة' : 'NO SIGNAL'}
                         </span>
                       )}
                     </div>
 
                     {config.showResolutionBadges && (
-                      <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-black/75 text-white/80">
+                      <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[#0F1B26]/80 text-white/85">
                         {encoderResolution} · {encoderFps}fps
                       </span>
                     )}
@@ -365,7 +365,7 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                       type="button"
                       data-testid={`multiview-send-pvw-${tile.sourceId}`}
                       onClick={() => onSendSourceToPreview(tile.sourceId)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--accent-secondary-solid)] text-white text-[10px] font-bold shadow cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md studio-btn-turquoise text-[10px] font-bold shadow cursor-pointer"
                     >
                       <Radio className="w-3 h-3" />
                       <span>{isAr ? 'للمعاينة PVW' : 'Preview'}</span>
@@ -417,12 +417,17 @@ export const StudioMultiviewTab: React.FC<StudioMultiviewTabProps> = ({
                   </div>
 
                   {config.showAudioMeters && (
-                    <div className="w-14 h-1.5 rounded-full bg-black/30 overflow-hidden shrink-0">
+                    <div className="w-14 h-1.5 rounded-full bg-[var(--bg-monitor)] overflow-hidden shrink-0">
                       <div
                         className="h-full transition-[width] duration-100"
                         style={{
                           width: `${vuPct}%`,
-                          background: vuPct > 85 ? 'var(--semantic-danger)' : 'var(--semantic-success)',
+                          background:
+                            vuPct > 85
+                              ? 'var(--semantic-danger)'
+                              : vuPct > 65
+                              ? 'var(--accent-orange)'
+                              : 'var(--accent-turquoise)',
                         }}
                       />
                     </div>

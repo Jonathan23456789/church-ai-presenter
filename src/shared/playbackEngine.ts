@@ -842,12 +842,12 @@ export function compatibilityBadgeMeta(
     case 'READY_TO_IMPORT':
       return {
         label: isAr ? 'جاهز للاستيراد' : 'Ready to Import',
-        toneClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30',
+        toneClass: 'bg-[var(--accent-secondary-tint)] text-[var(--accent-secondary)] border-[var(--accent-turquoise)]/35',
       };
     case 'READY_TO_EMBED':
       return {
         label: isAr ? 'جاهز للتشغيل' : 'Ready to Play',
-        toneClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30',
+        toneClass: 'bg-[var(--accent-secondary-tint)] text-[var(--accent-secondary)] border-[var(--accent-turquoise)]/35',
       };
     case 'AUTHENTICATION_REQUIRED':
       return {

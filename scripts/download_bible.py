@@ -458,6 +458,10 @@ def main() -> None:
     )
 
     conn.commit()
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except Exception:
+        pass
     conn.close()
 
     print(f"SVD imported: books={svd_counts[0]}, chapters={svd_counts[1]}, verses={svd_counts[2]}")

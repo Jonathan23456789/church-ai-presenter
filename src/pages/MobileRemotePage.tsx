@@ -26,6 +26,7 @@ import { usePresentationSync } from '../hooks/usePresentationSync';
 import { useUITheme } from '../context/ThemeContext';
 import { AnimatedTabBar } from '../components/ui/MotionPrimitives';
 import { UnifiedDeviceBar } from '../components/UnifiedDeviceBar';
+import { ChurchlyAppIcon } from '../components/ui/ChurchlyAppIcon';
 import { formatDurationClock } from '../shared/mediaUtils';
 import type { BibleVerse, Hymn } from '../shared/types';
 
@@ -119,7 +120,10 @@ export const MobileRemotePage: React.FC = () => {
           className="w-full max-w-sm studio-surface rounded-2xl p-6 space-y-4"
         >
           <div className="flex items-center justify-between">
-            <h1 className="text-lg font-bold">Churchly — Remote</h1>
+            <div className="flex items-center gap-2.5">
+              <ChurchlyAppIcon size={32} />
+              <h1 className="text-base font-bold tracking-tight">Churchly — Remote</h1>
+            </div>
             <button
               type="button"
               onClick={toggleTheme}

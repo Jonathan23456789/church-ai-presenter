@@ -40,7 +40,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       <div
         aria-live="polite"
         aria-atomic="true"
-        className="fixed bottom-4 end-4 z-[70] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
+        className="fixed bottom-18 lg:bottom-4 end-4 z-[70] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
       >
         <AnimatePresence initial={false}>
           {toasts.map((toast) => {
@@ -56,18 +56,26 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 : toast.variant === 'warning'
                 ? 'text-[var(--semantic-warning)]'
                 : toast.variant === 'info'
-                ? 'text-[var(--accent-secondary)]'
-                : 'text-[var(--semantic-success)]';
+                ? 'text-[var(--semantic-info)]'
+                : 'text-[var(--accent-secondary)]';
+            const borderStripe =
+              toast.variant === 'error'
+                ? 'border-s-[var(--semantic-danger)]'
+                : toast.variant === 'warning'
+                ? 'border-s-[var(--accent-orange)]'
+                : toast.variant === 'info'
+                ? 'border-s-[var(--accent-primary)]'
+                : 'border-s-[var(--accent-turquoise)]';
 
             return (
               <motion.div
                 key={toast.id}
                 layout
-                initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                initial={{ opacity: 0, y: 12, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-modal)] text-xs text-[var(--text-primary)]"
+                exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className={`pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] border-s-[3px] ${borderStripe} shadow-[var(--shadow-modal)] text-xs text-[var(--text-primary)]`}
                 role="status"
               >
                 <Icon className={`w-4 h-4 shrink-0 ${accentColor}`} />
@@ -76,7 +84,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   type="button"
                   onClick={() => dismiss(toast.id)}
                   aria-label="Dismiss notification"
-                  className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors"
+                  className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

@@ -4,6 +4,18 @@ export type UITheme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'churchly_ui_theme';
 
+const DARK_FAVICON_URI =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#202D3A"/><path d="M44 20.5A18 18 0 1 0 44 43.5" fill="none" stroke="#65D5CB" stroke-width="8" stroke-linecap="round"/><circle cx="45" cy="32" r="4.2" fill="#F2A65A"/></svg>'
+  );
+
+const LIGHT_FAVICON_URI =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#F7F9FC"/><path d="M44 20.5A18 18 0 1 0 44 43.5" fill="none" stroke="#176B87" stroke-width="8" stroke-linecap="round"/><circle cx="45" cy="32" r="4.2" fill="#20B8B0"/></svg>'
+  );
+
 interface ThemeContextValue {
   theme: UITheme;
   isDark: boolean;
@@ -40,10 +52,18 @@ function applyThemeToDom(theme: UITheme) {
     root.classList.remove('dark');
     root.style.colorScheme = 'light';
   }
+
+  const themeMeta = document.getElementById('churchly-theme-color');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', isDark ? '#202D3A' : '#F7F9FC');
+  }
+
   const favIcon = document.getElementById('churchly-favicon') as HTMLLinkElement | null;
   if (favIcon) {
-    favIcon.href = isDark ? '/churchly-icon-dark.png' : '/churchly-icon-light.png';
+    favIcon.setAttribute('type', 'image/svg+xml');
+    favIcon.href = isDark ? DARK_FAVICON_URI : LIGHT_FAVICON_URI;
   }
+
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {

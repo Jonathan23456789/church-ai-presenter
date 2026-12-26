@@ -739,13 +739,13 @@ export function renderLowerThirdOverlay(
     const gx = Math.cos(rad) * boxW;
     const gy = Math.sin(rad) * boxH;
     const grad = ctx.createLinearGradient(0, 0, gx, gy);
-    grad.addColorStop(0, graphic.backgroundColor || '#101A28');
-    grad.addColorStop(1, graphic.gradientColorTo || '#135E4C');
+    grad.addColorStop(0, graphic.backgroundColor || '#12536C');
+    grad.addColorStop(1, graphic.gradientColorTo || '#176B87');
     ctx.fillStyle = grad;
   } else if (graphic.backgroundType === 'glass') {
-    ctx.fillStyle = graphic.backgroundColor || '#101A28';
+    ctx.fillStyle = graphic.backgroundColor || '#12536C';
   } else {
-    ctx.fillStyle = graphic.backgroundColor || '#101A28';
+    ctx.fillStyle = graphic.backgroundColor || '#12536C';
   }
   ctx.save();
   ctx.globalAlpha = alpha * Math.max(0.15, Math.min(1, graphic.backgroundOpacity));

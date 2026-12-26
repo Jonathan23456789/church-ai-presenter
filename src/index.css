@@ -1,95 +1,147 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ============================================================================
+   CHURCHLY DESIGN SYSTEM — OCEAN LUXURY Broadcast & Sanctuary Identity
+   Palette: Ocean Blue (#176B87) · Deep Ocean (#12536C) · Turquoise (#20B8B0)
+            Soft Aqua (#65D5CB) · Warm Orange (#F2A65A)
+            Light Canvas (#F7F9FC) · Deep Blue Charcoal (#202D3A)
+   ============================================================================ */
+
 :root {
-  /* Soft Ivory & Warm Neutral Surfaces */
-  --bg-canvas: #F6F3EB;
-  --bg-surface: #FFFDF8;
-  --bg-surface-subtle: #ECE8DC;
-  --bg-surface-hover: #E3DEC9;
-  --border-hairline: #D8D2C2;
-  --border-subtle: #D8D2C2;
-  --border-strong: #BEB69F;
-
-  /* Forest Charcoal Typography */
-  --text-primary: #18201B;
-  --text-secondary: #434E45;
-  --text-muted: #586359;
-
-  /* Luxury Emerald Primary Accent */
-  --accent-primary: #0F513D;
-  --accent-primary-hover: #0A3C2D;
-  --accent-primary-fg: #FFFFFF;
-  --accent-ink: #0F513D;
-  --accent-tint: #E2EFEA;
-
-  /* Warm Olive Secondary Accent */
-  --accent-secondary: #566135;
-  --accent-secondary-solid: #4E5830;
-  --accent-secondary-tint: #EBEFDE;
-  --accent-sanctuary: #836426;
-
-  /* Muted Burgundy Live & Semantic Accents */
-  --semantic-live: #7E2438;
-  --semantic-live-solid: #7A2034;
-  --semantic-success: #166547;
-  --semantic-warning: #925610;
-  --semantic-danger: #8D2337;
-  --semantic-danger-solid: #7A2034;
-
-  --shadow-sm: 0 1px 2px rgba(24, 32, 27, 0.06);
-  --shadow-modal: 0 22px 52px -12px rgba(24, 32, 27, 0.18);
+  /* Motion & Layout Tokens */
   --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-ocean: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 140ms;
+  --motion-panel: 200ms;
+  --motion-page: 240ms;
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+  --radius-modal: 1rem;
+
+  /* Light Mode — Crisp Coastal White & Ocean Slate Studio */
+  --bg-canvas: #F7F9FC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #EDF3F8;
+  --bg-surface-hover: #E2ECF4;
+  --bg-monitor: #111C26;
+
+  --border-hairline: rgba(23, 107, 135, 0.14);
+  --border-subtle: rgba(23, 107, 135, 0.14);
+  --border-strong: rgba(23, 107, 135, 0.30);
+
+  /* Typography Ink */
+  --text-primary: #122330;
+  --text-secondary: #3D5567;
+  --text-muted: #4A6274;
+
+  /* Brand Identity — Primary Ocean Blue & Vibrant Turquoise */
+  --accent-primary: #176B87;
+  --accent-primary-hover: #12536C;
+  --accent-primary-fg: #F7F9FC;
+  --accent-ink: #12536C;
+  --accent-tint: rgba(23, 107, 135, 0.10);
+
+  --accent-turquoise: #20B8B0;
+  --accent-aqua: #65D5CB;
+  --accent-orange: #F2A65A;
+  --accent-orange-ink: #A64F0E;
+
+  /* Ink-safe secondary & accent aliases for text/icon bindings */
+  --accent-secondary: #0B6E6A;
+  --accent-secondary-solid: #20B8B0;
+  --accent-secondary-tint: rgba(32, 184, 176, 0.14);
+
+  --accent-sanctuary: #A64F0E;
+  --accent-champagne: #A64F0E;
+  --accent-gold: #F2A65A;
+  --accent-brass: #176B87;
+  --accent-soft: rgba(32, 184, 176, 0.12);
+
+  /* Semantic Colors (Broadcast Coral / Ocean Teal / Warm Amber — zero pink) */
+  --semantic-live: #B32820;
+  --semantic-live-solid: #B32820;
+  --semantic-success: #0B6E6A;
+  --semantic-warning: #A64F0E;
+  --semantic-danger: #B32820;
+  --semantic-danger-solid: #B32820;
+  --semantic-info: #176B87;
+
+  /* Elevation — Ocean-Tinted Shadows */
+  --shadow-sm: 0 1px 2px rgba(18, 83, 108, 0.06);
+  --shadow-panel: 0 6px 20px -4px rgba(18, 83, 108, 0.10), 0 1px 3px rgba(18, 83, 108, 0.05);
+  --shadow-modal: 0 24px 52px -12px rgba(18, 83, 108, 0.22);
+  --glow-turquoise: 0 0 0 1px rgba(32, 184, 176, 0.35), 0 8px 24px -6px rgba(32, 184, 176, 0.20);
 }
 
 .dark {
-  /* Deep Emerald Obsidian Surfaces */
-  --bg-canvas: #0D1311;
-  --bg-surface: #141D19;
-  --bg-surface-subtle: #1B2722;
-  --bg-surface-hover: #24332C;
-  --border-hairline: #2B3B34;
-  --border-subtle: #2B3B34;
-  --border-strong: #3F544A;
+  /* Dark Mode — Deep Blue Charcoal Broadcast Control Room */
+  --bg-canvas: #202D3A;
+  --bg-surface: #263646;
+  --bg-surface-subtle: #2E4154;
+  --bg-surface-hover: #364D63;
+  --bg-monitor: #141E28;
 
-  /* Soft Ivory Typography */
-  --text-primary: #F4F1E8;
-  --text-secondary: #C4CBC1;
-  --text-muted: #94A094;
+  --border-hairline: rgba(101, 213, 203, 0.16);
+  --border-subtle: rgba(101, 213, 203, 0.16);
+  --border-strong: rgba(101, 213, 203, 0.34);
 
-  /* Luxury Emerald Primary Accent */
-  --accent-primary: #176D52;
-  --accent-primary-hover: #125842;
-  --accent-primary-fg: #FAF8F2;
-  --accent-ink: #6AC8A6;
-  --accent-tint: #163128;
+  /* Typography Ink — Crisp Ice White & Ocean Mist */
+  --text-primary: #F2F7FB;
+  --text-secondary: #C5D6E4;
+  --text-muted: #9CB4C8;
 
-  /* Warm Olive Secondary Accent */
-  --accent-secondary: #AEB979;
-  --accent-secondary-solid: #556134;
-  --accent-secondary-tint: #252B1B;
-  --accent-sanctuary: #D1B26D;
+  /* Brand Identity — Ocean Blue, Vibrant Turquoise & Soft Aqua */
+  --accent-primary: #176B87;
+  --accent-primary-hover: #1D82A4;
+  --accent-primary-fg: #F7F9FC;
+  --accent-ink: #65D5CB;
+  --accent-tint: rgba(23, 107, 135, 0.34);
 
-  /* Muted Burgundy Live & Semantic Accents */
-  --semantic-live: #E07A8E;
-  --semantic-live-solid: #7E2438;
-  --semantic-success: #4CC393;
-  --semantic-warning: #E5A94C;
-  --semantic-danger: #E07A8E;
-  --semantic-danger-solid: #7E2438;
+  --accent-turquoise: #20B8B0;
+  --accent-aqua: #65D5CB;
+  --accent-orange: #F2A65A;
+  --accent-orange-ink: #F2A65A;
 
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.36);
-  --shadow-modal: 0 24px 60px -12px rgba(0, 0, 0, 0.7);
+  --accent-secondary: #65D5CB;
+  --accent-secondary-solid: #20B8B0;
+  --accent-secondary-tint: rgba(32, 184, 176, 0.18);
+
+  --accent-sanctuary: #F2A65A;
+  --accent-champagne: #F2A65A;
+  --accent-gold: #F2A65A;
+  --accent-brass: #65D5CB;
+  --accent-soft: rgba(32, 184, 176, 0.18);
+
+  /* Semantic Colors (Broadcast Coral / Soft Aqua / Warm Orange) */
+  --semantic-live: #FFA69E;
+  --semantic-live-solid: #C9382D;
+  --semantic-success: #65D5CB;
+  --semantic-warning: #F2A65A;
+  --semantic-danger: #FFA69E;
+  --semantic-danger-solid: #C9382D;
+  --semantic-info: #65D5CB;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 3px rgba(10, 18, 26, 0.30);
+  --shadow-panel: 0 8px 24px -4px rgba(10, 18, 26, 0.38);
+  --shadow-modal: 0 28px 64px -12px rgba(8, 15, 22, 0.68);
+  --glow-turquoise: 0 0 0 1px rgba(101, 213, 203, 0.35), 0 8px 26px -6px rgba(32, 184, 176, 0.28);
 }
 
 @layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    transition: background-color 200ms var(--ease-editorial), color 200ms var(--ease-editorial);
+    transition: background-color var(--motion-panel) var(--ease-ocean), color var(--motion-panel) var(--ease-ocean);
   }
 
   html[dir="rtl"] body {
@@ -114,7 +166,7 @@
   }
 
   ::selection {
-    background-color: color-mix(in srgb, var(--accent-primary) 24%, transparent);
+    background-color: color-mix(in srgb, var(--accent-turquoise) 30%, transparent);
     color: var(--text-primary);
   }
 
@@ -123,24 +175,24 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid var(--accent-ink);
+    outline: 2px solid var(--accent-turquoise);
     outline-offset: 2px;
   }
 
-  /* Custom Editorial Scrollbar */
+  /* Refined Ocean Luxury Scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
   ::-webkit-scrollbar-track {
-    background: var(--bg-canvas);
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
     background: var(--border-strong);
-    border-radius: 3px;
+    border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--accent-primary);
+    background: var(--accent-turquoise);
   }
 }
 
@@ -179,11 +231,20 @@
   min-width: 44px;
 }
 
-/* Reusable Sanctuary Studio Surface Utilities */
+/* ============================================================================
+   REUSABLE CHURCHLY OCEAN LUXURY COMPONENT PRIMITIVES
+   ============================================================================ */
+
 .studio-surface {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   box-shadow: var(--shadow-sm);
+}
+
+.studio-surface-elevated {
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-panel);
 }
 
 .studio-well {
@@ -191,11 +252,41 @@
   border: 1px solid var(--border-hairline);
 }
 
+.studio-monitor-frame {
+  background-color: var(--bg-monitor);
+  border: 1px solid var(--border-hairline);
+}
+
+.studio-card-hover {
+  transition: transform var(--motion-fast) var(--ease-ocean), border-color var(--motion-fast) var(--ease-ocean), box-shadow var(--motion-fast) var(--ease-ocean), background-color var(--motion-fast) var(--ease-ocean);
+}
+.studio-card-hover:hover {
+  border-color: color-mix(in srgb, var(--accent-turquoise) 45%, var(--border-strong));
+  box-shadow: var(--shadow-panel);
+}
+
+.studio-divider {
+  border-color: var(--border-hairline);
+}
+
+.studio-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.35rem;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 0.3rem;
+}
+
 .studio-input {
   background-color: var(--bg-surface-subtle);
   border: 1px solid var(--border-hairline);
   color: var(--text-primary);
-  transition: border-color 140ms var(--ease-editorial), background-color 140ms var(--ease-editorial);
+  transition: border-color var(--motion-fast) var(--ease-ocean), background-color var(--motion-fast) var(--ease-ocean), box-shadow var(--motion-fast) var(--ease-ocean);
 }
 .studio-input::placeholder {
   color: var(--text-muted);
@@ -205,34 +296,71 @@
 }
 .studio-input:focus {
   outline: none;
-  border-color: var(--accent-primary);
+  border-color: var(--accent-turquoise);
   background-color: var(--bg-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-turquoise) 16%, transparent);
 }
 
 .studio-btn-primary {
-  background-color: var(--accent-primary);
+  background: linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-primary-hover) 100%);
   color: var(--accent-primary-fg);
-  transition: background-color 140ms var(--ease-editorial), transform 110ms var(--ease-editorial);
+  border: 1px solid color-mix(in srgb, var(--accent-aqua) 28%, transparent);
+  box-shadow: 0 2px 8px -2px rgba(23, 107, 135, 0.36);
+  transition: filter var(--motion-fast) var(--ease-ocean), border-color var(--motion-fast) var(--ease-ocean), box-shadow var(--motion-fast) var(--ease-ocean), transform 110ms var(--ease-ocean);
 }
 .studio-btn-primary:hover:not(:disabled) {
-  background-color: var(--accent-primary-hover);
+  filter: brightness(1.07);
+  border-color: color-mix(in srgb, var(--accent-aqua) 50%, transparent);
+  box-shadow: 0 4px 14px -2px rgba(32, 184, 176, 0.30);
 }
 .studio-btn-primary:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: scale(0.98);
+}
+
+.studio-btn-turquoise {
+  background: linear-gradient(135deg, #20B8B0 0%, #176B87 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(101, 213, 203, 0.42);
+  box-shadow: 0 3px 12px -2px rgba(32, 184, 176, 0.36);
+  transition: filter var(--motion-fast) var(--ease-ocean), box-shadow var(--motion-fast) var(--ease-ocean), transform 110ms var(--ease-ocean);
+}
+.studio-btn-turquoise:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow: 0 6px 18px -2px rgba(32, 184, 176, 0.44);
+}
+.studio-btn-turquoise:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .studio-btn-secondary {
   background-color: var(--bg-surface-subtle);
   color: var(--text-primary);
   border: 1px solid var(--border-hairline);
-  transition: background-color 140ms var(--ease-editorial), border-color 140ms var(--ease-editorial), transform 110ms var(--ease-editorial);
+  transition: background-color var(--motion-fast) var(--ease-ocean), border-color var(--motion-fast) var(--ease-ocean), color var(--motion-fast) var(--ease-ocean), transform 110ms var(--ease-ocean);
 }
 .studio-btn-secondary:hover:not(:disabled) {
   background-color: var(--bg-surface-hover);
-  border-color: var(--border-strong);
+  border-color: color-mix(in srgb, var(--accent-turquoise) 38%, var(--border-strong));
 }
 .studio-btn-secondary:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: scale(0.98);
+}
+
+.studio-btn-champagne,
+.studio-btn-orange {
+  background-color: var(--accent-orange);
+  color: #122330;
+  border: 1px solid rgba(18, 35, 48, 0.14);
+  box-shadow: 0 2px 10px -2px rgba(242, 166, 90, 0.35);
+  transition: filter var(--motion-fast) var(--ease-ocean), transform 110ms var(--ease-ocean);
+}
+.studio-btn-champagne:hover:not(:disabled),
+.studio-btn-orange:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+.studio-btn-champagne:active:not(:disabled),
+.studio-btn-orange:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 /* Signature Radial Theme Switch View Transition */
@@ -242,7 +370,7 @@ html.theme-vt-active::view-transition-new(root) {
   mix-blend-mode: normal;
 }
 html.theme-vt-active::view-transition-new(root) {
-  animation: churchly-theme-reveal 420ms var(--ease-editorial) both;
+  animation: churchly-theme-reveal 360ms var(--ease-editorial) both;
 }
 
 @keyframes churchly-theme-reveal {

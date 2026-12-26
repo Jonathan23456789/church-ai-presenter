@@ -9,25 +9,41 @@
     <meta property="og:description" content="Modern church presentation and worship management platform for Bible verses, hymns, presentations, and live projection control." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#0D1311" />
-    <link rel="icon" id="churchly-favicon" type="image/png" href="/churchly-icon-dark.png" />
-    <link rel="apple-touch-icon" href="/churchly-icon-dark.png" />
-    <link rel="preload" as="image" href="/churchly-icon-light.png" />
-    <link rel="preload" as="image" href="/churchly-icon-dark.png" />
+    <meta name="theme-color" id="churchly-theme-color" content="#202D3A" />
+    <link rel="icon" id="churchly-favicon" type="image/x-icon" href="/favicon.ico" />
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('churchly_ui_theme');
           var root = document.documentElement;
+          var meta = document.getElementById('churchly-theme-color');
           var fav = document.getElementById('churchly-favicon');
+          var darkFav =
+            "data:image/svg+xml," +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#202D3A"/><path d="M44 20.5A18 18 0 1 0 44 43.5" fill="none" stroke="#65D5CB" stroke-width="8" stroke-linecap="round"/><circle cx="45" cy="32" r="4.2" fill="#F2A65A"/></svg>'
+            );
+          var lightFav =
+            "data:image/svg+xml," +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#F7F9FC"/><path d="M44 20.5A18 18 0 1 0 44 43.5" fill="none" stroke="#176B87" stroke-width="8" stroke-linecap="round"/><circle cx="45" cy="32" r="4.2" fill="#20B8B0"/></svg>'
+            );
           if (saved === 'light') {
             root.classList.remove('dark');
             root.style.colorScheme = 'light';
-            if (fav) fav.href = '/churchly-icon-light.png';
+            if (meta) meta.setAttribute('content', '#F7F9FC');
+            if (fav) {
+              fav.setAttribute('type', 'image/svg+xml');
+              fav.setAttribute('href', lightFav);
+            }
           } else {
             root.classList.add('dark');
             root.style.colorScheme = 'dark';
-            if (fav) fav.href = '/churchly-icon-dark.png';
+            if (meta) meta.setAttribute('content', '#202D3A');
+            if (fav) {
+              fav.setAttribute('type', 'image/svg+xml');
+              fav.setAttribute('href', darkFav);
+            }
           }
         } catch (e) {}
       })();

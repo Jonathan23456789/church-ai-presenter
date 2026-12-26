@@ -239,7 +239,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
                   className="w-6 h-6 rounded-md border border-black/20 shrink-0"
-                  style={{ backgroundColor: tpl.config.backgroundColor || '#101A38' }}
+                  style={{ backgroundColor: tpl.config.backgroundColor || '#12536C' }}
                 />
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[var(--text-primary)] truncate">{tpl.name}</div>
@@ -266,7 +266,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
 
         {/* Live Preview & Style Customizer */}
         <section className="xl:col-span-8 studio-surface rounded-2xl p-5 space-y-4">
-          <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10]">
+          <div className="aspect-video w-full rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-monitor)]">
             <SlideCanvas
               slide={sampleSlide}
               theme={previewTheme}
@@ -385,7 +385,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                   </label>
                   <input
                     type="color"
-                    value={config.backgroundColor || '#101A38'}
+                    value={config.backgroundColor || '#12536C'}
                     onChange={(e) => setConfig((c) => ({ ...c, backgroundColor: e.target.value }))}
                     className="w-10 h-8 rounded border border-[var(--border-hairline)] bg-transparent cursor-pointer"
                   />
@@ -396,7 +396,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                   </label>
                   <input
                     type="color"
-                    value={config.textColor || '#F8F7F2'}
+                    value={config.textColor || '#F7F9FC'}
                     onChange={(e) => setConfig((c) => ({ ...c, textColor: e.target.value }))}
                     className="w-10 h-8 rounded border border-[var(--border-hairline)] bg-transparent cursor-pointer"
                   />
@@ -407,7 +407,7 @@ export const TemplatesStudioView: React.FC<TemplatesStudioViewProps> = ({
                   </label>
                   <input
                     type="color"
-                    value={config.accentColor || '#D6B56D'}
+                    value={config.accentColor || '#65D5CB'}
                     onChange={(e) => setConfig((c) => ({ ...c, accentColor: e.target.value }))}
                     className="w-10 h-8 rounded border border-[var(--border-hairline)] bg-transparent cursor-pointer"
                   />

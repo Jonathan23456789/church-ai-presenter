@@ -250,3 +250,139 @@ test('Audit Regression 3: Portable .churchly.json backup round-trip preserves ec
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Audit Regression 4: POST /api/backup/snapshot and POST /api/remote/regenerate enforce session (401) + CSRF (403)', async () => {
+  const session = await bootstrapOperatorSession();
+  try {
+    for (const ep of [
+      { path: '/api/remote/regenerate', body: '{}' },
+      { path: '/api/backup/snapshot', body: JSON.stringify({ backupType: 'manual' }) },
+    ]) {
+      const noCookie = await fetch(`${BASE_URL}${ep.path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: ep.body,
+      });
+      assert.equal(noCookie.status, 401, `${ep.path} must reject unauthenticated callers with 401`);
+
+      const noCsrf = await fetch(`${BASE_URL}${ep.path}`, {
+        method: 'POST',
+        headers: { Cookie: session.cookiePair, 'Content-Type': 'application/json' },
+        body: ep.body,
+      });
+      assert.equal(noCsrf.status, 403, `${ep.path} must reject missing CSRF with 403`);
+    }
+
+    const okRegen = await fetch(`${BASE_URL}/api/remote/regenerate`, {
+      method: 'POST',
+      headers: { Cookie: session.cookiePair, [CSRF_HEADER_NAME]: session.csrfToken },
+    });
+    assert.equal(okRegen.status, 200);
+    const regenBody = (await okRegen.json()) as { pairingCode?: string };
+    assert.ok(regenBody.pairingCode && regenBody.pairingCode.length >= 4);
+  } finally {
+    await fetch(`${BASE_URL}/api/studio/session/revoke`, {
+      method: 'POST',
+      headers: { Cookie: session.cookiePair, [CSRF_HEADER_NAME]: session.csrfToken },
+    });
+  }
+});
+
+test('Audit Regression 5: Host & X-Forwarded-Host injection attempts are sanitized cleanly in QR/URL builders', async () => {
+  const session = await bootstrapOperatorSession();
+  try {
+    const evilHost = 'evil.example/phish@127.0.0.1';
+    const remoteRes = await fetch(`${BASE_URL}/api/remote/info`, {
+      headers: { 'X-Forwarded-Host': evilHost },
+    });
+    assert.equal(remoteRes.status, 200);
+    const remoteData = (await remoteRes.json()) as { activeRemoteUrl: string };
+    assert.ok(!remoteData.activeRemoteUrl.includes('evil.example'), 'Remote URL must reject malformed forwarded host');
+
+    const congRes = await fetch(`${BASE_URL}/api/congregation/qr`, {
+      headers: { Cookie: session.cookiePair, 'X-Forwarded-Host': evilHost },
+    });
+    assert.equal(congRes.status, 200);
+    const congData = (await congRes.json()) as { audienceUrl: string };
+    assert.ok(congData.audienceUrl && !congData.audienceUrl.includes('evil.example'), 'Congregation QR URL must reject malformed forwarded host');
+
+    const p2Res = await fetch(`${BASE_URL}/api/phase2/qr/access-types`, {
+      headers: { Cookie: session.cookiePair, 'X-Forwarded-Host': evilHost },
+    });
+    assert.equal(p2Res.status, 200);
+    const p2Text = await p2Res.text();
+    assert.ok(!p2Text.includes('evil.example'), 'Phase2 QR payloads must reject malformed forwarded host');
+  } finally {
+    await fetch(`${BASE_URL}/api/studio/session/revoke`, {
+      method: 'POST',
+      headers: { Cookie: session.cookiePair, [CSRF_HEADER_NAME]: session.csrfToken },
+    });
+  }
+});
+
+test('Audit Regression 6: PPTX exporter blocks JXL/HEIF/ICNS disguised assets from entering pptxgenjs/image-size', async () => {
+  const prevDbPath = process.env.CHURCHLY_DB_PATH;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'churchly-pptx-sec-'));
+  const assetKey = `sec_${Date.now()}`;
+  const assetSubdir = path.resolve(process.cwd(), 'data', 'media', 'pptx_assets', assetKey);
+  try {
+    closeDb();
+    process.env.CHURCHLY_DB_PATH = path.join(tmpDir, 'test.db');
+    getDb();
+    fs.mkdirSync(assetSubdir, { recursive: true });
+    // Fake PNG extension holding ICNS and ISOBMFF ftyp/HEIF magic bytes
+    fs.writeFileSync(path.join(assetSubdir, 'bad_icns.png'), Buffer.from('icns\x00\x00\x01\x00test', 'latin1'));
+    fs.writeFileSync(path.join(assetSubdir, 'bad_heif.jpg'), Buffer.from('\x00\x00\x00\x18ftypheic\x00\x00', 'latin1'));
+    fs.writeFileSync(path.join(assetSubdir, 'bad.icns'), Buffer.from('icns\x00\x00\x00\x10', 'latin1'));
+
+    const { buildPptxBufferFromDeck } = await import('../server/phase3DocumentService');
+    const buf = await buildPptxBufferFromDeck(
+      {
+        format: 'pptx',
+        slideCount: 1,
+        widthPt: 960,
+        heightPt: 540,
+        warnings: [],
+        hasLimitedSupport: false,
+        slides: [
+          {
+            slideNumber: 1,
+            title: 'Safe Slide',
+            backgroundColor: '#0F172A',
+            backgroundImageUrl: `/api/media/pptx-asset/${assetKey}/bad_icns.png`,
+            elements: [
+              {
+                id: 'img1',
+                kind: 'image',
+                xPct: 10,
+                yPct: 10,
+                wPct: 40,
+                hPct: 40,
+                imageUrl: `/api/media/pptx-asset/${assetKey}/bad_heif.jpg`,
+              },
+              {
+                id: 'img2',
+                kind: 'image',
+                xPct: 50,
+                yPct: 10,
+                wPct: 40,
+                hPct: 40,
+                imageUrl: `/api/media/pptx-asset/${assetKey}/bad.icns`,
+              },
+            ],
+            notesText: '',
+            plainText: 'Safe Slide',
+          },
+        ],
+      },
+      'Security Test Deck'
+    );
+    assert.ok(buf.length > 500, 'PPTX export must complete cleanly without invoking image-size on rejected assets');
+  } finally {
+    closeDb();
+    if (prevDbPath === undefined) delete process.env.CHURCHLY_DB_PATH;
+    else process.env.CHURCHLY_DB_PATH = prevDbPath;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(assetSubdir, { recursive: true, force: true });
+  }
+});

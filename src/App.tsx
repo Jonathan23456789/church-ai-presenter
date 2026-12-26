@@ -39,6 +39,7 @@ import { useT } from './i18n';
 import { ThemeProvider, useUITheme } from './context/ThemeContext';
 import { ToastProvider } from './components/ui/ToastProvider';
 import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
+import { ChurchlyAppIcon } from './components/ui/ChurchlyAppIcon';
 import {
   AnimatedModal,
   EDITORIAL_EASE,
@@ -712,16 +713,21 @@ function OperatorConsole() {
     refresh();
   };
 
-  // Clean 7-section top-level navigation (AI Service Assistant promoted to primary nav)
-  const navItems: Array<{ id: MainSectionKey; label: string; shortLabel: string; icon: typeof LayoutDashboard }> = [
-    { id: 'live', label: t.nav5.liveControl, shortLabel: lang === 'ar' ? 'التحكم' : 'Control', icon: LayoutDashboard },
-    { id: 'liveStudio', label: t.nav5.liveStudio, shortLabel: lang === 'ar' ? 'الاستوديو' : 'Studio', icon: Radio },
-    { id: 'bibleHymns', label: t.nav5.bibleHymns, shortLabel: lang === 'ar' ? 'الكتاب' : 'Bible', icon: BookOpen },
-    { id: 'presentations', label: t.nav5.presentations, shortLabel: lang === 'ar' ? 'العروض' : 'Slides', icon: Presentation },
-    { id: 'connectStage', label: t.nav5.connectStage, shortLabel: lang === 'ar' ? 'المنصة' : 'Connect', icon: Share2 },
-    { id: 'mediaLibrary', label: t.nav5.mediaLibrary, shortLabel: lang === 'ar' ? 'المكتبة' : 'Library', icon: FolderOpen },
-    { id: 'aiAssistant', label: t.nav5.aiAssistant, shortLabel: lang === 'ar' ? 'المساعد' : 'AI', icon: Sparkles },
-    { id: 'settings', label: t.nav5.settingsManagement, shortLabel: lang === 'ar' ? 'الإعدادات' : 'Settings', icon: Settings },
+  // Clean 8-section navigation organized into 3 calm studio groups
+  const navItems: Array<{ id: MainSectionKey; label: string; shortLabel: string; icon: typeof LayoutDashboard; group: 'production' | 'content' | 'tools' }> = [
+    { id: 'live', label: t.nav5.liveControl, shortLabel: lang === 'ar' ? 'التحكم' : 'Control', icon: LayoutDashboard, group: 'production' },
+    { id: 'liveStudio', label: t.nav5.liveStudio, shortLabel: lang === 'ar' ? 'الاستوديو' : 'Studio', icon: Radio, group: 'production' },
+    { id: 'bibleHymns', label: t.nav5.bibleHymns, shortLabel: lang === 'ar' ? 'الكتاب' : 'Bible', icon: BookOpen, group: 'content' },
+    { id: 'presentations', label: t.nav5.presentations, shortLabel: lang === 'ar' ? 'العروض' : 'Slides', icon: Presentation, group: 'content' },
+    { id: 'mediaLibrary', label: t.nav5.mediaLibrary, shortLabel: lang === 'ar' ? 'المكتبة' : 'Library', icon: FolderOpen, group: 'content' },
+    { id: 'connectStage', label: t.nav5.connectStage, shortLabel: lang === 'ar' ? 'المنصة' : 'Connect', icon: Share2, group: 'tools' },
+    { id: 'aiAssistant', label: t.nav5.aiAssistant, shortLabel: lang === 'ar' ? 'المساعد' : 'AI', icon: Sparkles, group: 'tools' },
+    { id: 'settings', label: t.nav5.settingsManagement, shortLabel: lang === 'ar' ? 'الإعدادات' : 'Settings', icon: Settings, group: 'tools' },
+  ];
+  const navGroups: Array<{ key: 'production' | 'content' | 'tools'; label: string }> = [
+    { key: 'production', label: lang === 'ar' ? 'البث والإنتاج' : 'Production' },
+    { key: 'content', label: lang === 'ar' ? 'المحتوى والخدمة' : 'Content' },
+    { key: 'tools', label: lang === 'ar' ? 'الجمهور والأدوات' : 'Connect & Tools' },
   ];
 
   // Primary 5 mobile bottom nav items + More overflow sheet for Presentations & Settings
@@ -824,28 +830,26 @@ function OperatorConsole() {
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex transition-colors duration-200 overflow-x-clip">
-      {/* Desktop / Tablet Collapsible Sidebar Navigation */}
+      {/* Desktop / Tablet Collapsible Compact Studio Sidebar */}
       <aside
         className={`hidden lg:flex shrink-0 flex-col border-e border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-[width] duration-200 ease-[var(--ease-editorial)] sticky top-0 h-screen ${
-          sidebarCollapsed ? 'w-[76px] px-2.5 py-4' : 'w-[252px] p-4'
+          sidebarCollapsed ? 'w-[68px] px-2 py-3.5' : 'w-[236px] px-3 py-3.5'
         }`}
       >
         {/* Brand Header */}
         <div
-          className={`pb-4 mb-4 border-b border-[var(--border-hairline)] flex items-center ${
-            sidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'
+          className={`pb-3 mb-3 border-b border-[var(--border-hairline)] flex items-center ${
+            sidebarCollapsed ? 'justify-center' : 'justify-between px-1'
           }`}
         >
           <div className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'justify-center' : ''}`}>
-            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border border-[color-mix(in_srgb,var(--accent-sanctuary)_45%,transparent)] flex items-center justify-center font-bold text-sm tracking-tight shrink-0 shadow-[var(--shadow-sm)]">
-              C
-            </div>
+            <ChurchlyAppIcon size={32} />
             {!sidebarCollapsed && (
               <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
+                <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap leading-tight">
                   {t.appName}
                 </div>
-                <div className="text-[10.5px] leading-tight text-[var(--text-muted)] truncate">{t.appSubtitle}</div>
+                <div className="text-[10.5px] leading-tight text-[var(--text-muted)] truncate mt-0.5">{t.appSubtitle}</div>
               </div>
             )}
           </div>
@@ -857,46 +861,65 @@ function OperatorConsole() {
               title={lang === 'ar' ? 'طي القائمة' : 'Collapse sidebar'}
               className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors shrink-0 cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4 ltr:rotate-180" />
+              <ChevronRight className="w-3.5 h-3.5 ltr:rotate-180" />
             </button>
           )}
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto no-scrollbar" aria-label="Primary Navigation">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeSection === item.id;
+        <nav className="flex-1 space-y-3 overflow-y-auto no-scrollbar" aria-label="Primary Navigation">
+          {navGroups.map((group, gIdx) => {
+            const items = navItems.filter((n) => n.group === group.key);
             return (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`nav-section-${item.id}`}
-                title={sidebarCollapsed ? item.label : undefined}
-                onClick={() => {
-                  setActiveSection(item.id);
-                  if (item.id === 'live' && liveSubTab !== 'console') {
-                    setLiveSubTab('console');
-                  }
-                }}
-                className={`relative w-full flex items-center ${
-                  sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
-                } py-2.5 min-h-[42px] rounded-xl text-xs transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'text-[var(--accent-primary-fg)] font-semibold'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-subtle)] hover:text-[var(--text-primary)] font-medium'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="churchly-sidebar-indicator"
-                    transition={INDICATOR_SPRING}
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-xl bg-[var(--accent-primary)] shadow-[var(--shadow-sm)]"
-                  />
+              <div key={group.key} className={gIdx > 0 ? 'pt-2 border-t border-[var(--border-hairline)]/70' : ''}>
+                {!sidebarCollapsed && (
+                  <div className="px-2.5 pb-1 text-[10px] font-semibold tracking-wide text-[var(--text-muted)] select-none">
+                    {group.label}
+                  </div>
                 )}
-                <Icon className="relative z-10 w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span className="relative z-10 truncate">{item.label}</span>}
-              </button>
+                <div className="space-y-0.5">
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`nav-section-${item.id}`}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        onClick={() => {
+                          setActiveSection(item.id);
+                          if (item.id === 'live' && liveSubTab !== 'console') {
+                            setLiveSubTab('console');
+                          }
+                        }}
+                        className={`relative w-full flex items-center ${
+                          sidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'
+                        } py-2 min-h-[38px] rounded-lg text-xs transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'text-[var(--accent-primary-fg)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-subtle)] hover:text-[var(--text-primary)] font-medium'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="churchly-sidebar-indicator"
+                            transition={INDICATOR_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-lg bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-primary-hover)] border border-[color-mix(in_srgb,var(--accent-aqua)_34%,transparent)] shadow-[var(--shadow-sm)]"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="absolute start-1 top-1.5 bottom-1.5 w-[3px] rounded-full bg-[var(--accent-turquoise)]"
+                            />
+                          </motion.span>
+                        )}
+                        <Icon className={`relative z-10 w-4 h-4 shrink-0 ${active ? 'text-[var(--accent-aqua)]' : ''}`} />
+                        {!sidebarCollapsed && <span className="relative z-10 truncate">{item.label}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
 
@@ -906,17 +929,17 @@ function OperatorConsole() {
               onClick={() => setSidebarCollapsed(false)}
               aria-label={lang === 'ar' ? 'توسيع القائمة الجانبية' : 'Expand sidebar'}
               title={lang === 'ar' ? 'توسيع القائمة' : 'Expand sidebar'}
-              className="w-full flex items-center justify-center py-2.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors mt-2 cursor-pointer"
+              className="w-full flex items-center justify-center py-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors mt-1 cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4 ltr:rotate-180" />
+              <ChevronLeft className="w-3.5 h-3.5 ltr:rotate-180" />
             </button>
           )}
         </nav>
 
         {/* Footer Controls: Sync Status + Theme + Language */}
-        <div className="pt-4 mt-4 border-t border-[var(--border-hairline)] space-y-2.5 text-xs text-[var(--text-secondary)]">
+        <div className="pt-3 mt-3 border-t border-[var(--border-hairline)] space-y-2 text-xs text-[var(--text-secondary)]">
           {!sidebarCollapsed && (
-            <div className="flex items-center justify-between px-2 tabular-nums text-[11px]">
+            <div className="flex items-center justify-between px-1.5 tabular-nums text-[11px]">
               <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
@@ -931,66 +954,60 @@ function OperatorConsole() {
             </div>
           )}
 
-          <button
-            type="button"
-            data-testid="sidebar-toggle-theme"
-            onClick={(e) => toggleTheme(e)}
-            title={
-              uiTheme === 'dark'
-                ? lang === 'ar'
-                  ? 'التبديل للوضع النهاري'
-                  : 'Switch to Light Mode'
-                : lang === 'ar'
-                ? 'التبديل للوضع الليلي'
-                : 'Switch to Dark Mode'
-            }
-            className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg studio-btn-secondary text-xs font-medium cursor-pointer ${
-              sidebarCollapsed ? 'px-2' : 'px-3'
-            }`}
-          >
-            {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5 shrink-0" /> : <Moon className="w-3.5 h-3.5 shrink-0" />}
-            {!sidebarCollapsed && (
-              <span className="truncate">
-                {uiTheme === 'dark'
+          <div className={`flex ${sidebarCollapsed ? 'flex-col gap-1.5' : 'gap-1.5'}`}>
+            <button
+              type="button"
+              data-testid="sidebar-toggle-theme"
+              onClick={(e) => toggleTheme(e)}
+              title={
+                uiTheme === 'dark'
                   ? lang === 'ar'
-                    ? 'الوضع الفاتح'
-                    : 'Light Theme'
+                    ? 'التبديل للوضع النهاري'
+                    : 'Switch to Light Mode'
                   : lang === 'ar'
-                  ? 'الوضع الداكن'
-                  : 'Dark Theme'}
-              </span>
-            )}
-          </button>
+                  ? 'التبديل للوضع الليلي'
+                  : 'Switch to Dark Mode'
+              }
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 min-h-[34px] rounded-lg studio-btn-secondary text-[11px] font-medium cursor-pointer ${
+                sidebarCollapsed ? 'px-2' : 'px-2.5'
+              }`}
+            >
+              {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5 shrink-0 text-[var(--accent-orange)]" /> : <Moon className="w-3.5 h-3.5 shrink-0 text-[var(--accent-ink)]" />}
+              {!sidebarCollapsed && (
+                <span className="truncate">
+                  {uiTheme === 'dark' ? (lang === 'ar' ? 'فاتح' : 'Light') : lang === 'ar' ? 'داكن' : 'Dark'}
+                </span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              const nextLang: UILanguage = lang === 'ar' ? 'en' : 'ar';
-              setLang(nextLang);
-              persistSetting({ ui_language: nextLang });
-            }}
-            title={lang === 'ar' ? 'English Interface' : 'الواجهة العربية'}
-            className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg studio-btn-secondary text-xs font-medium cursor-pointer ${
-              sidebarCollapsed ? 'px-2' : 'px-3'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5 shrink-0" />
-            {!sidebarCollapsed && (
-              <span className="truncate">{lang === 'ar' ? 'English Interface' : 'الواجهة العربية'}</span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextLang: UILanguage = lang === 'ar' ? 'en' : 'ar';
+                setLang(nextLang);
+                persistSetting({ ui_language: nextLang });
+              }}
+              title={lang === 'ar' ? 'English Interface' : 'الواجهة العربية'}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 min-h-[34px] rounded-lg studio-btn-secondary text-[11px] font-medium cursor-pointer ${
+                sidebarCollapsed ? 'px-2' : 'px-2.5'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">{lang === 'ar' ? 'EN' : 'عربي'}</span>}
+            </button>
+          </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean 3-Zone Top Bar */}
-        <header className="flex items-center justify-between gap-2 sm:gap-5 px-3 sm:px-6 h-[52px] sm:h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md sticky top-0 z-30">
+        <header className="flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 h-[50px] sm:h-[52px] border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md sticky top-0 z-30">
           {/* Zone 1: Compact Brand (mobile) + Active Section Title + Live Status */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="lg:hidden w-7 h-7 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] flex items-center justify-center font-bold text-xs shrink-0">
-              C
-            </div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="lg:hidden inline-flex">
+              <ChurchlyAppIcon size={28} />
+            </span>
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
                 {navItems.find((n) => n.id === activeSection)?.label}
@@ -1008,17 +1025,18 @@ function OperatorConsole() {
           </div>
 
           {/* Zone 2: Utility Strip (Global Search + Quick Service + Theme Switch) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               data-testid="open-global-search"
               aria-label={t.globalSearchLabel}
               title={t.globalSearchLabel}
               onClick={() => setGlobalSearchOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 min-h-[38px] text-xs font-medium studio-btn-secondary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 min-h-[34px] text-xs font-medium studio-btn-secondary rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span className="hidden sm:inline">{t.globalSearchLabel}</span>
+              <span className="hidden xl:inline-flex studio-kbd ms-1" dir="ltr">Ctrl K</span>
             </button>
 
             <button
@@ -1034,13 +1052,13 @@ function OperatorConsole() {
                   setLiveSubTab('quickService');
                 }
               }}
-              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-h-[38px] text-xs font-medium rounded-lg border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-h-[34px] text-xs font-medium rounded-lg border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 isQuickServiceActive
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
+                  ? 'bg-[var(--accent-secondary-tint)] border-[var(--accent-turquoise)] text-[var(--accent-ink)] font-semibold'
                   : 'studio-btn-secondary'
               }`}
             >
-              <Zap className="w-3.5 h-3.5" />
+              <Zap className={`w-3.5 h-3.5 ${isQuickServiceActive ? 'text-[var(--accent-secondary)]' : 'text-[var(--accent-orange-ink)]'}`} />
               <span className="hidden sm:inline">{t.quickServiceModeLabel}</span>
             </button>
 
@@ -1050,9 +1068,9 @@ function OperatorConsole() {
               onClick={(e) => toggleTheme(e)}
               aria-label={uiTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               title={uiTheme === 'dark' ? (lang === 'ar' ? 'الوضع الفاتح' : 'Light Theme') : (lang === 'ar' ? 'الوضع الداكن' : 'Dark Theme')}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg studio-btn-secondary shrink-0 cursor-pointer"
+              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg studio-btn-secondary shrink-0 cursor-pointer"
             >
-              {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {uiTheme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[var(--accent-orange)]" /> : <Moon className="w-3.5 h-3.5 text-[var(--accent-ink)]" />}
             </button>
           </div>
 
@@ -1062,7 +1080,7 @@ function OperatorConsole() {
               type="button"
               data-testid="topbar-open-projector"
               onClick={() => handleOpenProjector('primary')}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 min-h-[38px] text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap shrink-0 cursor-pointer shadow-[var(--shadow-sm)]"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[34px] text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap shrink-0 cursor-pointer shadow-[var(--shadow-sm)]"
             >
               <Monitor className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.actions.openProjector}</span>
@@ -1078,7 +1096,7 @@ function OperatorConsole() {
               onClick={() => setProjectorMenuOpen((v) => !v)}
               aria-label={lang === 'ar' ? 'خيارات نافذة العرض' : 'Projector window controls'}
               title={lang === 'ar' ? 'ملء الشاشة / إغلاق العرض' : 'Fullscreen / Close Projector'}
-              className="hidden sm:inline-flex items-center justify-center min-h-[38px] min-w-[34px] px-1.5 rounded-lg studio-btn-secondary cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center min-h-[34px] min-w-[32px] px-1.5 rounded-lg studio-btn-secondary cursor-pointer"
             >
               <MoreHorizontal className="w-3.5 h-3.5" />
             </button>
@@ -1143,10 +1161,10 @@ function OperatorConsole() {
           </div>
         </header>
 
-        <main className="flex-1 p-3.5 sm:p-5 md:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-4 lg:p-5 pb-20 lg:pb-5 max-w-[1600px] w-full mx-auto">
           {!state ? (
             <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[var(--text-secondary)]">
-              <div className="w-8 h-8 rounded-full border-2 border-[var(--accent-primary)] border-t-transparent animate-spin" />
+              <div className="w-8 h-8 rounded-full border-2 border-[var(--accent-turquoise)] border-t-transparent animate-spin" />
               <span>{lang === 'ar' ? 'جاري تحميل تشيرشلي...' : 'Loading Churchly...'}</span>
             </div>
           ) : (
@@ -1206,7 +1224,7 @@ function OperatorConsole() {
             <Suspense
               fallback={
                 <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[var(--text-secondary)]">
-                  <div className="w-7 h-7 rounded-full border-2 border-[var(--accent-primary)] border-t-transparent animate-spin" />
+                  <div className="w-7 h-7 rounded-full border-2 border-[var(--accent-turquoise)] border-t-transparent animate-spin" />
                   <span>{lang === 'ar' ? 'جاري تحميل استوديو البث...' : 'Loading Live Studio...'}</span>
                 </div>
               }
@@ -1617,10 +1635,13 @@ function OperatorConsole() {
           )}
         </AnimatePresence>
 
-        <footer className="hidden lg:block py-4 px-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-center text-[11px] text-[var(--text-muted)] space-y-0.5 shrink-0">
-          <p className="font-semibold text-[var(--text-secondary)]">Churchly</p>
-          <p>Created and developed by Jonathan.</p>
-          <p dir="ltr">© 2026 Jonathan. All Rights Reserved.</p>
+        <footer className="hidden lg:flex items-center justify-between px-5 py-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)] shrink-0">
+          <div className="inline-flex items-center gap-2">
+            <span className="font-semibold text-[var(--text-secondary)]">Churchly</span>
+            <span aria-hidden="true">·</span>
+            <span>Created and developed by Jonathan.</span>
+          </div>
+          <span dir="ltr">© 2026 Jonathan. All Rights Reserved.</span>
         </footer>
 
         {/* Mobile Bottom More Sheet (Presentations + Settings + Projector Controls + Language) */}
@@ -1632,7 +1653,7 @@ function OperatorConsole() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.14 }}
               onClick={() => setMobileMoreOpen(false)}
-              className="lg:hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end"
+              className="lg:hidden fixed inset-0 z-40 bg-[#0F1B26]/55 backdrop-blur-xs flex items-end"
             >
               <motion.div
                 initial={{ y: 24, opacity: 0 }}
@@ -1656,7 +1677,7 @@ function OperatorConsole() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     data-testid="mobile-nav-presentations"
@@ -1664,9 +1685,9 @@ function OperatorConsole() {
                       setActiveSection('presentations');
                       setMobileMoreOpen(false);
                     }}
-                    className={`flex items-center gap-2 px-3 min-h-[46px] rounded-xl text-xs font-semibold cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2.5 min-h-[46px] rounded-xl text-xs font-semibold cursor-pointer ${
                       activeSection === 'presentations'
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                        ? 'studio-btn-primary'
                         : 'studio-well text-[var(--text-primary)]'
                     }`}
                   >
@@ -1676,14 +1697,31 @@ function OperatorConsole() {
 
                   <button
                     type="button"
+                    data-testid="mobile-nav-connectStage"
+                    onClick={() => {
+                      setActiveSection('connectStage');
+                      setMobileMoreOpen(false);
+                    }}
+                    className={`flex items-center gap-1.5 px-2.5 min-h-[46px] rounded-xl text-xs font-semibold cursor-pointer ${
+                      activeSection === 'connectStage'
+                        ? 'studio-btn-primary'
+                        : 'studio-well text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{lang === 'ar' ? 'المنصة' : 'Connect'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     data-testid="mobile-nav-settings"
                     onClick={() => {
                       setActiveSection('settings');
                       setMobileMoreOpen(false);
                     }}
-                    className={`flex items-center gap-2 px-3 min-h-[46px] rounded-xl text-xs font-semibold cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2.5 min-h-[46px] rounded-xl text-xs font-semibold cursor-pointer ${
                       activeSection === 'settings'
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                        ? 'studio-btn-primary'
                         : 'studio-well text-[var(--text-primary)]'
                     }`}
                   >
@@ -1737,9 +1775,9 @@ function OperatorConsole() {
         <nav
           data-testid="mobile-bottom-nav"
           aria-label="Mobile Bottom Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-safe shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-safe shadow-[0_-4px_16px_rgba(0,0,0,0.08)]"
         >
-          <div className="grid grid-cols-6 items-stretch h-[58px]">
+          <div className="grid grid-cols-6 items-stretch h-[56px]">
             {mobilePrimaryNavIds.map((id) => {
               const item = navItems.find((n) => n.id === id)!;
               const Icon = item.icon;
@@ -1756,13 +1794,19 @@ function OperatorConsole() {
                       setLiveSubTab('console');
                     }
                   }}
-                  className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] transition-colors cursor-pointer ${
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] transition-colors cursor-pointer ${
                     active
-                      ? 'text-[var(--accent-ink)] font-bold'
+                      ? 'text-[var(--text-primary)] font-semibold'
                       : 'text-[var(--text-secondary)] font-medium'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--accent-ink)]' : ''}`} />
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0 inset-x-3 h-[2.5px] rounded-full bg-[var(--accent-turquoise)]"
+                    />
+                  )}
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--accent-secondary)]' : ''}`} />
                   <span className="truncate max-w-full leading-tight">{item.shortLabel}</span>
                 </button>
               );
@@ -1772,12 +1816,18 @@ function OperatorConsole() {
               type="button"
               data-testid="mobile-nav-more"
               onClick={() => setMobileMoreOpen((v) => !v)}
-              className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] transition-colors cursor-pointer ${
-                mobileMoreOpen || activeSection === 'presentations' || activeSection === 'settings'
-                  ? 'text-[var(--accent-ink)] font-bold'
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] transition-colors cursor-pointer ${
+                mobileMoreOpen || activeSection === 'presentations' || activeSection === 'settings' || activeSection === 'connectStage'
+                  ? 'text-[var(--text-primary)] font-semibold'
                   : 'text-[var(--text-secondary)] font-medium'
               }`}
             >
+              {(mobileMoreOpen || activeSection === 'presentations' || activeSection === 'settings' || activeSection === 'connectStage') && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-3 h-[2.5px] rounded-full bg-[var(--accent-turquoise)]"
+                />
+              )}
               <MoreHorizontal className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full leading-tight">{t.nav5.more}</span>
             </button>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw, Smartphone, ExternalLink, Copy, Check } from 'lucide-react';
 import { useT } from '../i18n';
 import { useToast } from './ui/ToastProvider';
+import { studioFetch } from '../utils/studioApi';
 import type { PresentationState, UILanguage } from '../shared/types';
 
 interface MobileRemoteSetupViewProps {
@@ -33,9 +34,13 @@ export const MobileRemoteSetupView: React.FC<MobileRemoteSetupViewProps> = ({ la
   }, [state.pairingCode]);
 
   const handleRegenerate = async () => {
-    await fetch('/api/remote/regenerate', { method: 'POST' });
-    await loadInfo();
-    pushToast(lang === 'ar' ? 'تم توليد رمز ربط جديد' : 'New pairing code generated', 'info');
+    try {
+      await studioFetch<{ pairingCode: string }>('/api/remote/regenerate', { method: 'POST' });
+      await loadInfo();
+      pushToast(lang === 'ar' ? 'تم توليد رمز ربط جديد' : 'New pairing code generated', 'info');
+    } catch {
+      pushToast(lang === 'ar' ? 'تعذر توليد رمز الربط' : 'Failed to regenerate pairing code', 'error');
+    }
   };
 
   const handleCopy = async () => {

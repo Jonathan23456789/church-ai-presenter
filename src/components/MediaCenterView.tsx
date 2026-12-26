@@ -1447,8 +1447,8 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                         <span
                           className={`absolute bottom-2 start-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold backdrop-blur-sm border ${
                             item.storage_status === 'external_embed'
-                              ? 'bg-black/80 border-[#D6B56D]/50 text-[#D6B56D]'
-                              : 'bg-black/80 border-emerald-400/40 text-emerald-300'
+                              ? 'bg-[#141E28]/85 border-[#F2A65A]/55 text-[#F2A65A]'
+                              : 'bg-[#141E28]/85 border-[#20B8B0]/50 text-[#65D5CB]'
                           }`}
                         >
                           {item.storage_status === 'external_embed' ? (
@@ -1714,7 +1714,7 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
                         {deckItem.file_missing && (
                           <span
                             data-testid={`media-file-missing-badge-${deckItem.id}`}
-                            className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-[10px] font-semibold text-[var(--semantic-danger)]"
+                            className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[color-mix(in_srgb,var(--semantic-danger)_12%,transparent)] border border-[color-mix(in_srgb,var(--semantic-danger)_35%,transparent)] text-[10px] font-semibold text-[var(--semantic-danger)]"
                           >
                             <AlertCircle className="w-3 h-3" />
                             {lang === 'ar' ? 'ملف مفقود' : 'File Missing'}

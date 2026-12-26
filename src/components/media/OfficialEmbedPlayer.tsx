@@ -1078,7 +1078,7 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
 
       {/* Calm dark poster while player initializes */}
       {!showFallback && !iframeLoaded && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#090D18] text-slate-200 pointer-events-none z-10">
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#141E28] text-[#F2F7FB] pointer-events-none z-10">
           {plan.thumbnailUrl && (
             <img
               src={plan.thumbnailUrl}
@@ -1088,7 +1088,7 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
             />
           )}
           <div className="relative z-10 flex flex-col items-center gap-2.5 px-4 text-center">
-            <Globe className="w-8 h-8 text-[#D6B56D] animate-pulse" />
+            <Globe className="w-8 h-8 text-[#65D5CB] animate-pulse" />
             <span className="text-xs font-medium tracking-wide">
               {isAr
                 ? `جاري تحميل مشغل ${plan.providerLabel} الرسمي...`
@@ -1100,16 +1100,16 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
 
       {/* Subtle status indicator for operator views (never shown on pure Projector /present output when healthy) */}
       {!showFallback && !hideChrome && (
-        <div className="pointer-events-none absolute top-3 end-3 z-20 px-2.5 py-1 rounded-md bg-black/70 border border-white/15 text-[10px] font-semibold tracking-wider text-slate-100 backdrop-blur-sm flex items-center gap-1.5">
+        <div className="pointer-events-none absolute top-3 end-3 z-20 px-2.5 py-1 rounded-md bg-[#141E28]/85 border border-[rgba(101,213,203,0.22)] text-[10px] font-semibold tracking-wider text-[#F2F7FB] backdrop-blur-sm flex items-center gap-1.5">
           <span
             className={`w-1.5 h-1.5 rounded-full ${
               lifecycle === 'PLAYING'
-                ? 'bg-emerald-400'
+                ? 'bg-[#20B8B0]'
                 : lifecycle === 'READY' || lifecycle === 'PAUSED'
-                ? 'bg-[#D6B56D]'
+                ? 'bg-[#F2A65A]'
                 : lifecycle === 'BUFFERING' || lifecycle === 'LOADING'
-                ? 'bg-sky-400 animate-pulse'
-                : 'bg-slate-400'
+                ? 'bg-[#65D5CB] animate-pulse'
+                : 'bg-[#8CA4B8]'
             }`}
           />
           <span>
@@ -1124,7 +1124,7 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
           data-testid="embed-player-fallback"
           data-error-code={errorInfo.code}
           dir={isAr ? 'rtl' : 'ltr'}
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#090D18] p-6"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#141E28] p-6"
         >
           {plan.thumbnailUrl && (
             <img
@@ -1134,8 +1134,8 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
               className="absolute inset-0 w-full h-full object-cover opacity-15 blur-sm"
             />
           )}
-          <div className="relative z-10 max-w-lg w-full rounded-2xl border border-white/15 bg-[#101624]/95 p-6 text-center shadow-2xl space-y-4">
-            <div className="w-12 h-12 mx-auto rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+          <div className="relative z-10 max-w-lg w-full rounded-2xl border border-[rgba(101,213,203,0.24)] bg-[#202D3A]/95 p-6 text-center shadow-2xl space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-full bg-[#F2A65A]/15 border border-[#F2A65A]/40 flex items-center justify-center text-[#F2A65A]">
               {errorInfo.code === 'OFFLINE_EXTERNAL_MEDIA' ? (
                 <WifiOff className="w-6 h-6" />
               ) : (
@@ -1144,7 +1144,7 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#D6B56D]">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#65D5CB]">
                 {plan.providerLabel}
               </div>
               <h3 className="text-base font-bold text-white">
@@ -1196,7 +1196,7 @@ export const OfficialEmbedPlayer = forwardRef<OfficialEmbedPlayerHandle, Officia
                   onClick={handleCopyLink}
                   className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? <Check className="w-3.5 h-3.5 text-[#20B8B0]" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ الرابط' : 'Copy Original Link'}</span>
                 </button>
               )}

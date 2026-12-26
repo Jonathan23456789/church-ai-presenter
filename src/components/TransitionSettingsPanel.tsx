@@ -58,8 +58,8 @@ const SAMPLE_SLIDES = [
     body: 'عظيمة هي أعمالك يا رب\nتستحق كل المجد والكرامة إلى الأبد',
     reference: 'مكتبة الترانيم · 1/4',
     direction: 'rtl' as const,
-    accent: '#D6B56D',
-    bgGrad: 'linear-gradient(135deg, #0D1526 0%, #192642 100%)',
+    accent: '#65D5CB',
+    bgGrad: 'linear-gradient(135deg, #12536C 0%, #176B87 100%)',
   },
   {
     id: 'sample-bible',
@@ -71,8 +71,8 @@ const SAMPLE_SLIDES = [
     body: '«لأَنَّهُ هكَذَا أَحَبَّ اللهُ الْعَالَمَ حَتَّى بَذَلَ ابْنَهُ الْوَحِيدَ، لِكَيْ لاَ يَهْلِكَ كُلُّ مَنْ يُؤْمِنُ بِهِ، بَلْ تَكُونُ لَهُ الْحَيَاةُ الأَبَدِيَّةُ.»',
     reference: 'يوحنا 3:16 · SVD',
     direction: 'rtl' as const,
-    accent: '#93C5FD',
-    bgGrad: 'linear-gradient(135deg, #0E1722 0%, #1D2D3E 100%)',
+    accent: '#20B8B0',
+    bgGrad: 'linear-gradient(135deg, #141E28 0%, #202D3A 100%)',
   },
   {
     id: 'sample-media',
@@ -84,8 +84,8 @@ const SAMPLE_SLIDES = [
     body: 'Join us this Friday at 7:00 PM for Prayer & Praise Night',
     reference: 'Announcements · Slide 1',
     direction: 'ltr' as const,
-    accent: '#F5D076',
-    bgGrad: 'linear-gradient(135deg, #1E1610 0%, #3A2A1A 100%)',
+    accent: '#F2A65A',
+    bgGrad: 'linear-gradient(135deg, #173446 0%, #263646 100%)',
   },
 ];
 
@@ -899,7 +899,7 @@ const MiniTransitionGlyph: React.FC<{
 
   return (
     <div
-      className="relative h-14 w-full rounded-lg overflow-hidden border border-[var(--border-strong)] bg-[#0B0D10]"
+      className="relative h-14 w-full rounded-lg overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-monitor)]"
       style={{ perspective: spec.perspective ? `${spec.perspective}px` : undefined }}
     >
       <AnimatePresence mode={effective.useMorphLayout ? 'popLayout' : 'sync'} initial={false}>
@@ -914,8 +914,8 @@ const MiniTransitionGlyph: React.FC<{
           }}
           className={`absolute inset-0 flex items-center justify-center text-xs font-semibold ${
             phase === 0
-              ? 'bg-gradient-to-br from-[#18222B] to-[#0E1318] text-slate-200'
-              : 'bg-gradient-to-br from-[#13322D] to-[#0C1C19] text-[#5CE0CC]'
+              ? 'bg-gradient-to-br from-[#202D3A] to-[#141E28] text-[#F2F7FB]'
+              : 'bg-gradient-to-br from-[#176B87] to-[#12536C] text-[#65D5CB]'
           }`}
         >
           <span className="px-2.5 py-0.5 rounded border border-white/15 bg-black/35 font-mono-tabular text-[11px] tracking-wide">

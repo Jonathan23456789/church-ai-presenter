@@ -408,7 +408,7 @@ test('E & Workflow 1. Service Planner: readiness check, duplicate, launch live -
       body: JSON.stringify({ presentFirst: false }),
     });
     assert.equal(launchRes.status, 200);
-    const stageState = (await (await fetch(`${BASE}/api/stage/state`)).json()) as {
+    const stageState = (await (await fetch(`${BASE}/api/stage/state`, { headers: s.headers })).json()) as {
       stageDisplay: { activeServicePlanId: number | null; activeServiceTitle: string };
     };
     assert.equal(stageState.stageDisplay.activeServicePlanId, planId);

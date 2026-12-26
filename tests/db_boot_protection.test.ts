@@ -182,5 +182,33 @@ test('Boot Protection: detects incomplete stub DB, preserves user data safely, a
       .readdirSync(tmpDir)
       .filter((f) => f.startsWith('repeat_corrupt.db.corrupt-') && f.endsWith('.bak'));
     assert.equal(corruptCopies.length, 1, 'Identical corrupt DB bytes should be preserved only once');
+    closeDb();
+  });
+
+  await t.test('6. Corrupt DB recovery preserves non-empty -wal sidecar alongside .corrupt-*.bak before cleanup', () => {
+    const badWalDbPath = path.join(tmpDir, 'wal_corrupt.db');
+    const badMainBytes = Buffer.from('CORRUPT_MAIN_WITH_WAL_SIDECAR'.repeat(40), 'utf8');
+    const badWalBytes = Buffer.from('UNCOMMITTED_WAL_FRAMES_PAYLOAD'.repeat(16), 'utf8');
+
+    closeDb();
+    delete process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION;
+    process.env.CHURCHLY_DB_PATH = badWalDbPath;
+
+    fs.writeFileSync(badWalDbPath, badMainBytes);
+    fs.writeFileSync(`${badWalDbPath}-wal`, badWalBytes);
+
+    reopenDb();
+    closeDb();
+
+    const files = fs.readdirSync(tmpDir);
+    const bakName = files.find((f) => f.startsWith('wal_corrupt.db.corrupt-') && f.endsWith('.bak'));
+    assert.ok(bakName, 'Expected forensic .corrupt-*.bak file to exist');
+    const walBakName = `${bakName}-wal`;
+    assert.ok(files.includes(walBakName), 'Expected non-empty -wal sidecar to be preserved alongside .corrupt-*.bak');
+    assert.equal(
+      sha256(path.join(tmpDir, walBakName)),
+      crypto.createHash('sha256').update(badWalBytes).digest('hex'),
+      'Preserved -wal sidecar must match original uncommitted WAL bytes'
+    );
   });
 });

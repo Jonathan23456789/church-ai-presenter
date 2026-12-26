@@ -344,6 +344,44 @@ function toHex6(color: string | undefined, fallback = '0F172A'): string {
   return fallback;
 }
 
+const SAFE_PPTX_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg']);
+
+function isVerifiedSafePptxImageFile(absPath: string): boolean {
+  const ext = path.extname(absPath).toLowerCase();
+  if (!SAFE_PPTX_IMAGE_EXTS.has(ext)) return false;
+  try {
+    const stat = fs.statSync(absPath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > 25 * 1024 * 1024) return false;
+    const head = Buffer.alloc(16);
+    const fd = fs.openSync(absPath, 'r');
+    try {
+      const bytesRead = fs.readSync(fd, head, 0, 16, 0);
+      if (bytesRead < 4) return false;
+    } finally {
+      fs.closeSync(fd);
+    }
+    // Reject Apple ICNS, JPEG XL codestream/ISOBMFF, and HEIF containers explicitly
+    if (head.subarray(0, 4).toString('ascii') === 'icns') return false;
+    if (head[0] === 0xff && head[1] === 0x0a) return false;
+    if (head.subarray(4, 8).toString('ascii') === 'ftyp') return false;
+
+    if (ext === '.png') return head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+    if (ext === '.jpg' || ext === '.jpeg') return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+    if (ext === '.gif') return head.subarray(0, 4).toString('ascii') === 'GIF8';
+    if (ext === '.bmp') return head[0] === 0x42 && head[1] === 0x4d;
+    if (ext === '.webp') {
+      return head.subarray(0, 4).toString('ascii') === 'RIFF' && head.subarray(8, 12).toString('ascii') === 'WEBP';
+    }
+    if (ext === '.svg') {
+      const snippet = fs.readFileSync(absPath, { encoding: 'utf8' }).slice(0, 512).trimStart();
+      return /<(?:svg|\?xml)/i.test(snippet);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function resolvePptxLocalImageAsset(assetUrl: string | undefined): string | null {
   if (!assetUrl) return null;
   const match = assetUrl.match(/^\/api\/media\/pptx-asset\/([^/]+)\/([^/?#]+)/);
@@ -351,14 +389,14 @@ function resolvePptxLocalImageAsset(assetUrl: string | undefined): string | null
     const cleanKey = path.basename(decodeURIComponent(match[1]));
     const cleanFile = path.basename(decodeURIComponent(match[2]));
     const abs = path.resolve(PPTX_ASSETS_DIR, cleanKey, cleanFile);
-    if (abs.startsWith(PPTX_ASSETS_DIR + path.sep) && fs.existsSync(abs)) {
+    if (abs.startsWith(PPTX_ASSETS_DIR + path.sep) && fs.existsSync(abs) && isVerifiedSafePptxImageFile(abs)) {
       return abs;
     }
   }
   const mediaMatch = assetUrl.match(/^\/api\/media\/(\d+)\/stream/);
   if (mediaMatch) {
     const paths = getMediaFilePaths(Number(mediaMatch[1]));
-    if (paths && fs.existsSync(paths.absOriginalPath)) {
+    if (paths && fs.existsSync(paths.absOriginalPath) && isVerifiedSafePptxImageFile(paths.absOriginalPath)) {
       return paths.absOriginalPath;
     }
   }

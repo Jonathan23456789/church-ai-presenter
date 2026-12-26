@@ -319,9 +319,9 @@ export const StudioRecordingsAndMonitorTab: React.FC<StudioRecordingsAndMonitorT
               </span>
             </div>
             {storageStats.diskTotalBytes > 0 && (
-              <div className="h-2 rounded-full bg-black/25 overflow-hidden">
+              <div className="h-2 rounded-full bg-[var(--bg-monitor)] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[var(--accent-primary)]"
+                  className="h-full rounded-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-turquoise)]"
                   style={{ width: `${diskUsedPct}%` }}
                 />
               </div>
@@ -705,7 +705,7 @@ export const StudioRecordingsAndMonitorTab: React.FC<StudioRecordingsAndMonitorT
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="rounded-xl overflow-hidden bg-black aspect-video">
+            <div className="rounded-xl overflow-hidden bg-[var(--bg-monitor)] border border-[var(--border-hairline)] aspect-video">
               <video src={previewRec.download_url} controls autoPlay className="w-full h-full object-contain" />
             </div>
           </div>

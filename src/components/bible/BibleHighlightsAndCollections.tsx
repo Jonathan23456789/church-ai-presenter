@@ -33,11 +33,11 @@ interface StudyCollectionRow {
 }
 
 const COLOR_DOT: Record<string, string> = {
-  pink: 'bg-pink-400',
-  gold: 'bg-amber-400',
-  blue: 'bg-sky-400',
-  green: 'bg-emerald-400',
-  purple: 'bg-purple-400',
+  pink: 'bg-[#FF7066]',
+  gold: 'bg-[#F2A65A]',
+  blue: 'bg-[#176B87]',
+  green: 'bg-[#20B8B0]',
+  purple: 'bg-[#65D5CB]',
 };
 
 export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ lang }) => {
@@ -104,11 +104,11 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
           <input type="number" min={1} value={hlChapter} onChange={(e) => setHlChapter(Number(e.target.value))} className="studio-input rounded-lg px-2 py-1.5" />
           <input type="number" min={1} value={hlVerse} onChange={(e) => setHlVerse(Number(e.target.value))} className="studio-input rounded-lg px-2 py-1.5" />
           <select value={hlColor} onChange={(e) => setHlColor(e.target.value)} className="studio-input rounded-lg px-2 py-1.5">
-            <option value="pink">Pink</option>
-            <option value="gold">Gold</option>
-            <option value="blue">Blue</option>
-            <option value="green">Green</option>
-            <option value="purple">Purple</option>
+            <option value="pink">{isAr ? 'مرجاني' : 'Coral'}</option>
+            <option value="gold">{isAr ? 'برتقالي دافئ' : 'Warm Orange'}</option>
+            <option value="blue">{isAr ? 'أزرق محيطي' : 'Ocean Blue'}</option>
+            <option value="green">{isAr ? 'تركواز' : 'Turquoise'}</option>
+            <option value="purple">{isAr ? 'أكوا' : 'Soft Aqua'}</option>
           </select>
           <input
             value={hlNote}
@@ -124,7 +124,7 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
           {highlights.map((h) => (
             <div key={h.id} className="studio-well rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
-                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${COLOR_DOT[h.color] || 'bg-pink-400'}`} />
+                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${COLOR_DOT[h.color] || 'bg-[#20B8B0]'}`} />
                 <span className="font-semibold shrink-0">{h.book_code} {h.chapter}:{h.verse}</span>
                 {h.note && <span className="text-[var(--text-secondary)] truncate">{h.note}</span>}
               </div>

@@ -53,34 +53,34 @@ const TEMPLATE_SWATCHES: Record<
   }
 > = {
   sanctuary_glass: {
-    en: 'Sanctuary Glass',
-    ar: 'زجاجي فاخر',
+    en: 'Ocean Glass',
+    ar: 'زجاجي محيطي',
     patch: {
       templateStyle: 'sanctuary_glass',
       backgroundType: 'gradient',
-      backgroundColor: '#101A28',
-      gradientColorTo: '#135E4C',
-      accentColor: '#D1A954',
-      primaryTextColor: '#F6F4EE',
-      secondaryTextColor: '#D5DBD7',
-      borderColor: '#D1A954',
+      backgroundColor: '#12536C',
+      gradientColorTo: '#176B87',
+      accentColor: '#65D5CB',
+      primaryTextColor: '#F7F9FC',
+      secondaryTextColor: '#D6EEF2',
+      borderColor: '#20B8B0',
       borderWidth: 1,
       borderRadius: 14,
       showAccentBar: true,
     },
   },
   emerald_gold: {
-    en: 'Emerald & Gold',
-    ar: 'زمردي وذهبي',
+    en: 'Turquoise & Warm Orange',
+    ar: 'فيروزي وبرتقالي دافئ',
     patch: {
       templateStyle: 'emerald_gold',
       backgroundType: 'gradient',
-      backgroundColor: '#0E3B2F',
-      gradientColorTo: '#135E4C',
-      accentColor: '#E4C273',
-      primaryTextColor: '#FFFFFF',
-      secondaryTextColor: '#E5EFEA',
-      borderColor: '#E4C273',
+      backgroundColor: '#202D3A',
+      gradientColorTo: '#176B87',
+      accentColor: '#F2A65A',
+      primaryTextColor: '#F7F9FC',
+      secondaryTextColor: '#DCEFF4',
+      borderColor: '#F2A65A',
       borderWidth: 1.5,
       borderRadius: 12,
       showAccentBar: true,
@@ -92,29 +92,29 @@ const TEMPLATE_SWATCHES: Record<
     patch: {
       templateStyle: 'minimal_bar',
       backgroundType: 'solid',
-      backgroundColor: '#151920',
-      gradientColorTo: '#151920',
-      accentColor: '#4BC2A2',
-      primaryTextColor: '#F3F2EE',
-      secondaryTextColor: '#A9B0B9',
-      borderColor: '#292E37',
+      backgroundColor: '#202D3A',
+      gradientColorTo: '#202D3A',
+      accentColor: '#20B8B0',
+      primaryTextColor: '#F7F9FC',
+      secondaryTextColor: '#BDD0DF',
+      borderColor: '#364D63',
       borderWidth: 1,
       borderRadius: 8,
       showAccentBar: true,
     },
   },
   editorial_card: {
-    en: 'Warm Editorial',
-    ar: 'كلاسيكي دافئ',
+    en: 'Coastal Light',
+    ar: 'نهاري مشرق',
     patch: {
       templateStyle: 'editorial_card',
       backgroundType: 'solid',
-      backgroundColor: '#F6F4EE',
-      gradientColorTo: '#EEECE4',
-      accentColor: '#135E4C',
-      primaryTextColor: '#17181A',
-      secondaryTextColor: '#4D5258',
-      borderColor: '#DFDBD0',
+      backgroundColor: '#F7F9FC',
+      gradientColorTo: '#EDF3F8',
+      accentColor: '#176B87',
+      primaryTextColor: '#122330',
+      secondaryTextColor: '#41596B',
+      borderColor: '#B8D4E0',
       borderWidth: 1.5,
       borderRadius: 12,
       showAccentBar: true,
@@ -126,12 +126,12 @@ const TEMPLATE_SWATCHES: Record<
     patch: {
       templateStyle: 'broadcast_pill',
       backgroundType: 'gradient',
-      backgroundColor: '#16283B',
-      gradientColorTo: '#2B6285',
-      accentColor: '#E4C273',
+      backgroundColor: '#12536C',
+      gradientColorTo: '#20B8B0',
+      accentColor: '#F2A65A',
       primaryTextColor: '#FFFFFF',
-      secondaryTextColor: '#DCE8F2',
-      borderColor: '#5BA4CF',
+      secondaryTextColor: '#E5F7F6',
+      borderColor: '#65D5CB',
       borderWidth: 1,
       borderRadius: 30,
       showAccentBar: false,
@@ -775,7 +775,7 @@ export const StudioGraphicsEditorTab: React.FC<StudioGraphicsEditorTabProps> = (
           </h3>
 
           {/* Live visual card mockup */}
-          <div className="rounded-xl bg-[#0D131A] border border-[var(--border-strong)] p-4 min-h-[130px] flex items-end justify-start relative overflow-hidden">
+          <div className="rounded-xl bg-[var(--bg-monitor)] border border-[var(--border-strong)] p-4 min-h-[130px] flex items-end justify-start relative overflow-hidden">
             <div
               dir={activeGraphic.textDirection === 'rtl' ? 'rtl' : activeGraphic.textDirection === 'ltr' ? 'ltr' : 'auto'}
               style={{
@@ -800,7 +800,7 @@ export const StudioGraphicsEditorTab: React.FC<StudioGraphicsEditorTabProps> = (
               <div className="ps-2 space-y-0.5">
                 {activeGraphic.badgeText && (
                   <span
-                    style={{ backgroundColor: activeGraphic.accentColor, color: '#0D131A' }}
+                    style={{ backgroundColor: activeGraphic.accentColor, color: '#122330' }}
                     className="inline-block text-[10px] font-bold px-2 py-0.5 rounded mb-1"
                   >
                     {activeGraphic.badgeText}

@@ -194,23 +194,31 @@ export function searchBibleSmart(
     });
   }
 
-  // 2. Supplement topical queries or sparse direct results using expanded terms + LIKE scan
+  // 2. Supplement topical queries or sparse direct results using expanded terms via FTS5 first (1-2ms), falling back to LIKE only when needed
   if (scored.length < limit || isShortTopicalQuery) {
-    const expanded = Array.from(new Set([...qTokens, ...expandTopicTerms(query)])).slice(0, 8);
+    const expanded = Array.from(new Set([...qTokens, ...expandTopicTerms(query)])).slice(0, 6);
     for (const term of expanded) {
       if (term.length < 3) continue;
-      const rows = db
-        .prepare(
-          `SELECT v.id, v.translation_code, v.book_id, v.book_code,
-                  b.name_ar as book_name_ar, b.name_en as book_name_en,
-                  v.chapter, v.verse, v.text
-           FROM verses v
-           JOIN books b ON b.id = v.book_id
-           WHERE v.translation_code = ? AND v.text_normalized LIKE ?
-           ORDER BY CASE WHEN v.book_code IN ('1CO','1JN','JHN','ROM','PSA','MAT','EPH','GAL','PHP') THEN 0 ELSE 1 END, v.id ASC
-           LIMIT 30`
-        )
-        .all(translation, `%${term}%`) as unknown as BibleVerse[];
+      let rows: BibleVerse[] = [];
+      try {
+        rows = searchBible(term, translation, 30).verses;
+      } catch {
+        rows = [];
+      }
+      if (rows.length === 0 && scored.length < limit) {
+        rows = db
+          .prepare(
+            `SELECT v.id, v.translation_code, v.book_id, v.book_code,
+                    b.name_ar as book_name_ar, b.name_en as book_name_en,
+                    v.chapter, v.verse, v.text
+             FROM verses v
+             JOIN books b ON b.id = v.book_id
+             WHERE v.translation_code = ? AND v.text_normalized LIKE ?
+             ORDER BY CASE WHEN v.book_code IN ('1CO','1JN','JHN','ROM','PSA','MAT','EPH','GAL','PHP') THEN 0 ELSE 1 END, v.id ASC
+             LIMIT 30`
+          )
+          .all(translation, `%${term}%`) as unknown as BibleVerse[];
+      }
 
       for (const r of rows) {
         if (seenIds.has(r.id)) continue;
@@ -226,7 +234,7 @@ export function searchBibleSmart(
           matchType: exactSub ? 'exact' : 'semantic',
         });
       }
-      if (scored.length >= Math.max(limit * 8, 90)) break;
+      if (scored.length >= Math.max(limit * 4, 48)) break;
     }
   }
 

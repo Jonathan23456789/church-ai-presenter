@@ -378,3 +378,20 @@ export function sanitizeSessionResponse(session: StudioServerSession) {
     sessionIssuedBy: 'server' as const,
   };
 }
+
+export function sanitizeHostHeader(raw: string | string[] | undefined): string {
+  const first = Array.isArray(raw) ? raw[0] || '' : raw || '';
+  const cleaned = String(first).split(',')[0].trim();
+  if (!cleaned || cleaned.length > 253) return '';
+  if (!/^[a-z0-9.\-:\[\]]+$/i.test(cleaned)) return '';
+  if (cleaned.startsWith('.') || cleaned.includes('..')) return '';
+  return cleaned;
+}
+
+export function getSafeRequestBaseUrl(req: express.Request, fallbackHost = 'localhost:3000'): string {
+  const proto = isHttpsRequest(req) ? 'https' : 'http';
+  const fwdHost = sanitizeHostHeader(req.headers['x-forwarded-host']);
+  const hdrHost = sanitizeHostHeader(req.get('host') || req.headers.host);
+  const safeFallback = sanitizeHostHeader(fallbackHost) || 'localhost:3000';
+  return `${proto}://${fwdHost || hdrHost || safeFallback}`;
+}

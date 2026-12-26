@@ -263,7 +263,7 @@ export const StudioLogoTab: React.FC<StudioLogoTabProps> = ({
           {isAr ? 'قوالب الشعار المحفوظة' : 'Saved Logo Presets'}
         </h3>
 
-        <div className="rounded-xl bg-[#0D131A] border border-[var(--border-strong)] p-4 aspect-video relative overflow-hidden flex items-center justify-center">
+        <div className="rounded-xl bg-[var(--bg-monitor)] border border-[var(--border-strong)] p-4 aspect-video relative overflow-hidden flex items-center justify-center">
           <span className="text-[11px] text-white/40">
             {logoConfig.imageUrl
               ? isAr
@@ -330,7 +330,7 @@ export const StudioLogoTab: React.FC<StudioLogoTabProps> = ({
                     <img
                       src={preset.image_url}
                       alt={preset.name}
-                      className="w-8 h-8 rounded object-contain bg-black/20 shrink-0"
+                      className="w-8 h-8 rounded object-contain bg-[var(--bg-monitor)] shrink-0"
                     />
                   )}
                   <div className="min-w-0">

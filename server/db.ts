@@ -996,9 +996,9 @@ export function ensureBroadcastSchema(db: DatabaseSync): void {
       sort_order INTEGER NOT NULL DEFAULT 0,
       is_builtin INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at: TEXT
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-  `.replace('updated_at: TEXT', "updated_at TEXT NOT NULL DEFAULT (datetime('now'))"));
+  `);
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS broadcast_recordings (
@@ -1871,9 +1871,17 @@ function preserveCorruptFileIfNonEmpty(dbPath: string): void {
     const stat = fs.statSync(dbPath);
     if (stat.size <= 0) return;
 
+    const walPath = `${dbPath}-wal`;
+    const shmPath = `${dbPath}-shm`;
+    const walHasData = fs.existsSync(walPath) && fs.statSync(walPath).size > 0;
+    const shmHasData = fs.existsSync(shmPath) && fs.statSync(shmPath).size > 0;
+
     const dir = path.dirname(dbPath);
     const basePrefix = `${path.basename(dbPath)}.corrupt-`;
     const incomingHash = crypto.createHash('sha256').update(fs.readFileSync(dbPath)).digest('hex');
+    const incomingWalHash = walHasData
+      ? crypto.createHash('sha256').update(fs.readFileSync(walPath)).digest('hex')
+      : '';
 
     if (fs.existsSync(dir)) {
       for (const name of fs.readdirSync(dir)) {
@@ -1883,7 +1891,19 @@ function preserveCorruptFileIfNonEmpty(dbPath: string): void {
           if (fs.statSync(full).size === stat.size) {
             const existingHash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
             if (existingHash === incomingHash) {
-              return; // Exact forensic copy already preserved; avoid duplicate spam
+              if (!walHasData) {
+                return; // Exact forensic copy already preserved; avoid duplicate spam
+              }
+              const existingWalPath = `${full}-wal`;
+              if (fs.existsSync(existingWalPath)) {
+                const existingWalHash = crypto
+                  .createHash('sha256')
+                  .update(fs.readFileSync(existingWalPath))
+                  .digest('hex');
+                if (existingWalHash === incomingWalHash) {
+                  return; // Main DB + WAL bytes already preserved identically
+                }
+              }
             }
           }
         } catch {
@@ -1894,6 +1914,12 @@ function preserveCorruptFileIfNonEmpty(dbPath: string): void {
 
     const corruptBak = `${dbPath}.corrupt-${Date.now()}.bak`;
     fs.copyFileSync(dbPath, corruptBak);
+    if (walHasData) {
+      fs.copyFileSync(walPath, `${corruptBak}-wal`);
+    }
+    if (shmHasData) {
+      fs.copyFileSync(shmPath, `${corruptBak}-shm`);
+    }
   } catch {
     // best-effort forensic backup before self-heal
   }
@@ -1939,7 +1965,7 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
     }
 
     if (!isCustomTestPath) {
-      // Never accept an unverified or incomplete backup file; validate integrity, FKs, and Scripture completeness first.
+      // Never accept an unverified or incomplete backup file; validate integrity, FKs, Scripture, and Hymn completeness first.
       const validateFullCandidate = (candidatePath: string): boolean => {
         const stagePath = path.join(
           os.tmpdir(),
@@ -1952,7 +1978,8 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
           try {
             const b = (probe.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c;
             const v = (probe.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c: number }).c;
-            return b >= 66 && v >= 62000;
+            const h = (probe.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c: number }).c;
+            return b >= 66 && v >= 62000 && h >= 20;
           } finally {
             probe.close();
           }
@@ -2237,6 +2264,15 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
   }
 }
 
+export function checkpointDb(): void {
+  if (!dbInstance) return;
+  try {
+    dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  } catch {
+    // Non-fatal if checkpointing transiently fails on read-only or busy DB
+  }
+}
+
 export function closeDb(): void {
   if (dbInstance) {
     try {
@@ -2333,6 +2369,24 @@ export function getDb(): DatabaseSync {
   if (!dbInstance) {
     fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
     try {
+      if (fs.existsSync(targetDbPath)) {
+        const st = fs.statSync(targetDbPath);
+        if (st.size > 0 && st.size < 16) {
+          throw new Error('Database schema missing (empty or truncated database file)');
+        }
+        if (st.size >= 16) {
+          const hdrBuf = Buffer.alloc(16);
+          const fd = fs.openSync(targetDbPath, 'r');
+          try {
+            fs.readSync(fd, hdrBuf, 0, 16, 0);
+          } finally {
+            fs.closeSync(fd);
+          }
+          if (!hdrBuf.toString('utf8').startsWith('SQLite format 3')) {
+            throw new Error('file is not a database');
+          }
+        }
+      }
       dbInstance = new DatabaseSync(targetDbPath);
       activeDbPath = targetDbPath;
       dbInstance.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
@@ -2350,6 +2404,9 @@ export function getDb(): DatabaseSync {
       }
       configureConnectionPragmas(dbInstance);
     } catch (err) {
+      if (!isBusyOrLockedError(err)) {
+        preserveCorruptFileIfNonEmpty(targetDbPath);
+      }
       closeDb();
       if (isBusyOrLockedError(err)) {
         // NEVER overwrite/destroy user data on transient SQLITE_BUSY lock contention
@@ -2362,6 +2419,10 @@ export function getDb(): DatabaseSync {
       dbInstance = new DatabaseSync(targetDbPath);
       activeDbPath = targetDbPath;
       configureConnectionPragmas(dbInstance);
+      const restoredQc = dbInstance.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+      if (restoredQc?.quick_check !== 'ok') {
+        throw new Error(`Restored database failed quick_check: ${restoredQc?.quick_check || 'unknown'}`);
+      }
       const restoredBooks = dbInstance
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='books'")
         .get();

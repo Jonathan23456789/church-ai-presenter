@@ -182,9 +182,9 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
     if (type === 'presentation') return <Presentation className="w-4 h-4 text-[var(--accent-ink)]" />;
     if (type === 'pdf') return <FileText className="w-4 h-4 text-[var(--semantic-danger)]" />;
     if (type === 'document') return <FileText className="w-4 h-4 text-indigo-300" />;
-    if (type === 'image') return <ImageIcon className="w-4 h-4 text-sky-400" />;
-    if (type === 'video') return <Film className="w-4 h-4 text-emerald-400" />;
-    return <Music className="w-4 h-4 text-amber-300" />;
+    if (type === 'image') return <ImageIcon className="w-4 h-4 text-[#65D5CB]" />;
+    if (type === 'video') return <Film className="w-4 h-4 text-[#20B8B0]" />;
+    return <Music className="w-4 h-4 text-[#F2A65A]" />;
   };
 
   return (

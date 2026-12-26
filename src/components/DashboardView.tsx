@@ -513,12 +513,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isLiveOnAir = state.isPresenting && !state.isBlackScreen;
 
   return (
-    <div className="space-y-4" data-testid="direct-control-workspace">
+    <div className="space-y-3" data-testid="direct-control-workspace">
       {/* Main Broadcast Console Grid: Zone A (Display + Controls + Context Bar) | Zone B (Service Queue) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
         {/* ZONE A: Main Production Display + Transitions + Contextual Stage/Publishing Bar */}
-        <div className="lg:col-span-8 flex flex-col gap-3.5 min-w-0">
-          <section className="studio-surface rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3.5">
+        <div className="lg:col-span-8 flex flex-col gap-3 min-w-0">
+          <section className="studio-surface rounded-2xl p-3 sm:p-3.5 flex flex-col gap-3">
             {/* Compact Console Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-hairline)]">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -562,13 +562,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => setDisplayTab('preview')}
                     className={`inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                       displayTab === 'preview'
-                        ? 'bg-[var(--accent-secondary-solid)] text-white'
+                        ? 'studio-btn-turquoise'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <span>PVW</span>
                     {hasPreview && displayTab !== 'preview' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-secondary)]" aria-hidden="true" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-turquoise)]" aria-hidden="true" />
                     )}
                   </button>
                   <button
@@ -642,11 +642,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 <div
                   {...(showingPreview ? swipeHandlers : {})}
-                  className={`aspect-video w-full rounded-xl overflow-hidden border transition-colors flex items-center justify-center touch-pan-y select-none ${
+                  className={`aspect-video w-full rounded-xl overflow-hidden border-2 transition-all flex items-center justify-center touch-pan-y select-none ${
                     previewSlide
                       ? showingPreview
-                        ? 'border-[var(--accent-secondary)] bg-[#0A0F0D]'
-                        : 'border-[var(--border-strong)] bg-[#0A0F0D]'
+                        ? 'border-[var(--accent-turquoise)] bg-[var(--bg-monitor)] shadow-[var(--glow-turquoise)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-monitor)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)]'
                   }`}
                 >
@@ -706,9 +706,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 <div
                   {...(!showingPreview ? swipeHandlers : {})}
-                  className={`aspect-video w-full rounded-xl overflow-hidden border transition-colors flex items-center justify-center touch-pan-y select-none bg-[#0A0F0D] ${
+                  className={`aspect-video w-full rounded-xl overflow-hidden border-2 transition-all flex items-center justify-center touch-pan-y select-none bg-[var(--bg-monitor)] ${
                     isLiveOnAir
-                      ? 'border-[var(--semantic-live)]'
+                      ? 'border-[var(--semantic-live)] shadow-[0_0_0_1px_rgba(255,112,102,0.28)]'
                       : !showingPreview
                       ? 'border-[var(--accent-primary)]'
                       : 'border-[var(--border-strong)]'

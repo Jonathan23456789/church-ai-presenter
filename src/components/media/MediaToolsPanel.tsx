@@ -514,7 +514,7 @@ export const MediaToolsPanel: React.FC<{
                   ? {
                       background: `radial-gradient(circle at 20% 20%, ${previewPreset.accentColor}45, transparent 60%), linear-gradient(135deg, ${previewPreset.primaryColor}, ${previewPreset.secondaryColor})`,
                     }
-                  : { backgroundColor: '#101A38' }
+                  : { backgroundColor: '#12536C' }
               }
             >
               {customImageUrl && (
