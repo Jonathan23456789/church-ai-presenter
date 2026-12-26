@@ -2019,6 +2019,25 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
         }
       }
 
+      // Phase 1 immutable reference DB bootstrap (only when the production DB file is genuinely missing/quarantined)
+      if (!fs.existsSync(targetDbPath)) {
+        const refDbPath = process.env.CHURCHLY_REFERENCE_DB_PATH
+          ? path.resolve(process.env.CHURCHLY_REFERENCE_DB_PATH)
+          : path.resolve(process.cwd(), 'data', 'reference', 'churchly_reference.db');
+        if (fs.existsSync(refDbPath) && validateFullCandidate(refDbPath)) {
+          fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
+          removeSqliteSidecars(targetDbPath);
+          fs.copyFileSync(refDbPath, targetDbPath);
+          try {
+            fs.chmodSync(targetDbPath, 0o644);
+          } catch {
+            // ignore chmod failure on platforms that do not support POSIX bits
+          }
+          console.info(`[DB BOOTSTRAP] Initialized missing production DB from verified immutable reference DB: ${refDbPath}`);
+          return true;
+        }
+      }
+
       // Final dataset rebuild (only for default production DB path)
       const bibleScript = path.resolve(process.cwd(), 'scripts', 'download_bible.py');
       const hymnsScript = path.resolve(process.cwd(), 'scripts', 'import_hymns.py');
@@ -2038,21 +2057,21 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
             pythonSuccess = true;
           }
         } catch (pyErr) {
-          console.warn('Python dataset import script failed, falling back to pure TypeScript DB initialization:', pyErr);
+          console.warn('Python dataset import script failed:', pyErr);
         }
       }
       if (pythonSuccess) {
         return true;
       }
 
-      // Permanent boot protection: NEVER overwrite an existing healthy production DB with a minimal 3-verse stub.
-      if (fs.existsSync(targetDbPath) && fs.statSync(targetDbPath).size > 0) {
-        console.error('Refusing to overwrite existing production database with minimal TS stub.');
-        return false;
-      }
+      // Permanent boot protection: NEVER create or overwrite the production database with a minimal 3-verse stub.
+      console.error(
+        `[DB BOOT PROTECTION] Refusing to create or overwrite production database "${targetDbPath}" with the minimal 3-verse stub fallback. Verify data/reference/churchly_reference.db or restore from a full backup.`
+      );
+      return false;
     }
 
-    // Ultimate pure TypeScript DB self-heal fallback (isolated test DBs or empty brand-new container with no existing file)
+    // Ultimate pure TypeScript DB self-heal fallback (isolated custom test DB paths only)
     try {
       fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
       if (fs.existsSync(targetDbPath)) fs.unlinkSync(targetDbPath);

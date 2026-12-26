@@ -578,3 +578,30 @@ export function recognizeHymnFromAudio(params: {
     timestamp: new Date().toISOString(),
   };
 }
+
+export function verifyAllSeededAudioFiles(): {
+  expected: number;
+  verified: number;
+  missing: string[];
+  ok: boolean;
+} {
+  const rows = getDb()
+    .prepare("SELECT id, file_path FROM hymn_audio_tracks WHERE source_type = 'seeded_melody' ORDER BY id ASC")
+    .all() as Array<{ id: number; file_path: string }>;
+  const missing: string[] = [];
+  let verified = 0;
+  for (const row of rows) {
+    const absPath = path.resolve(AUDIO_DIR, path.basename(row.file_path));
+    if (!fs.existsSync(absPath) || fs.statSync(absPath).size === 0) {
+      missing.push(path.basename(row.file_path));
+    } else {
+      verified += 1;
+    }
+  }
+  return {
+    expected: rows.length,
+    verified,
+    missing,
+    ok: rows.length >= 22 && missing.length === 0,
+  };
+}

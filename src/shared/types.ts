@@ -1590,7 +1590,124 @@ export interface BibleReadingPlan {
   is_custom: boolean;
   completed_days: number;
   percent_complete: number;
+  objectives_ar?: string;
+  objectives_en?: string;
   entries?: BibleReadingPlanEntry[];
+}
+
+export type BibleInterpretationMethodSlug =
+  | 'literal_grammatical'
+  | 'historical'
+  | 'literary'
+  | 'linguistic'
+  | 'contextual'
+  | 'typological'
+  | 'allegorical'
+  | 'symbolic'
+  | 'canonical';
+
+export type BibleTraditionGroup = 'patristic' | 'orthodox' | 'catholic' | 'protestant' | 'general';
+
+export interface BibleInterpretationMethod {
+  id: number;
+  slug: BibleInterpretationMethodSlug | string;
+  name_ar: string;
+  name_en: string;
+  summary_ar: string;
+  summary_en: string;
+  approach_ar: string;
+  approach_en: string;
+  observations_ar: string;
+  observations_en: string;
+  limitations_ar: string;
+  limitations_en: string;
+  sort_order: number;
+}
+
+export interface BibleTheologicalTradition {
+  id: number;
+  slug: string;
+  group_kind: BibleTraditionGroup;
+  name_ar: string;
+  name_en: string;
+  emphasis_ar: string;
+  emphasis_en: string;
+  diversity_note_ar: string;
+  diversity_note_en: string;
+  context_ar: string;
+  context_en: string;
+  sort_order: number;
+}
+
+export type BibleResearchCategory =
+  | 'method'
+  | 'historical'
+  | 'linguistic'
+  | 'tradition'
+  | 'patristic'
+  | 'difference';
+
+export type BibleResearchEntryKind = 'direct_quote' | 'summary' | 'metadata';
+
+export interface BibleResearchRef {
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end?: number;
+  label_ar?: string;
+  label_en?: string;
+}
+
+export interface BibleResearchEntry {
+  id: number;
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  category: BibleResearchCategory;
+  method_slug: string | null;
+  tradition_slug: string | null;
+  entry_kind: BibleResearchEntryKind;
+  is_patristic: boolean;
+  title_ar: string;
+  title_en: string;
+  body_ar: string;
+  body_en: string;
+  observations_ar: string;
+  observations_en: string;
+  limitations_ar: string;
+  limitations_en: string;
+  author: string;
+  work_title: string;
+  era: string;
+  source_name: string;
+  license: string;
+  supporting_refs: BibleResearchRef[];
+  is_scripture: false;
+}
+
+export interface BibleResearchBundle {
+  bookCode: string;
+  chapter: number;
+  verseStart: number;
+  verseEnd: number;
+  coverageStatus: 'curated' | 'limited' | 'none';
+  coverageNoteAr: string;
+  coverageNoteEn: string;
+  methods: BibleInterpretationMethod[];
+  traditions: BibleTheologicalTradition[];
+  entries: BibleResearchEntry[];
+  classicCommentariesCount: number;
+}
+
+export interface BibleLinkedPassage {
+  id: string;
+  book_code: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  translation: BibleTranslationCode;
+  label?: string;
 }
 
 export type CrossRefRelationKind = 'parallel' | 'prophecy' | 'quotation' | 'thematic' | 'contrast';
@@ -1858,11 +1975,13 @@ export interface BibleStudySession {
   id: number;
   title: string;
   topic: string;
+  is_linked?: boolean;
   book_code: string;
   chapter: number;
   verse_start: number;
   verse_end: number;
   translation: BibleTranslationCode;
+  linked_passages?: BibleLinkedPassage[];
   general_notes: string;
   outline_blocks: BibleStudyOutlineBlock[];
   ai_insights: BibleStudyAssistantResult[];
@@ -1878,11 +1997,35 @@ export interface BibleStudyAssistantResult {
   translation: BibleTranslationCode;
   providerUsed: 'local' | 'gemini';
   explicitCloudOptIn: boolean;
+  activeContext?: {
+    bookCode: string;
+    chapter: number;
+    verseStart: number;
+    verseEnd: number;
+    translation: BibleTranslationCode;
+    methodSlug?: string;
+    traditionSlug?: string;
+  };
   scripturePassages: BibleVerse[];
   aiAnalysis: {
     summary: string;
     themes: string[];
     historicalContext: string;
+    interpretivePerspectives?: Array<{
+      label: string;
+      category: string;
+      kind: BibleResearchEntryKind;
+      text: string;
+      author: string;
+      sourceName: string;
+    }>;
+    sources?: Array<{
+      author: string;
+      workTitle: string;
+      sourceName: string;
+      entryKind: string;
+      license: string;
+    }>;
     verifiedCrossRefs: Array<{
       bookCode: string;
       bookNameAr: string;
@@ -1915,4 +2058,5 @@ export interface BibleStudyAssistantResult {
   verifiedRefsOnly: true;
   createdAt: string;
 }
+
 

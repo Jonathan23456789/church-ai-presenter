@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bookmark, FolderPlus, Highlighter, Trash2 } from 'lucide-react';
 import { studioFetch } from '../../utils/studioApi';
+import { useBibleBooks } from '../../hooks/useBibleBooks';
 import type { UILanguage } from '../../shared/types';
 
 interface HighlightRow {
@@ -42,6 +43,7 @@ const COLOR_DOT: Record<string, string> = {
 
 export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ lang }) => {
   const isAr = lang === 'ar';
+  const books = useBibleBooks();
   const [highlights, setHighlights] = useState<HighlightRow[]>([]);
   const [collections, setCollections] = useState<StudyCollectionRow[]>([]);
   const [colName, setColName] = useState('');
@@ -49,6 +51,7 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
   const [hlBook, setHlBook] = useState('JHN');
   const [hlChapter, setHlChapter] = useState(3);
   const [hlVerse, setHlVerse] = useState(16);
+  const [hlVerseCount, setHlVerseCount] = useState(36);
   const [hlColor, setHlColor] = useState('pink');
   const [hlNote, setHlNote] = useState('');
 
@@ -61,6 +64,21 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    fetch(`/api/bible/chapter?translation=SVD&book=${encodeURIComponent(hlBook)}&chapter=${hlChapter}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setHlVerseCount(rows.length);
+          setHlVerse((prev) => Math.min(Math.max(1, prev), rows.length));
+        }
+      })
+      .catch(() => {});
+  }, [hlBook, hlChapter]);
+
+  const currentBook = books.find((b) => b.code === hlBook);
+  const maxChapters = Math.max(1, currentBook?.chapter_count || 1);
 
   const addHighlight = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,10 +117,54 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
           <Highlighter className="w-4 h-4 text-[var(--accent-ink)]" />
           {isAr ? 'الآيات المميزة (Highlights)' : 'Verse Highlights'}
         </h3>
-        <form onSubmit={addHighlight} className="grid grid-cols-4 gap-2 text-xs">
-          <input value={hlBook} onChange={(e) => setHlBook(e.target.value.toUpperCase())} placeholder="JHN" className="studio-input rounded-lg px-2 py-1.5" />
-          <input type="number" min={1} value={hlChapter} onChange={(e) => setHlChapter(Number(e.target.value))} className="studio-input rounded-lg px-2 py-1.5" />
-          <input type="number" min={1} value={hlVerse} onChange={(e) => setHlVerse(Number(e.target.value))} className="studio-input rounded-lg px-2 py-1.5" />
+        <form onSubmit={addHighlight} className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          {books.length > 0 ? (
+            <select
+              value={hlBook}
+              onChange={(e) => {
+                setHlBook(e.target.value);
+                setHlChapter(1);
+                setHlVerse(1);
+              }}
+              aria-label={isAr ? 'السفر' : 'Book'}
+              className="studio-input rounded-lg px-2 py-1.5"
+            >
+              {books.map((b) => (
+                <option key={b.code} value={b.code}>
+                  {isAr ? b.name_ar : b.name_en}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input value={hlBook} onChange={(e) => setHlBook(e.target.value.toUpperCase())} placeholder="JHN" className="studio-input rounded-lg px-2 py-1.5" />
+          )}
+          <select
+            value={Math.min(hlChapter, maxChapters)}
+            onChange={(e) => {
+              setHlChapter(Number(e.target.value) || 1);
+              setHlVerse(1);
+            }}
+            aria-label={isAr ? 'الإصحاح' : 'Chapter'}
+            className="studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+          >
+            {Array.from({ length: maxChapters }, (_, i) => i + 1).map((ch) => (
+              <option key={ch} value={ch}>
+                {isAr ? `إصحاح ${ch}` : `Ch ${ch}`}
+              </option>
+            ))}
+          </select>
+          <select
+            value={Math.min(hlVerse, Math.max(1, hlVerseCount))}
+            onChange={(e) => setHlVerse(Number(e.target.value) || 1)}
+            aria-label={isAr ? 'الآية' : 'Verse'}
+            className="studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+          >
+            {Array.from({ length: Math.max(1, hlVerseCount, hlVerse) }, (_, i) => i + 1).map((vs) => (
+              <option key={vs} value={vs}>
+                {isAr ? `آية ${vs}` : `v.${vs}`}
+              </option>
+            ))}
+          </select>
           <select value={hlColor} onChange={(e) => setHlColor(e.target.value)} className="studio-input rounded-lg px-2 py-1.5">
             <option value="pink">{isAr ? 'مرجاني' : 'Coral'}</option>
             <option value="gold">{isAr ? 'برتقالي دافئ' : 'Warm Orange'}</option>
@@ -114,7 +176,7 @@ export const BibleHighlightsAndCollections: React.FC<{ lang: UILanguage }> = ({ 
             value={hlNote}
             onChange={(e) => setHlNote(e.target.value)}
             placeholder={isAr ? 'ملاحظة دراسية (منفصلة عن نص الكتاب)...' : 'Study note (kept separate from Scripture)...'}
-            className="col-span-3 studio-input rounded-lg px-2.5 py-1.5"
+            className="col-span-2 sm:col-span-3 studio-input rounded-lg px-2.5 py-1.5"
           />
           <button type="submit" className="studio-btn-primary rounded-lg px-2 py-1.5 font-semibold" data-testid="add-highlight-btn">
             {isAr ? 'حفظ' : 'Save'}

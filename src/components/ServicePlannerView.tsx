@@ -144,9 +144,30 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
     verseStart: 16,
     verseEnd: 17,
   });
+  const [biblePickerVerseCount, setBiblePickerVerseCount] = useState<number>(36);
 
   const autoSaveTimerRef = useRef<number | null>(null);
   const lastLoadedIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!linkingSectionId) return;
+    fetch(
+      `/api/bible/chapter?translation=${biblePicker.translation}&book=${encodeURIComponent(
+        biblePicker.bookCode
+      )}&chapter=${biblePicker.chapter}`
+    )
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => {
+        const count = Array.isArray(rows) && rows.length > 0 ? rows.length : 50;
+        setBiblePickerVerseCount(count);
+        setBiblePicker((prev) => ({
+          ...prev,
+          verseStart: Math.min(prev.verseStart, count),
+          verseEnd: Math.min(Math.max(prev.verseStart, prev.verseEnd), count),
+        }));
+      })
+      .catch(() => {});
+  }, [linkingSectionId, biblePicker.translation, biblePicker.bookCode, biblePicker.chapter]);
 
   useEffect(() => {
     studioFetch<{
@@ -1343,7 +1364,16 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                             </select>
                             <select
                               value={biblePicker.bookCode}
-                              onChange={(e) => setBiblePicker((b) => ({ ...b, bookCode: e.target.value }))}
+                              onChange={(e) =>
+                                setBiblePicker((b) => ({
+                                  ...b,
+                                  bookCode: e.target.value,
+                                  chapter: 1,
+                                  verseStart: 1,
+                                  verseEnd: 1,
+                                }))
+                              }
+                              aria-label={isAr ? 'اختر السفر' : 'Select Book'}
                               className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)]"
                             >
                               {booksList.map((bk) => (
@@ -1352,34 +1382,73 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                                 </option>
                               ))}
                             </select>
-                            <input
-                              type="number"
-                              min={1}
+                            <select
                               value={biblePicker.chapter}
                               onChange={(e) =>
-                                setBiblePicker((b) => ({ ...b, chapter: Math.max(1, Number(e.target.value) || 1) }))
+                                setBiblePicker((b) => ({
+                                  ...b,
+                                  chapter: Math.max(1, Number(e.target.value) || 1),
+                                  verseStart: 1,
+                                  verseEnd: 1,
+                                }))
                               }
-                              className="w-14 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
-                            />
-                            <input
-                              type="number"
-                              min={1}
+                              aria-label={isAr ? 'اختر الإصحاح' : 'Select Chapter'}
+                              className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
+                            >
+                              {Array.from(
+                                {
+                                  length: Math.max(
+                                    1,
+                                    booksList.find((bk) => bk.code === biblePicker.bookCode)?.chapter_count || 1
+                                  ),
+                                },
+                                (_, i) => i + 1
+                              ).map((ch) => (
+                                <option key={ch} value={ch}>
+                                  {isAr ? `إصحاح ${ch}` : `Ch ${ch}`}
+                                </option>
+                              ))}
+                            </select>
+                            <select
                               value={biblePicker.verseStart}
-                              onChange={(e) =>
-                                setBiblePicker((b) => ({ ...b, verseStart: Math.max(1, Number(e.target.value) || 1) }))
-                              }
-                              className="w-14 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
-                            />
+                              onChange={(e) => {
+                                const vs = Math.max(1, Number(e.target.value) || 1);
+                                setBiblePicker((b) => ({
+                                  ...b,
+                                  verseStart: vs,
+                                  verseEnd: Math.max(vs, b.verseEnd),
+                                }));
+                              }}
+                              aria-label={isAr ? 'من آية' : 'From Verse'}
+                              className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
+                            >
+                              {Array.from({ length: Math.max(1, biblePickerVerseCount) }, (_, i) => i + 1).map((v) => (
+                                <option key={v} value={v}>
+                                  {isAr ? `آية ${v}` : `v.${v}`}
+                                </option>
+                              ))}
+                            </select>
                             <span className="text-xs text-[var(--text-muted)]">-</span>
-                            <input
-                              type="number"
-                              min={1}
+                            <select
                               value={biblePicker.verseEnd}
                               onChange={(e) =>
-                                setBiblePicker((b) => ({ ...b, verseEnd: Math.max(1, Number(e.target.value) || 1) }))
+                                setBiblePicker((b) => ({
+                                  ...b,
+                                  verseEnd: Math.max(b.verseStart, Number(e.target.value) || b.verseStart),
+                                }))
                               }
-                              className="w-14 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
-                            />
+                              aria-label={isAr ? 'إلى آية' : 'To Verse'}
+                              className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)]"
+                            >
+                              {Array.from(
+                                { length: Math.max(1, biblePickerVerseCount - biblePicker.verseStart + 1) },
+                                (_, i) => biblePicker.verseStart + i
+                              ).map((v) => (
+                                <option key={v} value={v}>
+                                  {isAr ? `آية ${v}` : `v.${v}`}
+                                </option>
+                              ))}
+                            </select>
                             <button
                               type="button"
                               onClick={() => {

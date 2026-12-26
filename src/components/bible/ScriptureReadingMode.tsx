@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronLeft,
@@ -8,6 +8,9 @@ import {
   Minimize2,
   MonitorPlay,
 } from 'lucide-react';
+import { BibleReferenceNavigator } from './BibleReferenceNavigator';
+import { useBibleBooks } from '../../hooks/useBibleBooks';
+import type { BibleReadingDisplayMode } from '../../shared/bibleNavigation';
 import type {
   BibleBook,
   BibleTranslationCode,
@@ -19,17 +22,30 @@ interface ScriptureReadingModeProps {
   lang: UILanguage;
   translation: BibleTranslationCode;
   onChangeTranslation: (tr: BibleTranslationCode) => void;
+  books?: BibleBook[];
   bookCode: string;
   bookObj?: BibleBook;
   chapter: number;
+  activeVerse?: number;
   verses: BibleVerse[];
+  readingDisplayMode?: BibleReadingDisplayMode;
+  onChangeReadingDisplayMode?: (mode: BibleReadingDisplayMode) => void;
+  onChangeBook?: (bookCode: string) => void;
+  onChangeChapter?: (chapter: number) => void;
+  onChangeVerse?: (verse: number) => void;
   canPrevChapter: boolean;
   canNextChapter: boolean;
   onPrevChapter: () => void;
   onNextChapter: () => void;
+  canPrevVerse?: boolean;
+  canNextVerse?: boolean;
+  onPrevVerse?: () => void;
+  onNextVerse?: () => void;
   onRestoreSavedPosition?: (pos: { translation: BibleTranslationCode; bookCode: string; chapter: number }) => void;
   onPresentChapter: () => void;
   onPreviewChapter?: () => void;
+  onPresentVerse?: (verse: BibleVerse) => void;
+  onPreviewVerse?: (verse: BibleVerse) => void;
 }
 
 const STORAGE_KEY = 'churchly_reading_mode_v1';
@@ -52,26 +68,70 @@ export const ScriptureReadingMode: React.FC<ScriptureReadingModeProps> = ({
   lang,
   translation,
   onChangeTranslation,
+  books: providedBooks,
   bookCode,
   bookObj,
   chapter,
+  activeVerse = 1,
   verses,
+  readingDisplayMode = 'chapter',
+  onChangeReadingDisplayMode,
+  onChangeBook,
+  onChangeChapter,
+  onChangeVerse,
   canPrevChapter,
   canNextChapter,
   onPrevChapter,
   onNextChapter,
-  onRestoreSavedPosition,
+  canPrevVerse = false,
+  canNextVerse = false,
+  onPrevVerse,
+  onNextVerse,
   onPresentChapter,
   onPreviewChapter,
+  onPresentVerse,
+  onPreviewVerse,
 }) => {
   const isAr = lang === 'ar';
+  const books = useBibleBooks(providedBooks);
   const [fullFocus, setFullFocus] = useState(false);
+  const [localDisplayMode, setLocalDisplayMode] = useState<BibleReadingDisplayMode>(readingDisplayMode);
+  const [localActiveVerse, setLocalActiveVerse] = useState<number>(activeVerse);
+  const verseRefs = useRef<Record<number, HTMLElement | null>>({});
+
+  useEffect(() => {
+    setLocalDisplayMode(readingDisplayMode);
+  }, [readingDisplayMode]);
+
+  useEffect(() => {
+    setLocalActiveVerse(activeVerse);
+  }, [activeVerse]);
+
+  const effectiveMode = onChangeReadingDisplayMode ? readingDisplayMode : localDisplayMode;
+  const effectiveVerse = onChangeVerse ? activeVerse : localActiveVerse;
+  const handleSelectVerse = (vNum: number) => {
+    if (onChangeVerse) onChangeVerse(vNum);
+    else setLocalActiveVerse(vNum);
+  };
+  const handleSelectMode = (m: BibleReadingDisplayMode) => {
+    if (onChangeReadingDisplayMode) onChangeReadingDisplayMode(m);
+    else setLocalDisplayMode(m);
+  };
+
   const [prefs, setPrefs] = useState<ReadingPrefs>(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<ReadingPrefs>;
-        return { ...DEFAULT_PREFS, ...parsed };
+        return {
+          fontSize: parsed.fontSize || DEFAULT_PREFS.fontSize,
+          lineHeight: parsed.lineHeight || DEFAULT_PREFS.lineHeight,
+          width: parsed.width || DEFAULT_PREFS.width,
+          showVerseNumbers:
+            typeof parsed.showVerseNumbers === 'boolean'
+              ? parsed.showVerseNumbers
+              : DEFAULT_PREFS.showVerseNumbers,
+        };
       }
     } catch {
       // ignore storage errors
@@ -79,33 +139,7 @@ export const ScriptureReadingMode: React.FC<ScriptureReadingModeProps> = ({
     return DEFAULT_PREFS;
   });
 
-  // Restore last reading position on first mount if saved
-  const [restoredOnce, setRestoredOnce] = useState(false);
-  useEffect(() => {
-    if (restoredOnce) return;
-    setRestoredOnce(true);
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          translation?: BibleTranslationCode;
-          bookCode?: string;
-          chapter?: number;
-        };
-        if (parsed.bookCode && parsed.chapter && parsed.translation && onRestoreSavedPosition) {
-          onRestoreSavedPosition({
-            translation: parsed.translation === 'WEB' ? 'WEB' : 'SVD',
-            bookCode: parsed.bookCode,
-            chapter: parsed.chapter,
-          });
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }, [restoredOnce, onRestoreSavedPosition]);
-
-  // Save reading position + typography preferences
+  // Save typography preferences + current reading position without overwriting parent navigation on mount
   useEffect(() => {
     try {
       window.localStorage.setItem(
@@ -115,15 +149,28 @@ export const ScriptureReadingMode: React.FC<ScriptureReadingModeProps> = ({
           translation,
           bookCode,
           chapter,
+          verse: effectiveVerse,
         })
       );
     } catch {
       // ignore
     }
-  }, [prefs, translation, bookCode, chapter]);
+  }, [prefs, translation, bookCode, chapter, effectiveVerse]);
+
+  useEffect(() => {
+    const el = verseRefs.current[effectiveVerse];
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [effectiveVerse, effectiveMode, chapter, bookCode]);
 
   const dir = translation === 'SVD' ? 'rtl' : 'ltr';
-  const bookTitle = bookObj ? (translation === 'SVD' ? bookObj.name_ar : bookObj.name_en) : bookCode;
+  const resolvedBookObj = bookObj || books.find((b) => b.code === bookCode);
+  const bookTitle = resolvedBookObj
+    ? translation === 'SVD'
+      ? resolvedBookObj.name_ar
+      : resolvedBookObj.name_en
+    : bookCode;
 
   const fontSizeClass =
     prefs.fontSize === 'md'
@@ -140,6 +187,13 @@ export const ScriptureReadingMode: React.FC<ScriptureReadingModeProps> = ({
       : prefs.width === 'medium'
       ? 'max-w-4xl'
       : 'max-w-6xl';
+
+  const focusedVerseObj =
+    verses.find((v) => v.verse === effectiveVerse) || verses[0] || null;
+
+  const PrevIcon = isAr ? ChevronRight : ChevronLeft;
+  const NextIcon = isAr ? ChevronLeft : ChevronRight;
+  const isVerseMode = effectiveMode === 'single' || effectiveMode === 'verseByVerse';
 
   return (
     <div
@@ -238,7 +292,47 @@ export const ScriptureReadingMode: React.FC<ScriptureReadingModeProps> = ({
           </div>
         </div>
 
-        {/* Continuous Chapter Body */}
+        {/* Universal Bible Reference Navigation Bar inside Reading Mode */}
+        {books.length > 0 && onChangeBook && onChangeChapter && (
+          <BibleReferenceNavigator
+            lang={lang}
+            translation={translation}
+            books={books}
+            bookCode={bookCode}
+            chapter={chapter}
+            verse={effectiveVerse}
+            verseCount={verses.length}
+            onChangeBook={onChangeBook}
+            onChangeChapter={onChangeChapter}
+            onChangeVerse={handleSelectVerse}
+            readingMode={effectiveMode}
+            onChangeReadingMode={handleSelectMode}
+            canPrevChapter={canPrevChapter}
+            canNextChapter={canNextChapter}
+            onPrevChapter={onPrevChapter}
+            onNextChapter={onNextChapter}
+            canPrevVerse={onPrevVerse ? canPrevVerse : effectiveVerse > 1 || canPrevChapter}
+            canNextVerse={onNextVerse ? canNextVerse : effectiveVerse < verses.length || canNextChapter}
+            onPrevVerse={
+              onPrevVerse ||
+              (() => {
+                if (effectiveVerse > 1) handleSelectVerse(effectiveVerse - 1);
+                else if (canPrevChapter) onPrevChapter();
+              })
+            }
+            onNextVerse={
+              onNextVerse ||
+              (() => {
+                if (effectiveVerse < verses.length) handleSelectVerse(effectiveVerse + 1);
+                else if (canNextChapter) onNextChapter();
+              })
+            }
+            variant="full"
+            testIdPrefix="reading-nav"
+          />
+        )}
+
+        {/* Reading Body */}
         <article
           dir={dir}
           className="studio-surface rounded-3xl p-6 sm:p-10 space-y-6 shadow-[var(--shadow-md)]"
@@ -246,32 +340,63 @@ export const ScriptureReadingMode: React.FC<ScriptureReadingModeProps> = ({
           <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
             <div>
               <h2 className="text-2xl font-bold text-[var(--text-primary)]">
-                {bookTitle} — {translation === 'SVD' ? `الإصحاح ${chapter}` : `Chapter ${chapter}`}
+                {bookTitle} —{' '}
+                {effectiveMode === 'single' && focusedVerseObj
+                  ? `${chapter}:${focusedVerseObj.verse}`
+                  : translation === 'SVD'
+                  ? `الإصحاح ${chapter}`
+                  : `Chapter ${chapter}`}
               </h2>
-              <p className="text-xs text-[var(--text-muted)] mt-1">
+              <p className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
                 {translation} · {verses.length} {translation === 'SVD' ? 'آية' : 'verses'}
+                {effectiveMode !== 'chapter' && focusedVerseObj
+                  ? ` · ${translation === 'SVD' ? `الآية ${focusedVerseObj.verse}` : `Verse ${focusedVerseObj.verse}`}`
+                  : ''}
               </p>
             </div>
 
-            <div className="flex items-center gap-2" dir={isAr ? 'rtl' : 'ltr'}>
-              <button
-                type="button"
-                data-testid="reading-mode-send-projector"
-                onClick={onPresentChapter}
-                className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                <MonitorPlay className="w-3.5 h-3.5" />
-                <span>{isAr ? 'إرسال الإصحاح للبروجكتور' : 'Send to Projector'}</span>
-              </button>
-              {onPreviewChapter && (
+            <div className="flex flex-wrap items-center gap-2" dir={isAr ? 'rtl' : 'ltr'}>
+              {effectiveMode === 'single' && focusedVerseObj && onPresentVerse ? (
                 <button
                   type="button"
-                  onClick={onPreviewChapter}
+                  data-testid="reading-mode-send-projector"
+                  onClick={() => onPresentVerse(focusedVerseObj)}
+                  className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إرسال الآية للبروجكتور' : 'Present Verse'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="reading-mode-send-projector"
+                  onClick={onPresentChapter}
+                  className="studio-btn-primary inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إرسال الإصحاح للبروجكتور' : 'Send to Projector'}</span>
+                </button>
+              )}
+              {effectiveMode === 'single' && focusedVerseObj && onPreviewVerse ? (
+                <button
+                  type="button"
+                  onClick={() => onPreviewVerse(focusedVerseObj)}
                   className="studio-btn-secondary inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'معاينة' : 'Preview'}</span>
+                  <span>{isAr ? 'معاينة الآية' : 'Preview Verse'}</span>
                 </button>
+              ) : (
+                onPreviewChapter && (
+                  <button
+                    type="button"
+                    onClick={onPreviewChapter}
+                    className="studio-btn-secondary inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'معاينة' : 'Preview'}</span>
+                  </button>
+                )
               )}
             </div>
           </header>
@@ -282,47 +407,153 @@ export const ScriptureReadingMode: React.FC<ScriptureReadingModeProps> = ({
                 ? 'هذا الإصحاح غير متاح حالياً في هذه الترجمة.'
                 : 'This chapter is not available in the selected translation.'}
             </p>
+          ) : effectiveMode === 'single' && focusedVerseObj ? (
+            <div
+              data-testid="reading-mode-single-verse-card"
+              className="py-6 sm:py-10 px-4 sm:px-8 rounded-2xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-mono-tabular text-[var(--accent-ink)] font-bold">
+                <span>
+                  {bookTitle} {chapter}:{focusedVerseObj.verse} ({translation})
+                </span>
+                <span>
+                  {focusedVerseObj.verse} / {verses.length}
+                </span>
+              </div>
+              <p
+                className={`${
+                  prefs.fontSize === 'md'
+                    ? 'text-xl sm:text-2xl'
+                    : prefs.fontSize === 'lg'
+                    ? 'text-2xl sm:text-3xl'
+                    : 'text-3xl sm:text-4xl'
+                } ${lineHeightClass} text-[var(--text-primary)] ${
+                  translation === 'SVD' ? 'font-scripture-ar' : ''
+                }`}
+              >
+                {focusedVerseObj.text}
+              </p>
+            </div>
+          ) : effectiveMode === 'verseByVerse' ? (
+            <div data-testid="reading-mode-verse-by-verse-list" className="space-y-3">
+              {verses.map((v) => {
+                const isFocused = v.verse === effectiveVerse;
+                return (
+                  <div
+                    key={v.id}
+                    ref={(el) => {
+                      verseRefs.current[v.verse] = el;
+                    }}
+                    onClick={() => handleSelectVerse(v.verse)}
+                    className={`p-4 rounded-2xl border transition-colors cursor-pointer flex items-start justify-between gap-3 ${
+                      isFocused
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] shadow-[var(--shadow-sm)]'
+                        : 'bg-[var(--bg-surface-subtle)]/65 border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-baseline gap-3 min-w-0 flex-1">
+                      <span className="font-mono-tabular text-xs font-bold text-[var(--accent-ink)] min-w-[1.75rem] shrink-0">
+                        {v.verse}
+                      </span>
+                      <p
+                        className={`${fontSizeClass} ${lineHeightClass} text-[var(--text-primary)] ${
+                          translation === 'SVD' ? 'font-scripture-ar' : ''
+                        }`}
+                      >
+                        {v.text}
+                      </p>
+                    </div>
+                    {onPresentVerse && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onPresentVerse(v);
+                        }}
+                        className="studio-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer"
+                      >
+                        {isAr ? 'عرض' : 'Present'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             <div
               className={`${fontSizeClass} ${lineHeightClass} text-[var(--text-primary)] ${
                 translation === 'SVD' ? 'font-scripture-ar' : ''
               }`}
             >
-              {verses.map((v) => (
-                <span key={v.id} className="inline">
-                  {prefs.showVerseNumbers && (
-                    <sup className="font-mono-tabular text-[11px] font-bold text-[var(--accent-ink)] mx-1 select-none">
-                      {v.verse}
-                    </sup>
-                  )}
-                  <span>{v.text} </span>
-                </span>
-              ))}
+              {verses.map((v) => {
+                const isFocused = v.verse === effectiveVerse;
+                return (
+                  <span
+                    key={v.id}
+                    ref={(el) => {
+                      verseRefs.current[v.verse] = el;
+                    }}
+                    onClick={() => handleSelectVerse(v.verse)}
+                    className={`inline rounded transition-colors cursor-pointer ${
+                      isFocused ? 'bg-[var(--accent-tint)] px-1' : ''
+                    }`}
+                  >
+                    {prefs.showVerseNumbers && (
+                      <sup className="font-mono-tabular text-[11px] font-bold text-[var(--accent-ink)] mx-1 select-none">
+                        {v.verse}
+                      </sup>
+                    )}
+                    <span>{v.text} </span>
+                  </span>
+                );
+              })}
             </div>
           )}
 
-          {/* Footer Chapter Paging */}
+          {/* Footer Paging (Mode-Aware: Verse in single/verse-by-verse, Chapter in chapter mode) */}
           <footer
             dir={isAr ? 'rtl' : 'ltr'}
-            className="pt-5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3"
+            className="pt-5 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3"
           >
             <button
               type="button"
-              disabled={!canPrevChapter}
-              onClick={onPrevChapter}
+              disabled={isVerseMode && onPrevVerse ? !canPrevVerse : !canPrevChapter}
+              onClick={() => {
+                if (isVerseMode && onPrevVerse) onPrevVerse();
+                else onPrevChapter();
+              }}
               className="studio-btn-secondary inline-flex items-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
             >
-              {isAr ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-              <span>{isAr ? 'الإصحاح السابق' : 'Previous Chapter'}</span>
+              <PrevIcon className="w-4 h-4" />
+              <span>
+                {isVerseMode
+                  ? isAr
+                    ? 'الآية السابقة'
+                    : 'Previous Verse'
+                  : isAr
+                  ? 'الإصحاح السابق'
+                  : 'Previous Chapter'}
+              </span>
             </button>
             <button
               type="button"
-              disabled={!canNextChapter}
-              onClick={onNextChapter}
+              disabled={isVerseMode && onNextVerse ? !canNextVerse : !canNextChapter}
+              onClick={() => {
+                if (isVerseMode && onNextVerse) onNextVerse();
+                else onNextChapter();
+              }}
               className="studio-btn-secondary inline-flex items-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
             >
-              <span>{isAr ? 'الإصحاح التالي' : 'Next Chapter'}</span>
-              {isAr ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              <span>
+                {isVerseMode
+                  ? isAr
+                    ? 'الآية التالية'
+                    : 'Next Verse'
+                  : isAr
+                  ? 'الإصحاح التالي'
+                  : 'Next Chapter'}
+              </span>
+              <NextIcon className="w-4 h-4" />
             </button>
           </footer>
         </article>

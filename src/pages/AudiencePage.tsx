@@ -1,8 +1,18 @@
 // © 2026 Jonathan. All Rights Reserved.
 // Mobile-first public Congregation Interaction page (/audience) — Groups 5 (#29-#34).
 // Zero login / PIN / passwords. Strictly sanitized read-only Bible & live lyrics + polls, Q&A, quizzes.
-import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, HelpCircle, MessageSquare, Music, Search, Send, Sparkles, Vote } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, ChevronLeft, ChevronRight, HelpCircle, MessageSquare, Music, Search, Send, Sparkles, Vote } from 'lucide-react';
+import { BibleReferenceNavigator } from '../components/bible/BibleReferenceNavigator';
+import { useBibleBooks } from '../hooks/useBibleBooks';
+import {
+  canStepBibleChapter,
+  canStepBibleVerse,
+  getStepBibleChapterTarget,
+  getStepBibleVerseTarget,
+  type BibleReadingDisplayMode,
+} from '../shared/bibleNavigation';
+import type { BibleBook } from '../shared/types';
 
 type AudienceTab = 'lyrics' | 'bible' | 'interact' | 'quiz';
 
@@ -53,6 +63,7 @@ interface BookRow {
 
 interface VerseRow {
   id: number;
+  book_code?: string;
   chapter: number;
   verse: number;
   text: string;
@@ -77,13 +88,17 @@ export const AudiencePage: React.FC = () => {
   const isAr = lang === 'ar';
 
   // Bible state
-  const [books, setBooks] = useState<BookRow[]>([]);
+  const books: BibleBook[] = useBibleBooks();
   const [translation, setTranslation] = useState<'SVD' | 'WEB'>('SVD');
   const [bookCode, setBookCode] = useState('JHN');
   const [chapter, setChapter] = useState(3);
+  const [activeVerse, setActiveVerse] = useState(16);
+  const [readingMode, setReadingMode] = useState<BibleReadingDisplayMode>('chapter');
   const [verses, setVerses] = useState<VerseRow[]>([]);
   const [bibleSearch, setBibleSearch] = useState('');
   const [searchHits, setSearchHits] = useState<VerseRow[] | null>(null);
+  const pendingLastVerseRef = useRef(false);
+  const verseRowRefs = useRef<Record<number, HTMLElement | null>>({});
 
   // Poll / Q&A / Quiz state
   const [votedOption, setVotedOption] = useState<number | null>(null);
@@ -135,23 +150,82 @@ export const AudiencePage: React.FC = () => {
   }, [isAr]);
 
   useEffect(() => {
-    fetch('/api/bible/books')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((rows) => {
-        if (Array.isArray(rows)) setBooks(rows);
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
     if (tab !== 'bible' || searchHits !== null) return;
     fetch(`/api/bible/chapter?book=${encodeURIComponent(bookCode)}&chapter=${chapter}&translation=${translation}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((rows) => {
-        if (Array.isArray(rows)) setVerses(rows);
+        if (Array.isArray(rows)) {
+          setVerses(rows);
+          if (pendingLastVerseRef.current) {
+            pendingLastVerseRef.current = false;
+            setActiveVerse(rows[rows.length - 1]?.verse || 1);
+          }
+        }
       })
       .catch(() => {});
   }, [tab, bookCode, chapter, translation, searchHits]);
+
+  useEffect(() => {
+    if (tab !== 'bible' || searchHits !== null) return;
+    const el = verseRowRefs.current[activeVerse];
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeVerse, chapter, bookCode, readingMode, tab, searchHits, verses.length]);
+
+  const canPrevChapter = canStepBibleChapter(books, bookCode, chapter, -1);
+  const canNextChapter = canStepBibleChapter(books, bookCode, chapter, 1);
+  const canPrevVerse = canStepBibleVerse(books, bookCode, chapter, activeVerse, verses.length, -1);
+  const canNextVerse = canStepBibleVerse(books, bookCode, chapter, activeVerse, verses.length, 1);
+
+  const handlePrevChapter = useCallback(() => {
+    const target = getStepBibleChapterTarget(books, bookCode, chapter, -1);
+    if (!target) return;
+    pendingLastVerseRef.current = false;
+    setBookCode(target.bookCode);
+    setChapter(target.chapter);
+    setActiveVerse(1);
+    setSearchHits(null);
+  }, [books, bookCode, chapter]);
+
+  const handleNextChapter = useCallback(() => {
+    const target = getStepBibleChapterTarget(books, bookCode, chapter, 1);
+    if (!target) return;
+    pendingLastVerseRef.current = false;
+    setBookCode(target.bookCode);
+    setChapter(target.chapter);
+    setActiveVerse(1);
+    setSearchHits(null);
+  }, [books, bookCode, chapter]);
+
+  const handlePrevVerse = useCallback(() => {
+    const target = getStepBibleVerseTarget(books, bookCode, chapter, activeVerse, verses.length, -1);
+    if (!target) return;
+    if (target.needsChapterLoad) {
+      pendingLastVerseRef.current = target.verse === 'last';
+      setBookCode(target.bookCode);
+      setChapter(target.chapter);
+      if (typeof target.verse === 'number') setActiveVerse(target.verse);
+    } else if (typeof target.verse === 'number') {
+      pendingLastVerseRef.current = false;
+      setActiveVerse(target.verse);
+    }
+    setSearchHits(null);
+  }, [activeVerse, books, bookCode, chapter, verses.length]);
+
+  const handleNextVerse = useCallback(() => {
+    const target = getStepBibleVerseTarget(books, bookCode, chapter, activeVerse, verses.length, 1);
+    if (!target) return;
+    pendingLastVerseRef.current = false;
+    if (target.needsChapterLoad) {
+      setBookCode(target.bookCode);
+      setChapter(target.chapter);
+      setActiveVerse(1);
+    } else if (typeof target.verse === 'number') {
+      setActiveVerse(target.verse);
+    }
+    setSearchHits(null);
+  }, [activeVerse, books, bookCode, chapter, verses.length]);
 
   const handleBibleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -164,7 +238,15 @@ export const AudiencePage: React.FC = () => {
     );
     if (res.ok) {
       const data = await res.json();
-      setSearchHits(Array.isArray(data?.verses) ? data.verses : []);
+      if (data?.parsedRef?.book?.code) {
+        pendingLastVerseRef.current = false;
+        setBookCode(data.parsedRef.book.code);
+        setChapter(data.parsedRef.chapter || 1);
+        setActiveVerse(data.parsedRef.verseStart || 1);
+        setSearchHits(null);
+      } else {
+        setSearchHits(Array.isArray(data?.verses) ? data.verses : []);
+      }
     }
   };
 
@@ -210,6 +292,9 @@ export const AudiencePage: React.FC = () => {
   };
 
   const currentBook = books.find((b) => b.code === bookCode);
+  const focusedVerse = verses.find((v) => v.verse === activeVerse) || verses[0] || null;
+  const PrevIcon = isAr ? ChevronRight : ChevronLeft;
+  const NextIcon = isAr ? ChevronLeft : ChevronRight;
 
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-20">
@@ -287,84 +372,197 @@ export const AudiencePage: React.FC = () => {
         )}
 
         {tab === 'bible' && (
-          <section className="space-y-3">
-            <form onSubmit={handleBibleSearch} className="flex gap-2">
-              <input
-                value={bibleSearch}
-                onChange={(e) => setBibleSearch(e.target.value)}
-                placeholder={isAr ? 'ابحث في الكتاب المقدس...' : 'Search Scripture...'}
-                className="flex-1 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl px-3 py-2 text-xs text-[var(--text-primary)]"
-              />
-              <button type="submit" className="studio-btn-primary px-3 py-2 rounded-xl text-xs cursor-pointer">
-                <Search className="w-4 h-4" />
+          <section className="space-y-3" data-testid="audience-bible-section">
+            <div className="flex gap-2 items-center">
+              <form onSubmit={handleBibleSearch} className="flex-1 flex gap-2">
+                <input
+                  value={bibleSearch}
+                  onChange={(e) => setBibleSearch(e.target.value)}
+                  placeholder={isAr ? 'ابحث في الكتاب المقدس...' : 'Search Scripture...'}
+                  className="flex-1 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl px-3 py-2 text-xs text-[var(--text-primary)]"
+                />
+                <button type="submit" className="studio-btn-primary px-3 py-2 rounded-xl text-xs cursor-pointer">
+                  <Search className="w-4 h-4" />
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => setTranslation((t) => (t === 'SVD' ? 'WEB' : 'SVD'))}
+                className="studio-btn-secondary px-3 py-2 rounded-xl text-xs font-mono-tabular font-semibold cursor-pointer"
+              >
+                {translation}
               </button>
-            </form>
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={translation}
-                onChange={(e) => setTranslation(e.target.value as 'SVD' | 'WEB')}
-                className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs"
-              >
-                <option value="SVD">SVD (العربية)</option>
-                <option value="WEB">WEB (English)</option>
-              </select>
-              <select
-                value={bookCode}
-                onChange={(e) => {
-                  setBookCode(e.target.value);
-                  setChapter(1);
-                  setSearchHits(null);
-                }}
-                className="flex-1 min-w-[140px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-2.5 py-1.5 text-xs"
-              >
-                {books.map((b) => (
-                  <option key={b.code} value={b.code}>
-                    {isAr ? b.name_ar : b.name_en}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min={1}
-                max={currentBook?.chapter_count || 150}
-                value={chapter}
-                onChange={(e) => {
-                  setChapter(Math.max(1, Number(e.target.value) || 1));
-                  setSearchHits(null);
-                }}
-                className="w-16 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-2 py-1.5 text-xs text-center"
-              />
             </div>
 
+            {books.length > 0 && (
+              <BibleReferenceNavigator
+                lang={lang}
+                translation={translation}
+                books={books}
+                bookCode={bookCode}
+                chapter={chapter}
+                verse={activeVerse}
+                verseCount={verses.length}
+                onChangeBook={(bk) => {
+                  pendingLastVerseRef.current = false;
+                  setBookCode(bk);
+                  setChapter(1);
+                  setActiveVerse(1);
+                  setSearchHits(null);
+                }}
+                onChangeChapter={(ch) => {
+                  pendingLastVerseRef.current = false;
+                  setChapter(ch);
+                  setActiveVerse(1);
+                  setSearchHits(null);
+                }}
+                onChangeVerse={(vs) => {
+                  pendingLastVerseRef.current = false;
+                  setActiveVerse(vs);
+                  setSearchHits(null);
+                }}
+                readingMode={readingMode}
+                onChangeReadingMode={(m) => {
+                  setReadingMode(m);
+                  setSearchHits(null);
+                }}
+                canPrevChapter={canPrevChapter}
+                canNextChapter={canNextChapter}
+                onPrevChapter={handlePrevChapter}
+                onNextChapter={handleNextChapter}
+                canPrevVerse={canPrevVerse}
+                canNextVerse={canNextVerse}
+                onPrevVerse={handlePrevVerse}
+                onNextVerse={handleNextVerse}
+                variant="compact"
+                testIdPrefix="audience-nav"
+              />
+            )}
+
             <div className="studio-surface rounded-2xl p-4 space-y-2.5 max-h-[60vh] overflow-y-auto">
-              {searchHits !== null && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchHits(null);
-                    setBibleSearch('');
-                  }}
-                  className="text-xs text-[var(--accent-ink)] underline cursor-pointer"
-                >
-                  {isAr ? 'العودة لقراءة الإصحاح' : 'Back to chapter reading'}
-                </button>
-              )}
-              {(searchHits ?? verses).map((v) => (
-                <p
-                  key={v.id}
-                  dir={translation === 'SVD' ? 'rtl' : 'ltr'}
-                  className="text-sm leading-relaxed text-[var(--text-primary)]"
-                >
-                  <span className="text-[11px] font-bold text-[var(--accent-ink)] me-1.5">
-                    {searchHits ? `${isAr ? v.book_name_ar : v.book_name_en} ${v.chapter}:${v.verse}` : v.verse}
-                  </span>
-                  {v.text}
-                </p>
-              ))}
-              {(searchHits ?? verses).length === 0 && (
-                <p className="text-xs text-[var(--text-secondary)] text-center py-6">
-                  {isAr ? 'لا توجد نتائج.' : 'No verses found.'}
-                </p>
+              {searchHits !== null ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchHits(null);
+                      setBibleSearch('');
+                    }}
+                    className="text-xs text-[var(--accent-ink)] underline cursor-pointer"
+                  >
+                    {isAr ? 'العودة لقراءة الإصحاح' : 'Back to chapter reading'}
+                  </button>
+                  {searchHits.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        if (v.book_code) setBookCode(v.book_code);
+                        setChapter(v.chapter);
+                        setActiveVerse(v.verse);
+                        setSearchHits(null);
+                      }}
+                      dir={translation === 'SVD' ? 'rtl' : 'ltr'}
+                      className="w-full text-start p-2.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-sm leading-relaxed text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <span className="text-[11px] font-bold text-[var(--accent-ink)] me-1.5">
+                        {isAr ? v.book_name_ar : v.book_name_en} {v.chapter}:{v.verse}
+                      </span>
+                      {v.text}
+                    </button>
+                  ))}
+                  {searchHits.length === 0 && (
+                    <p className="text-xs text-[var(--text-secondary)] text-center py-6">
+                      {isAr ? 'لا توجد نتائج.' : 'No verses found.'}
+                    </p>
+                  )}
+                </>
+              ) : readingMode === 'single' && focusedVerse ? (
+                <div data-testid="audience-single-verse-card" className="space-y-4 py-2">
+                  <div className="text-xs font-bold text-[var(--accent-ink)] tabular-nums">
+                    {currentBook ? (translation === 'SVD' ? currentBook.name_ar : currentBook.name_en) : bookCode}{' '}
+                    {chapter}:{focusedVerse.verse} ({focusedVerse.verse}/{verses.length})
+                  </div>
+                  <p
+                    dir={translation === 'SVD' ? 'rtl' : 'ltr'}
+                    className={`leading-relaxed text-[var(--text-primary)] ${
+                      translation === 'SVD' ? 'font-scripture-ar text-xl' : 'text-lg'
+                    }`}
+                  >
+                    {focusedVerse.text}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)]">
+                    <button
+                      type="button"
+                      disabled={!canPrevVerse}
+                      onClick={handlePrevVerse}
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                    >
+                      <PrevIcon className="w-4 h-4" />
+                      <span>{isAr ? 'الآية السابقة' : 'Prev Verse'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canNextVerse}
+                      onClick={handleNextVerse}
+                      className="studio-btn-primary inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                    >
+                      <span>{isAr ? 'الآية التالية' : 'Next Verse'}</span>
+                      <NextIcon className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ) : readingMode === 'verseByVerse' ? (
+                <div className="space-y-2">
+                  {verses.map((v) => {
+                    const isFocused = v.verse === activeVerse;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        ref={(el) => {
+                          verseRowRefs.current[v.verse] = el;
+                        }}
+                        onClick={() => setActiveVerse(v.verse)}
+                        dir={translation === 'SVD' ? 'rtl' : 'ltr'}
+                        className={`w-full text-start p-3 rounded-xl border transition-colors cursor-pointer ${
+                          isFocused
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                            : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)]'
+                        }`}
+                      >
+                        <span className="text-[11px] font-mono-tabular font-bold text-[var(--accent-ink)] me-1.5">
+                          {chapter}:{v.verse}
+                        </span>
+                        <span className="text-sm leading-relaxed text-[var(--text-primary)]">{v.text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  {verses.map((v) => (
+                    <p
+                      key={v.id}
+                      ref={(el) => {
+                        verseRowRefs.current[v.verse] = el;
+                      }}
+                      onClick={() => setActiveVerse(v.verse)}
+                      dir={translation === 'SVD' ? 'rtl' : 'ltr'}
+                      className={`text-sm leading-relaxed text-[var(--text-primary)] rounded-lg px-2 py-1 cursor-pointer ${
+                        v.verse === activeVerse ? 'bg-[var(--accent-tint)]' : ''
+                      }`}
+                    >
+                      <span className="text-[11px] font-bold text-[var(--accent-ink)] me-1.5">{v.verse}</span>
+                      {v.text}
+                    </p>
+                  ))}
+                  {verses.length === 0 && (
+                    <p className="text-xs text-[var(--text-secondary)] text-center py-6">
+                      {isAr ? 'لا توجد نتائج.' : 'No verses found.'}
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </section>
@@ -510,6 +708,7 @@ export const AudiencePage: React.FC = () => {
           <button
             key={id}
             type="button"
+            data-testid={`audience-tab-${id}`}
             onClick={() => setTab(id)}
             className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-semibold cursor-pointer ${
               tab === id ? 'text-[var(--accent-ink)] bg-[var(--accent-tint)]' : 'text-[var(--text-secondary)]'

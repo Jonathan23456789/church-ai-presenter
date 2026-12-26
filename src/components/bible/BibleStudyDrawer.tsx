@@ -9,7 +9,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { BibleStudyAssistantPanel } from './BibleStudyAssistantPanel';
+import { BibleReferenceNavigator } from './BibleReferenceNavigator';
+import { useBibleBooks } from '../../hooks/useBibleBooks';
 import type {
+  BibleBook,
   BibleCommentaryEntry,
   BibleCrossReference,
   BibleDictionaryCategory,
@@ -29,10 +32,12 @@ export interface BibleReadingHistoryItem {
 interface BibleStudyDrawerProps {
   lang: UILanguage;
   translation: BibleTranslationCode;
+  books?: BibleBook[];
   bookCode: string;
   chapter: number;
   selectedVerse?: number;
   verseEnd?: number;
+  verseCount?: number;
   onNavigatePassage: (bookCode: string, chapter: number, verse?: number, pushHistory?: boolean) => void;
   onPresentVerses?: (verses: BibleVerse[], translation: BibleTranslationCode, groupSize: number) => void;
   onPreviewVerses?: (verses: BibleVerse[], translation: BibleTranslationCode, groupSize: number) => void;
@@ -43,10 +48,12 @@ interface BibleStudyDrawerProps {
 export const BibleStudyDrawer: React.FC<BibleStudyDrawerProps> = ({
   lang,
   translation,
+  books: providedBooks,
   bookCode,
   chapter,
   selectedVerse,
   verseEnd,
+  verseCount = 50,
   onNavigatePassage,
   onPresentVerses,
   onPreviewVerses,
@@ -54,6 +61,7 @@ export const BibleStudyDrawer: React.FC<BibleStudyDrawerProps> = ({
   onPopHistory,
 }) => {
   const isAr = lang === 'ar';
+  const books = useBibleBooks(providedBooks);
   const [activeTab, setActiveTab] = useState<'crossrefs' | 'commentary' | 'dictionary' | 'ai'>('crossrefs');
 
   // #9 Cross References
@@ -246,6 +254,23 @@ export const BibleStudyDrawer: React.FC<BibleStudyDrawerProps> = ({
           </button>
         </div>
       </div>
+
+      {books.length > 0 && (
+        <BibleReferenceNavigator
+          lang={lang}
+          translation={translation}
+          books={books}
+          bookCode={bookCode}
+          chapter={chapter}
+          verse={selectedVerse || 1}
+          verseCount={verseCount}
+          onChangeBook={(bk) => onNavigatePassage(bk, 1, 1, false)}
+          onChangeChapter={(ch) => onNavigatePassage(bookCode, ch, 1, false)}
+          onChangeVerse={(vs) => onNavigatePassage(bookCode, chapter, vs, false)}
+          variant="compact"
+          testIdPrefix="drawer-nav"
+        />
+      )}
 
       {/* #9 Cross References Tab */}
       {activeTab === 'crossrefs' && (

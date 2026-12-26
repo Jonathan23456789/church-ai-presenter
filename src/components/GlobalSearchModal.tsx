@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatBytes } from '../shared/mediaUtils';
 import { AnimatedModal } from './ui/MotionPrimitives';
+import { QuickBiblePickerPanel } from './bible/QuickBiblePickerPanel';
 import { useToast } from './ui/ToastProvider';
 import type {
   BibleTranslationCode,
@@ -66,6 +67,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const [translation, setTranslation] = useState<BibleTranslationCode>(defaultTranslation);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<GlobalSearchResultPayload>({ query: '', bible: [], hymns: [], media: [] });
+  const [browseRef, setBrowseRef] = useState<{ bookCode: string; chapter: number; verse: number } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -179,7 +181,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFilter(f.id)}
+                onClick={() => {
+                  setFilter(f.id);
+                  if (f.id !== 'bible') setBrowseRef(null);
+                }}
                 className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   filter === f.id
                     ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] font-semibold'
@@ -189,12 +194,40 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 {lang === 'ar' ? f.labelAr : f.labelEn}
               </button>
             ))}
+            <button
+              type="button"
+              data-testid="global-search-browse-bible-btn"
+              onClick={() =>
+                setBrowseRef((cur) => (cur ? null : { bookCode: 'JHN', chapter: 3, verse: 16 }))
+              }
+              className={`ms-auto inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                browseRef
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                  : 'studio-btn-secondary'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'تصفح الكتاب المقدس' : 'Browse Bible'}</span>
+            </button>
           </div>
         </div>
 
         {/* Unified Results */}
         <div className="flex-1 overflow-y-auto p-4 space-y-5 bg-[var(--bg-canvas)]">
-          {!query.trim() ? (
+          {browseRef ? (
+            <QuickBiblePickerPanel
+              lang={lang}
+              defaultTranslation={translation}
+              initialBookCode={browseRef.bookCode}
+              initialChapter={browseRef.chapter}
+              initialVerse={browseRef.verse}
+              onPresentVerse={onPresentVerse}
+              onPreviewVerse={onPreviewVerse}
+              onAddPlaylistCue={onAddPlaylistCue}
+              onAfterAction={onClose}
+              testIdPrefix="global-bible-nav"
+            />
+          ) : !query.trim() ? (
             <div className="py-12 text-center space-y-2 text-[var(--text-muted)]">
               <Search className="w-8 h-8 mx-auto opacity-40" />
               <p className="text-sm text-[var(--text-secondary)]">
@@ -236,6 +269,20 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                             <p className="text-xs text-[var(--text-secondary)] line-clamp-2 mt-0.5">{v.text}</p>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBrowseRef({
+                                  bookCode: v.book_code,
+                                  chapter: v.chapter,
+                                  verse: v.verse,
+                                })
+                              }
+                              title={lang === 'ar' ? 'تصفح الإصحاح والآيات' : 'Browse book/chapter/verses'}
+                              className="px-2 py-1.5 bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-lg text-xs font-medium text-[var(--accent-ink)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                            >
+                              {lang === 'ar' ? 'تصفح' : 'Browse'}
+                            </button>
                             <button
                               type="button"
                               onClick={() => {

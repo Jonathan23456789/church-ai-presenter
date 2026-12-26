@@ -244,14 +244,22 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     }
   }, []);
 
-  const aspectFrameClass =
-    theme.aspectRatioMode === '16:9'
-      ? 'aspect-[16/9] max-w-full max-h-full w-full'
-      : theme.aspectRatioMode === '16:10'
-      ? 'aspect-[16/10] max-w-full max-h-full w-full'
-      : theme.aspectRatioMode === '4:3'
-      ? 'aspect-[4/3] max-w-full max-h-full h-full'
-      : 'w-full h-full';
+  const isTextSlide =
+    !slide ||
+    slide.itemType === 'bible' ||
+    slide.itemType === 'hymn' ||
+    slide.itemType === 'custom' ||
+    slide.itemType === 'announcement';
+
+  const aspectFrameClass = isTextSlide
+    ? 'w-full h-full'
+    : theme.aspectRatioMode === '16:9'
+    ? 'aspect-[16/9] max-w-full max-h-full w-full'
+    : theme.aspectRatioMode === '16:10'
+    ? 'aspect-[16/10] max-w-full max-h-full w-full'
+    : theme.aspectRatioMode === '4:3'
+    ? 'aspect-[4/3] max-w-full max-h-full h-full'
+    : 'w-full h-full';
 
   // Persistent Audio Node kept outside AnimatePresence so visual transitions never disrupt audio playback
   const persistentAudioElement =
@@ -818,6 +826,31 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       effective.type === 'slide-up' ||
       effective.type === 'slide-down';
 
+    const bodyLen = (s.body || '').length;
+    const secondaryLen = (s.secondaryBody || '').length;
+    const hasBilingual = Boolean(s.secondaryBody && s.secondaryBody.trim().length > 0);
+    const totalLen = bodyLen + secondaryLen;
+    const baseSize = theme.fontSize || 50;
+
+    // Adaptive viewport-safe typography scaling so short verses fill the room and long passages never clip
+    let adaptiveFontSize: string;
+    if (compact) {
+      const compactScale = totalLen > 320 ? 0.24 : totalLen > 180 ? 0.3 : 0.36;
+      adaptiveFontSize = `${Math.max(11, Math.round(baseSize * compactScale))}px`;
+    } else if (totalLen <= 95) {
+      adaptiveFontSize = `clamp(28px, ${hasBilingual ? '4.2vw' : '5.2vw'}, ${Math.round(baseSize * (hasBilingual ? 0.96 : 1.12))}px)`;
+    } else if (totalLen <= 210) {
+      adaptiveFontSize = `clamp(22px, ${hasBilingual ? '3.1vw' : '3.8vw'}, ${Math.round(baseSize * (hasBilingual ? 0.8 : 0.94))}px)`;
+    } else if (totalLen <= 380) {
+      adaptiveFontSize = `clamp(18px, ${hasBilingual ? '2.4vw' : '2.9vw'}, ${Math.round(baseSize * 0.72)}px)`;
+    } else if (totalLen <= 620) {
+      adaptiveFontSize = `clamp(16px, 2.1vw, ${Math.round(baseSize * 0.58)}px)`;
+    } else {
+      adaptiveFontSize = `clamp(14px, 1.65vw, ${Math.round(baseSize * 0.46)}px)`;
+    }
+
+    const useSideBySideBilingual = !compact && hasBilingual && (bodyLen > 70 || secondaryLen > 70);
+
     return (
       <div
         className="relative w-full h-full flex flex-col justify-between overflow-hidden"
@@ -849,18 +882,18 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
         <div
           dir={s.direction === 'rtl' ? 'rtl' : 'ltr'}
-          className={`relative z-10 flex-1 flex flex-col ${textPositionClass} ${alignClass} ${
-            compact ? 'px-5 py-3' : 'px-12 py-10 md:px-20 md:py-14'
+          className={`relative z-10 flex-1 min-h-0 flex flex-col ${textPositionClass} ${alignClass} ${
+            compact ? 'px-4 py-2.5' : 'px-6 py-5 sm:px-10 sm:py-8 md:px-14 md:py-10'
           }`}
         >
           <motion.div
             layout={useMorph ? 'position' : false}
             layoutId={useMorph ? 'morph-text-plate' : undefined}
-            className={`max-w-5xl w-full flex flex-col ${alignClass} ${
+            className={`w-full ${compact ? 'max-w-full' : 'max-w-[94%]'} max-h-full flex flex-col ${alignClass} ${
               textBoxOpacity > 0
                 ? compact
-                  ? 'px-4 py-3 rounded-xl backdrop-blur-md border border-[rgba(214,181,109,0.18)]'
-                  : 'px-8 py-6 md:px-12 md:py-9 rounded-2xl backdrop-blur-md border border-[rgba(214,181,109,0.18)] shadow-2xl'
+                  ? 'px-3.5 py-2.5 rounded-xl backdrop-blur-md border border-[rgba(214,181,109,0.18)]'
+                  : 'px-7 py-5 md:px-11 md:py-8 rounded-2xl backdrop-blur-md border border-[rgba(214,181,109,0.18)] shadow-2xl'
                 : ''
             }`}
             style={
@@ -874,50 +907,68 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 layout={useMorph ? 'position' : false}
                 layoutId={useMorph ? 'morph-slide-subtitle' : undefined}
                 className={`${
-                  compact ? 'text-[10px] mb-1' : 'text-sm md:text-lg mb-3.5'
-                } font-semibold tracking-wide`}
+                  compact ? 'text-[10px] mb-1' : 'text-sm md:text-xl mb-3'
+                } font-semibold tracking-wide shrink-0`}
                 style={{ color: theme.accentColor || '#D6B56D' }}
               >
                 {s.subtitle}
               </motion.div>
             )}
 
-            <motion.div
-              layout={useMorph ? 'position' : false}
-              layoutId={useMorph ? 'morph-slide-body' : undefined}
-              className={`whitespace-pre-line ${
-                s.direction === 'rtl' ? 'leading-[1.68]' : 'leading-[1.45]'
-              } font-semibold drop-shadow-[0_3px_14px_rgba(0,0,0,0.75)]`}
-              style={{
-                color: theme.textColor || '#F8FAFC',
-                fontFamily: resolveFontStyle(theme.fontFamily, s.direction),
-                fontSize: compact
-                  ? `${Math.max(14, Math.round((theme.fontSize || 48) * 0.36))}px`
-                  : `clamp(24px, 3.8vw, ${theme.fontSize || 50}px)`,
-              }}
+            <div
+              className={`w-full min-h-0 ${
+                useSideBySideBilingual
+                  ? 'grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 items-center text-start'
+                  : `flex flex-col ${alignClass}`
+              }`}
             >
-              {s.body}
-            </motion.div>
-
-            {s.secondaryBody && (
               <motion.div
                 layout={useMorph ? 'position' : false}
-                layoutId={useMorph ? 'morph-slide-secondary' : undefined}
-                dir="auto"
-                className={`whitespace-pre-line mt-4 opacity-90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] ${
-                  compact ? 'text-[10px] leading-snug' : 'text-lg md:text-2xl leading-relaxed'
+                layoutId={useMorph ? 'morph-slide-body' : undefined}
+                dir={s.direction === 'rtl' ? 'rtl' : 'ltr'}
+                data-testid="projector-slide-body"
+                className={`whitespace-pre-line break-words ${
+                  s.direction === 'rtl' ? 'leading-[1.62]' : 'leading-[1.42]'
+                } font-semibold drop-shadow-[0_3px_14px_rgba(0,0,0,0.75)] ${
+                  useSideBySideBilingual ? 'md:border-e md:border-white/15 md:pe-7' : ''
                 }`}
                 style={{
-                  color: theme.textColor || '#E2E8F0',
-                  fontFamily: resolveFontStyle(
-                    theme.fontFamily,
-                    /[\u0600-\u06FF]/.test(s.secondaryBody) ? 'rtl' : 'ltr'
-                  ),
+                  color: theme.textColor || '#F8FAFC',
+                  fontFamily: resolveFontStyle(theme.fontFamily, s.direction),
+                  fontSize: adaptiveFontSize,
                 }}
               >
-                {s.secondaryBody}
+                {s.body}
               </motion.div>
-            )}
+
+              {s.secondaryBody && (
+                <motion.div
+                  layout={useMorph ? 'position' : false}
+                  layoutId={useMorph ? 'morph-slide-secondary' : undefined}
+                  dir={/[\u0600-\u06FF]/.test(s.secondaryBody) ? 'rtl' : 'ltr'}
+                  data-testid="projector-slide-secondary"
+                  className={`whitespace-pre-line break-words opacity-92 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] ${
+                    useSideBySideBilingual ? '' : compact ? 'mt-2' : 'mt-4'
+                  } ${
+                    /[\u0600-\u06FF]/.test(s.secondaryBody) ? 'leading-[1.62]' : 'leading-[1.42]'
+                  }`}
+                  style={{
+                    color: theme.textColor || '#E2E8F0',
+                    fontFamily: resolveFontStyle(
+                      theme.fontFamily,
+                      /[\u0600-\u06FF]/.test(s.secondaryBody) ? 'rtl' : 'ltr'
+                    ),
+                    fontSize: useSideBySideBilingual
+                      ? adaptiveFontSize
+                      : compact
+                      ? `${Math.max(10, Math.round(baseSize * 0.24))}px`
+                      : `clamp(15px, 2.2vw, ${Math.round(baseSize * 0.62)}px)`,
+                  }}
+                >
+                  {s.secondaryBody}
+                </motion.div>
+              )}
+            </div>
           </motion.div>
         </div>
 
@@ -926,13 +977,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             layout={useMorph ? 'position' : false}
             layoutId={useMorph ? 'morph-slide-reference' : undefined}
             dir={s.direction === 'rtl' ? 'rtl' : 'ltr'}
-            className={`relative z-10 flex items-center justify-between border-t border-[rgba(214,181,109,0.18)] bg-black/40 backdrop-blur-sm ${
-              compact ? 'px-4 py-1 text-[9px]' : 'px-12 py-3.5 text-sm md:text-base'
+            className={`relative z-10 shrink-0 flex items-center justify-between border-t border-[rgba(214,181,109,0.18)] bg-black/40 backdrop-blur-sm ${
+              compact ? 'px-4 py-1 text-[9px]' : 'px-8 md:px-14 py-3 text-sm md:text-lg'
             }`}
           >
             <span className="font-medium text-slate-100 truncate">{s.reference}</span>
             {s.label && s.label !== s.reference && (
-              <span className="text-xs opacity-75 truncate" style={{ color: theme.accentColor || '#D6B56D' }}>
+              <span className="text-xs md:text-sm opacity-80 truncate" style={{ color: theme.accentColor || '#D6B56D' }}>
                 {s.label}
               </span>
             )}

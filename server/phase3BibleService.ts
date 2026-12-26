@@ -16,9 +16,15 @@ import {
   listDictionaryEntries,
   searchBibleByMeaning,
 } from './bibleStudyService';
+import {
+  getPassageResearchBundle,
+  listInterpretationMethods,
+  listTheologicalTraditions,
+} from './bibleResearchService';
 import { getServerGeminiClient, PRIMARY_ANALYZE_MODEL } from './geminiClient';
 import { assertOutboundAllowed, getOfflinePolicySummary } from './localAi/offlinePolicyManager';
 import type {
+  BibleLinkedPassage,
   BibleStudyAssistantResult,
   BibleStudyNote,
   BibleStudyOutlineBlock,
@@ -77,6 +83,21 @@ export function ensurePhase3BibleSchema(): void {
     );
   `);
 
+  // Safe additive migrations for optional & multi-passage Bible links on study sessions
+  try {
+    const cols = new Set(
+      (db.prepare('PRAGMA table_info(bible_study_sessions)').all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    if (!cols.has('is_linked')) {
+      db.exec('ALTER TABLE bible_study_sessions ADD COLUMN is_linked INTEGER NOT NULL DEFAULT 1;');
+    }
+    if (!cols.has('linked_passages_json')) {
+      db.exec("ALTER TABLE bible_study_sessions ADD COLUMN linked_passages_json TEXT NOT NULL DEFAULT '[]';");
+    }
+  } catch {
+    // ignore if table not ready
+  }
+
   phase3BibleSchemaReady = true;
 }
 
@@ -90,15 +111,21 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 function mapSessionRow(row: Record<string, any>, notes: BibleStudyNote[]): BibleStudySession {
+  const isLinked = row.is_linked === undefined || row.is_linked === null
+    ? Boolean(row.book_code && Number(row.chapter) > 0)
+    : Boolean(row.is_linked) && Boolean(row.book_code && Number(row.chapter) > 0);
+  const linkedPassages = parseJsonSafe<BibleLinkedPassage[]>(row.linked_passages_json, []);
   return {
     id: Number(row.id),
     title: String(row.title || ''),
     topic: String(row.topic || ''),
-    book_code: String(row.book_code || 'JHN'),
-    chapter: Number(row.chapter || 1),
-    verse_start: Number(row.verse_start || 1),
-    verse_end: Number(row.verse_end || 1),
+    is_linked: isLinked || linkedPassages.length > 0,
+    book_code: isLinked ? String(row.book_code || '') : '',
+    chapter: isLinked ? Number(row.chapter || 1) : 0,
+    verse_start: isLinked ? Number(row.verse_start || 1) : 0,
+    verse_end: isLinked ? Number(row.verse_end || 1) : 0,
     translation: (row.translation === 'WEB' ? 'WEB' : 'SVD') as BibleTranslationCode,
+    linked_passages: Array.isArray(linkedPassages) ? linkedPassages : [],
     general_notes: String(row.general_notes || ''),
     outline_blocks: parseJsonSafe<BibleStudyOutlineBlock[]>(row.outline_blocks_json, []),
     ai_insights: parseJsonSafe<BibleStudyAssistantResult[]>(row.ai_insights_json, []),
@@ -152,11 +179,13 @@ export function getStudySession(sessionId: number): BibleStudySession | null {
 export function createStudySession(input: {
   title: string;
   topic?: string;
+  isLinked?: boolean;
   bookCode?: string;
   chapter?: number;
   verseStart?: number;
   verseEnd?: number;
   translation?: BibleTranslationCode;
+  linkedPassages?: BibleLinkedPassage[];
   generalNotes?: string;
   outlineBlocks?: BibleStudyOutlineBlock[];
 }): BibleStudySession {
@@ -165,26 +194,57 @@ export function createStudySession(input: {
   if (!title) throw new Error('Study session title is required');
 
   const translation: BibleTranslationCode = input.translation === 'WEB' ? 'WEB' : 'SVD';
-  const bookCode = String(input.bookCode || 'JHN').toUpperCase();
-  const chapter = Math.max(1, Number(input.chapter || 3));
-  const verseStart = Math.max(1, Number(input.verseStart || 16));
-  const verseEnd = Math.max(verseStart, Number(input.verseEnd || verseStart));
+  const linkedPassages = Array.isArray(input.linkedPassages)
+    ? input.linkedPassages
+        .filter((p) => p && p.book_code && Number(p.chapter) > 0)
+        .map((p, idx) => {
+          const vs = Math.max(1, Number(p.verse_start || 1));
+          const ve = Math.max(vs, Number(p.verse_end || vs));
+          return {
+            id: String(p.id || `lp-${Date.now()}-${idx}`),
+            book_code: String(p.book_code).toUpperCase().slice(0, 6),
+            chapter: Math.max(1, Number(p.chapter)),
+            verse_start: vs,
+            verse_end: ve,
+            translation: (p.translation === 'WEB' ? 'WEB' : 'SVD') as BibleTranslationCode,
+            label: p.label ? String(p.label).slice(0, 80) : undefined,
+          };
+        })
+    : [];
+
+  const explicitlyUnlinked = input.isLinked === false;
+  const hasPrimary = !explicitlyUnlinked && Boolean(input.bookCode && Number(input.chapter) > 0);
+  const effectiveBookCode = hasPrimary
+    ? String(input.bookCode).toUpperCase().slice(0, 6)
+    : linkedPassages[0]?.book_code || '';
+  const effectiveChapter = hasPrimary
+    ? Math.max(1, Number(input.chapter))
+    : linkedPassages[0]?.chapter || 0;
+  const effectiveVerseStart = hasPrimary
+    ? Math.max(1, Number(input.verseStart || 1))
+    : linkedPassages[0]?.verse_start || 0;
+  const effectiveVerseEnd = hasPrimary
+    ? Math.max(effectiveVerseStart, Number(input.verseEnd || effectiveVerseStart))
+    : linkedPassages[0]?.verse_end || 0;
+  const isLinkedFlag = !explicitlyUnlinked && Boolean(effectiveBookCode && effectiveChapter > 0) ? 1 : 0;
 
   const db = getDb();
   const res = db
     .prepare(
       `INSERT INTO bible_study_sessions
-       (title, topic, book_code, chapter, verse_start, verse_end, translation, general_notes, outline_blocks_json, ai_insights_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]')`
+       (title, topic, is_linked, book_code, chapter, verse_start, verse_end, translation, linked_passages_json, general_notes, outline_blocks_json, ai_insights_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]')`
     )
     .run(
       title,
       String(input.topic || '').trim(),
-      bookCode,
-      chapter,
-      verseStart,
-      verseEnd,
+      isLinkedFlag,
+      isLinkedFlag ? effectiveBookCode : '',
+      isLinkedFlag ? effectiveChapter : 0,
+      isLinkedFlag ? effectiveVerseStart : 0,
+      isLinkedFlag ? effectiveVerseEnd : 0,
       translation,
+      JSON.stringify(explicitlyUnlinked ? [] : linkedPassages),
       String(input.generalNotes || ''),
       JSON.stringify(Array.isArray(input.outlineBlocks) ? input.outlineBlocks : [])
     );
@@ -197,11 +257,13 @@ export function updateStudySession(
   updates: {
     title?: string;
     topic?: string;
+    isLinked?: boolean;
     bookCode?: string;
     chapter?: number;
     verseStart?: number;
     verseEnd?: number;
     translation?: BibleTranslationCode;
+    linkedPassages?: BibleLinkedPassage[];
     generalNotes?: string;
     outlineBlocks?: BibleStudyOutlineBlock[];
     aiInsights?: BibleStudyAssistantResult[];
@@ -213,32 +275,79 @@ export function updateStudySession(
 
   const title = updates.title !== undefined ? updates.title.trim() || existing.title : existing.title;
   const topic = updates.topic !== undefined ? updates.topic.trim() : existing.topic;
-  const bookCode = updates.bookCode ? updates.bookCode.toUpperCase() : existing.book_code;
-  const chapter = updates.chapter !== undefined ? Math.max(1, Number(updates.chapter)) : existing.chapter;
-  const verseStart = updates.verseStart !== undefined ? Math.max(1, Number(updates.verseStart)) : existing.verse_start;
-  const verseEnd =
-    updates.verseEnd !== undefined ? Math.max(verseStart, Number(updates.verseEnd)) : Math.max(verseStart, existing.verse_end);
   const translation = updates.translation ? (updates.translation === 'WEB' ? 'WEB' : 'SVD') : existing.translation;
   const generalNotes = updates.generalNotes !== undefined ? String(updates.generalNotes) : existing.general_notes;
   const outlineBlocks = updates.outlineBlocks !== undefined ? updates.outlineBlocks : existing.outline_blocks;
   const aiInsights = updates.aiInsights !== undefined ? updates.aiInsights : existing.ai_insights;
 
+  let nextLinkedPassages =
+    updates.linkedPassages !== undefined
+      ? updates.linkedPassages
+          .filter((p) => p && p.book_code && Number(p.chapter) > 0)
+          .map((p, idx) => {
+            const vs = Math.max(1, Number(p.verse_start || 1));
+            const ve = Math.max(vs, Number(p.verse_end || vs));
+            return {
+              id: String(p.id || `lp-${Date.now()}-${idx}`),
+              book_code: String(p.book_code).toUpperCase().slice(0, 6),
+              chapter: Math.max(1, Number(p.chapter)),
+              verse_start: vs,
+              verse_end: ve,
+              translation: (p.translation === 'WEB' ? 'WEB' : 'SVD') as BibleTranslationCode,
+              label: p.label ? String(p.label).slice(0, 80) : undefined,
+            };
+          })
+      : existing.linked_passages || [];
+
+  let isLinked = updates.isLinked !== undefined ? updates.isLinked : Boolean(existing.is_linked);
+  let bookCode = updates.bookCode !== undefined ? String(updates.bookCode || '').toUpperCase().slice(0, 6) : existing.book_code;
+  let chapter = updates.chapter !== undefined ? Math.max(0, Number(updates.chapter)) : existing.chapter;
+  let verseStart = updates.verseStart !== undefined ? Math.max(0, Number(updates.verseStart)) : existing.verse_start;
+  let verseEnd =
+    updates.verseEnd !== undefined ? Math.max(verseStart, Number(updates.verseEnd)) : Math.max(verseStart, existing.verse_end);
+
+  if (!isLinked) {
+    bookCode = '';
+    chapter = 0;
+    verseStart = 0;
+    verseEnd = 0;
+    if (updates.linkedPassages === undefined) nextLinkedPassages = [];
+  } else if (!bookCode || chapter <= 0) {
+    if (nextLinkedPassages.length > 0) {
+      bookCode = nextLinkedPassages[0].book_code;
+      chapter = nextLinkedPassages[0].chapter;
+      verseStart = nextLinkedPassages[0].verse_start;
+      verseEnd = nextLinkedPassages[0].verse_end;
+    } else {
+      isLinked = false;
+      bookCode = '';
+      chapter = 0;
+      verseStart = 0;
+      verseEnd = 0;
+    }
+  } else {
+    verseStart = Math.max(1, verseStart);
+    verseEnd = Math.max(verseStart, verseEnd);
+  }
+
   getDb()
     .prepare(
       `UPDATE bible_study_sessions
-       SET title = ?, topic = ?, book_code = ?, chapter = ?, verse_start = ?, verse_end = ?,
-           translation = ?, general_notes = ?, outline_blocks_json = ?, ai_insights_json = ?,
+       SET title = ?, topic = ?, is_linked = ?, book_code = ?, chapter = ?, verse_start = ?, verse_end = ?,
+           translation = ?, linked_passages_json = ?, general_notes = ?, outline_blocks_json = ?, ai_insights_json = ?,
            updated_at = datetime('now')
        WHERE id = ?`
     )
     .run(
       title,
       topic,
+      isLinked ? 1 : 0,
       bookCode,
       chapter,
       verseStart,
       verseEnd,
       translation,
+      JSON.stringify(nextLinkedPassages),
       generalNotes,
       JSON.stringify(outlineBlocks),
       JSON.stringify(aiInsights),
@@ -368,27 +477,57 @@ export function buildStudySessionPresentationSlides(
 
   const slides: PresentationSlide[] = [];
 
-  // 1. Primary passage Scripture slides (verbatim SQLite text)
-  const mainVerses = getVersesRange(
-    session.translation,
-    session.book_code,
-    session.chapter,
-    session.verse_start,
-    session.verse_end
-  );
-  mainVerses.forEach((v, idx) => {
-    const refLabel = `${session.translation === 'SVD' ? v.book_name_ar : v.book_name_en} ${v.chapter}:${v.verse}`;
-    slides.push({
-      id: `study-v-${session.id}-${v.book_code}-${v.chapter}-${v.verse}-${idx}`,
-      itemType: 'bible',
-      title: session.title,
-      subtitle: `${refLabel} · ${session.translation}`,
-      body: v.text,
-      reference: refLabel,
-      label: isAr ? 'نص كتابي' : 'Scripture',
-      direction: session.translation === 'SVD' ? 'rtl' : 'ltr',
+  // 1. Primary passage Scripture slides (only if session is linked to Scripture!)
+  if (session.is_linked && session.book_code && session.chapter > 0) {
+    const mainVerses = getVersesRange(
+      session.translation,
+      session.book_code,
+      session.chapter,
+      session.verse_start || 1,
+      session.verse_end || session.verse_start || 1
+    );
+    mainVerses.forEach((v, idx) => {
+      const refLabel = `${session.translation === 'SVD' ? v.book_name_ar : v.book_name_en} ${v.chapter}:${v.verse}`;
+      slides.push({
+        id: `study-v-${session.id}-${v.book_code}-${v.chapter}-${v.verse}-${idx}`,
+        itemType: 'bible',
+        title: session.title,
+        subtitle: `${refLabel} · ${session.translation}`,
+        body: v.text,
+        reference: refLabel,
+        label: isAr ? 'نص كتابي' : 'Scripture',
+        direction: session.translation === 'SVD' ? 'rtl' : 'ltr',
+      });
     });
-  });
+  }
+
+  // 1b. Additional linked passages (multi-passage sessions)
+  for (const lp of session.linked_passages || []) {
+    if (
+      session.book_code === lp.book_code &&
+      session.chapter === lp.chapter &&
+      session.verse_start === lp.verse_start &&
+      session.verse_end === lp.verse_end
+    ) {
+      continue;
+    }
+    const extraVerses = getVersesRange(lp.translation, lp.book_code, lp.chapter, lp.verse_start, lp.verse_end);
+    if (extraVerses.length > 0) {
+      const refLabel =
+        lp.label ||
+        `${lp.translation === 'SVD' ? extraVerses[0].book_name_ar : extraVerses[0].book_name_en} ${lp.chapter}:${lp.verse_start}${lp.verse_end > lp.verse_start ? `-${lp.verse_end}` : ''}`;
+      slides.push({
+        id: `study-lp-${session.id}-${lp.id}`,
+        itemType: 'bible',
+        title: session.title,
+        subtitle: `${refLabel} · ${lp.translation}`,
+        body: extraVerses.map((vv) => `(${vv.verse}) ${vv.text}`).join(' '),
+        reference: refLabel,
+        label: isAr ? 'نص كتابي' : 'Scripture',
+        direction: lp.translation === 'SVD' ? 'rtl' : 'ltr',
+      });
+    }
+  }
 
   // 2. Linked passage notes (each clearly separates Scripture slide from Study Note slide)
   for (const n of session.notes) {
@@ -516,6 +655,9 @@ export async function runBibleStudyAssistant(input: {
   lang?: UILanguage;
   providerMode?: 'local' | 'gemini';
   explicitCloudOptIn?: boolean;
+  methodSlug?: string;
+  traditionSlug?: string;
+  conversationSummary?: string;
 }): Promise<BibleStudyAssistantResult> {
   const query = String(input.query || '').trim();
   if (!query) throw new Error('Study question or topic is required');
@@ -606,7 +748,7 @@ export async function runBibleStudyAssistant(input: {
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  // 3. Local commentaries & dictionary concepts
+  // 3. Local commentaries, dictionary concepts & curated research (methods / traditions / patristic)
   const commRes = listCommentaries({
     bookCode: activeBookCode,
     chapter: activeChapter,
@@ -615,6 +757,57 @@ export async function runBibleStudyAssistant(input: {
     pageSize: 4,
   });
   const dictRes = listDictionaryEntries({ q: query, page: 1, pageSize: 4 });
+  const researchBundle = getPassageResearchBundle({
+    bookCode: activeBookCode,
+    chapter: activeChapter,
+    verseStart: activeVerseStart,
+    verseEnd: activeVerseEnd,
+  });
+  const activeMethodSlug = input.methodSlug && input.methodSlug !== 'all' ? input.methodSlug : undefined;
+  const activeTraditionSlug = input.traditionSlug && input.traditionSlug !== 'all' ? input.traditionSlug : undefined;
+  const selectedMethodObj = activeMethodSlug
+    ? listInterpretationMethods().find((m) => m.slug === activeMethodSlug)
+    : undefined;
+  const selectedTraditionObj = activeTraditionSlug
+    ? listTheologicalTraditions().find((t) => t.slug === activeTraditionSlug)
+    : undefined;
+
+  const filteredResearchEntries = researchBundle.entries.filter((e) => {
+    if (activeMethodSlug && activeTraditionSlug) {
+      return e.method_slug === activeMethodSlug || e.tradition_slug === activeTraditionSlug;
+    }
+    if (activeMethodSlug) return e.method_slug === activeMethodSlug;
+    if (activeTraditionSlug) return e.tradition_slug === activeTraditionSlug;
+    return true;
+  });
+  const researchForResponse =
+    filteredResearchEntries.length > 0 ? filteredResearchEntries : researchBundle.entries.slice(0, 6);
+
+  const interpretivePerspectives = researchForResponse.map((e) => ({
+    label: isAr ? e.title_ar : e.title_en,
+    category: e.category,
+    kind: e.entry_kind,
+    text: isAr ? e.body_ar : e.body_en,
+    author: e.author,
+    sourceName: e.source_name,
+  }));
+
+  const sourcesList = [
+    ...commRes.items.map((c) => ({
+      author: c.author,
+      workTitle: c.title,
+      sourceName: c.source_name,
+      entryKind: 'concise_commentary',
+      license: c.license,
+    })),
+    ...researchForResponse.map((e) => ({
+      author: e.author,
+      workTitle: e.work_title,
+      sourceName: e.source_name,
+      entryKind: e.entry_kind,
+      license: e.license,
+    })),
+  ];
 
   const firstPrimary = primaryVerses?.[0];
   const passageReference = firstPrimary
@@ -724,6 +917,15 @@ User Question: ${query}`;
       translation,
       providerUsed: 'gemini',
       explicitCloudOptIn: true,
+      activeContext: {
+        bookCode: activeBookCode,
+        chapter: activeChapter,
+        verseStart: activeVerseStart,
+        verseEnd: activeVerseEnd,
+        translation,
+        methodSlug: activeMethodSlug,
+        traditionSlug: activeTraditionSlug,
+      },
       scripturePassages: verifiedScripturePassages,
       aiAnalysis: {
         summary:
@@ -731,6 +933,8 @@ User Question: ${query}`;
           (isAr ? 'تم تحليل النص بناءً على الشواهد المتحققة.' : 'Passage analyzed based on verified Scripture.'),
         themes: Array.isArray(parsed.themes) ? parsed.themes.slice(0, 5).map(String) : [],
         historicalContext: String(parsed.historicalContext || '').trim(),
+        interpretivePerspectives,
+        sources: sourcesList,
         verifiedCrossRefs: cloudVerifiedRefs,
         commentaryExcerpts: commRes.items.map((c) => ({
           title: c.title,
@@ -813,6 +1017,20 @@ User Question: ${query}`;
       ? `السفر: ${firstPrimary?.book_name_ar || activeBookCode} · الإصحاح ${activeChapter}. راجع الشواهد المترابطة أو فعّل الوضع السحابي اختيارياً للتفسير الموسع.`
       : `Book: ${firstPrimary?.book_name_en || activeBookCode} · Chapter ${activeChapter}. Inspect verified cross-references below or optionally opt in to Cloud Gemini for extended commentary.`;
 
+  const lensNote =
+    selectedMethodObj || selectedTraditionObj
+      ? isAr
+        ? `المنظور المختار: ${[selectedMethodObj?.name_ar, selectedTraditionObj?.name_ar].filter(Boolean).join(' · ')}.`
+        : `Active lens: ${[selectedMethodObj?.name_en, selectedTraditionObj?.name_en].filter(Boolean).join(' · ')}.`
+      : '';
+  if (lensNote) localSummaryParts.push(lensNote);
+  if (selectedMethodObj) {
+    localSummaryParts.push(isAr ? selectedMethodObj.approach_ar : selectedMethodObj.approach_en);
+  }
+  if (selectedTraditionObj) {
+    localSummaryParts.push(isAr ? selectedTraditionObj.emphasis_ar : selectedTraditionObj.emphasis_en);
+  }
+
   return {
     id: `bsa-${crypto.randomUUID().slice(0, 8)}`,
     query,
@@ -820,11 +1038,22 @@ User Question: ${query}`;
     translation,
     providerUsed: 'local',
     explicitCloudOptIn: false,
+    activeContext: {
+      bookCode: activeBookCode,
+      chapter: activeChapter,
+      verseStart: activeVerseStart,
+      verseEnd: activeVerseEnd,
+      translation,
+      methodSlug: activeMethodSlug,
+      traditionSlug: activeTraditionSlug,
+    },
     scripturePassages: verifiedScripturePassages,
     aiAnalysis: {
       summary: localSummaryParts.join('\n\n'),
       themes: Array.from(localThemes).slice(0, 6),
       historicalContext,
+      interpretivePerspectives,
+      sources: sourcesList,
       verifiedCrossRefs,
       commentaryExcerpts: commRes.items.map((c) => ({
         title: c.title,

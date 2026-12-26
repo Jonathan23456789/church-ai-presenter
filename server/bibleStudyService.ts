@@ -35,6 +35,22 @@ function ensureStudyCorporaSeeded(): void {
   seedCrossReferencesIfEmpty();
   seedCommentariesIfEmpty();
   seedDictionaryIfEmpty();
+
+  // Safe additive migration for reading plan study objectives
+  try {
+    const cols = new Set(
+      (db.prepare('PRAGMA table_info(bible_reading_plans)').all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    if (!cols.has('objectives_ar')) {
+      db.exec("ALTER TABLE bible_reading_plans ADD COLUMN objectives_ar TEXT NOT NULL DEFAULT '';");
+    }
+    if (!cols.has('objectives_en')) {
+      db.exec("ALTER TABLE bible_reading_plans ADD COLUMN objectives_en TEXT NOT NULL DEFAULT '';");
+    }
+  } catch {
+    // ignore if table not ready
+  }
+
   seededForDbPath = dbKey;
 }
 
@@ -496,6 +512,8 @@ export function listBibleReadingPlans(): BibleReadingPlan[] {
     total_days: number;
     category: string;
     is_custom: number;
+    objectives_ar?: string;
+    objectives_en?: string;
   }>;
 
   return plans.map((p) => {
@@ -514,6 +532,8 @@ export function listBibleReadingPlans(): BibleReadingPlan[] {
       title_en: p.title_en,
       description_ar: p.description_ar,
       description_en: p.description_en,
+      objectives_ar: p.objectives_ar || '',
+      objectives_en: p.objectives_en || '',
       cadence: p.cadence,
       total_days: agg.total || p.total_days,
       category: p.category,
@@ -541,6 +561,8 @@ export function getBibleReadingPlan(planId: number): BibleReadingPlan | null {
         total_days: number;
         category: string;
         is_custom: number;
+        objectives_ar?: string;
+        objectives_en?: string;
       }
     | undefined;
   if (!plan) return null;
@@ -584,6 +606,8 @@ export function getBibleReadingPlan(planId: number): BibleReadingPlan | null {
     title_en: plan.title_en,
     description_ar: plan.description_ar,
     description_en: plan.description_en,
+    objectives_ar: plan.objectives_ar || '',
+    objectives_en: plan.objectives_en || '',
     cadence: plan.cadence,
     total_days: mappedEntries.length || plan.total_days,
     category: plan.category,
@@ -632,6 +656,8 @@ export function createCustomReadingPlan(input: {
   title_en?: string;
   description_ar?: string;
   description_en?: string;
+  objectives_ar?: string;
+  objectives_en?: string;
   cadence?: BibleReadingCadence;
   entries: Array<{
     title_ar?: string;
@@ -645,7 +671,7 @@ export function createCustomReadingPlan(input: {
 }): BibleReadingPlan {
   ensureStudyCorporaSeeded();
   const db = getDb();
-  const titleAr = String(input.title_ar || '').trim();
+  const titleAr = String(input.title_ar || input.title_en || '').trim();
   const titleEn = String(input.title_en || titleAr).trim();
   if (!titleAr || !Array.isArray(input.entries) || input.entries.length === 0) {
     throw new Error('Plan title and at least one reading entry are required');
@@ -657,8 +683,8 @@ export function createCustomReadingPlan(input: {
 
   const res = db
     .prepare(
-      `INSERT INTO bible_reading_plans (slug, title_ar, title_en, description_ar, description_en, cadence, total_days, category, is_custom)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'custom', 1)`
+      `INSERT INTO bible_reading_plans (slug, title_ar, title_en, description_ar, description_en, objectives_ar, objectives_en, cadence, total_days, category, is_custom)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'custom', 1)`
     )
     .run(
       slug,
@@ -666,6 +692,8 @@ export function createCustomReadingPlan(input: {
       titleEn,
       String(input.description_ar || '').trim(),
       String(input.description_en || '').trim(),
+      String(input.objectives_ar || '').trim(),
+      String(input.objectives_en || '').trim(),
       cadence,
       input.entries.length
     );
@@ -677,20 +705,120 @@ export function createCustomReadingPlan(input: {
   );
   input.entries.forEach((e, idx) => {
     const chStart = Math.max(1, Number(e.chapter_start || 1));
+    const vStart = Math.max(1, Number(e.verse_start || 1));
+    const chEnd = Math.max(chStart, Number(e.chapter_end || chStart));
+    const vEnd = Math.max(chEnd === chStart ? vStart : 1, Number(e.verse_end || 999));
+    const bkCode = String(e.book_code || 'JHN').trim().toUpperCase().slice(0, 6);
     insertEntry.run(
       planId,
       idx + 1,
-      String(e.title_ar || `${e.book_code} ${chStart}`).trim(),
-      String(e.title_en || e.title_ar || `${e.book_code} ${chStart}`).trim(),
-      String(e.book_code || 'JHN').toUpperCase(),
+      String(e.title_ar || `${bkCode} ${chStart}`).trim(),
+      String(e.title_en || e.title_ar || `${bkCode} ${chStart}`).trim(),
+      bkCode,
       chStart,
-      Math.max(1, Number(e.verse_start || 1)),
-      Math.max(chStart, Number(e.chapter_end || chStart)),
-      Math.max(1, Number(e.verse_end || 999))
+      vStart,
+      chEnd,
+      vEnd
     );
   });
 
   return getBibleReadingPlan(planId)!;
+}
+
+export function updateCustomReadingPlan(
+  planId: number,
+  input: {
+    title_ar?: string;
+    title_en?: string;
+    description_ar?: string;
+    description_en?: string;
+    objectives_ar?: string;
+    objectives_en?: string;
+    cadence?: BibleReadingCadence;
+    entries?: Array<{
+      title_ar?: string;
+      title_en?: string;
+      book_code: string;
+      chapter_start: number;
+      verse_start?: number;
+      chapter_end?: number;
+      verse_end?: number;
+    }>;
+  }
+): BibleReadingPlan {
+  ensureStudyCorporaSeeded();
+  const db = getDb();
+  const existing = getBibleReadingPlan(planId);
+  if (!existing) throw new Error('Reading plan not found');
+
+  const titleAr = input.title_ar !== undefined ? String(input.title_ar).trim() || existing.title_ar : existing.title_ar;
+  const titleEn = input.title_en !== undefined ? String(input.title_en).trim() || existing.title_en : existing.title_en;
+  const descriptionAr =
+    input.description_ar !== undefined ? String(input.description_ar).trim() : existing.description_ar;
+  const descriptionEn =
+    input.description_en !== undefined ? String(input.description_en).trim() : existing.description_en;
+  const objectivesAr =
+    input.objectives_ar !== undefined ? String(input.objectives_ar).trim() : existing.objectives_ar || '';
+  const objectivesEn =
+    input.objectives_en !== undefined ? String(input.objectives_en).trim() : existing.objectives_en || '';
+  const cadence: BibleReadingCadence =
+    input.cadence === 'daily' || input.cadence === 'weekly' || input.cadence === 'monthly'
+      ? input.cadence
+      : existing.cadence;
+
+  const totalDays =
+    Array.isArray(input.entries) && input.entries.length > 0
+      ? input.entries.length
+      : existing.total_days;
+
+  db.prepare(
+    `UPDATE bible_reading_plans
+     SET title_ar = ?, title_en = ?, description_ar = ?, description_en = ?,
+         objectives_ar = ?, objectives_en = ?, cadence = ?, total_days = ?
+     WHERE id = ?`
+  ).run(titleAr, titleEn, descriptionAr, descriptionEn, objectivesAr, objectivesEn, cadence, totalDays, planId);
+
+  if (Array.isArray(input.entries) && input.entries.length > 0) {
+    db.prepare('DELETE FROM bible_reading_plan_entries WHERE plan_id = ?').run(planId);
+    const insertEntry = db.prepare(
+      `INSERT INTO bible_reading_plan_entries (plan_id, day_number, title_ar, title_en, book_code, chapter_start, verse_start, chapter_end, verse_end)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    input.entries.forEach((e, idx) => {
+      const chStart = Math.max(1, Number(e.chapter_start || 1));
+      const vStart = Math.max(1, Number(e.verse_start || 1));
+      const chEnd = Math.max(chStart, Number(e.chapter_end || chStart));
+      const vEnd = Math.max(chEnd === chStart ? vStart : 1, Number(e.verse_end || 999));
+      const bkCode = String(e.book_code || 'JHN').trim().toUpperCase().slice(0, 6);
+      insertEntry.run(
+        planId,
+        idx + 1,
+        String(e.title_ar || `${bkCode} ${chStart}`).trim(),
+        String(e.title_en || e.title_ar || `${bkCode} ${chStart}`).trim(),
+        bkCode,
+        chStart,
+        vStart,
+        chEnd,
+        vEnd
+      );
+    });
+  }
+
+  return getBibleReadingPlan(planId)!;
+}
+
+export function deleteReadingPlan(planId: number): boolean {
+  ensureStudyCorporaSeeded();
+  const db = getDb();
+  const plan = db
+    .prepare('SELECT id, is_custom FROM bible_reading_plans WHERE id = ?')
+    .get(planId) as { id: number; is_custom: number } | undefined;
+  if (!plan) return false;
+  if (!plan.is_custom) {
+    throw new Error('Built-in reading plans cannot be deleted');
+  }
+  db.prepare('DELETE FROM bible_reading_plans WHERE id = ?').run(planId);
+  return true;
 }
 
 // --- #9 Bible Cross References ---

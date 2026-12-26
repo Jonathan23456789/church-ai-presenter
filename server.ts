@@ -13,6 +13,7 @@ import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
 import { checkpointDb, closeDb, getDbPath, getDb, replaceDatabaseFile } from './server/db';
+import { closeReferenceDb, getReferenceDbStatus } from './server/referenceDb';
 import {
   addVerseToCollection,
   createVerseCollection,
@@ -30,6 +31,8 @@ import {
 } from './server/bibleService';
 import {
   createCustomReadingPlan,
+  deleteReadingPlan,
+  updateCustomReadingPlan,
   getBibleReadingPlan,
   getCrossReferencesForPassage,
   getParallelBibleChapter,
@@ -795,7 +798,7 @@ async function startServer() {
 
   app.get('/api/health/details', (req, res) => {
     if (!requireStudioRead(req, res)) return;
-    res.json({ ok: true, state: getState() });
+    res.json({ ok: true, state: getState(), referenceDb: getReferenceDbStatus() });
   });
 
   app.get('/api/database/stats', (_req, res) => {
@@ -1005,6 +1008,39 @@ async function startServer() {
     try {
       const plan = createCustomReadingPlan(req.body || {});
       res.status(201).json(plan);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.put('/api/bible/reading-plans/:id', (req, res) => {
+    const planId = Number(req.params.id);
+    if (!Number.isFinite(planId) || planId <= 0) {
+      res.status(400).json({ error: 'Invalid reading plan ID' });
+      return;
+    }
+    try {
+      const plan = updateCustomReadingPlan(planId, req.body || {});
+      res.json(plan);
+    } catch (err) {
+      const msg = (err as Error).message || 'Unable to update reading plan';
+      res.status(/not found/i.test(msg) ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/bible/reading-plans/:id', (req, res) => {
+    const planId = Number(req.params.id);
+    if (!Number.isFinite(planId) || planId <= 0) {
+      res.status(400).json({ error: 'Invalid reading plan ID' });
+      return;
+    }
+    try {
+      const deleted = deleteReadingPlan(planId);
+      if (!deleted) {
+        res.status(404).json({ error: 'Reading plan not found' });
+        return;
+      }
+      res.json({ deleted: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -4343,6 +4379,17 @@ async function startServer() {
   });
   registerPhase3Routes(app);
   checkpointDb();
+  const refStatus = getReferenceDbStatus();
+  if (!refStatus.ok) {
+    console.error(`[REFERENCE DB] Validation failed at startup: ${refStatus.error}`);
+    if (process.env.NODE_ENV === 'production' && process.env.CHURCHLY_USE_REFERENCE_DB !== '0') {
+      throw new Error(`Refusing to start in production without a valid immutable reference database: ${refStatus.error}`);
+    }
+  } else if (refStatus.mode === 'read_only_reference' && !refStatus.audioFiles.ok) {
+    console.error(
+      `[REFERENCE AUDIO] Packaged hymn audio verification issues: missing=${refStatus.audioFiles.missing.join(',') || 'none'}, mismatched=${refStatus.audioFiles.mismatched.join(',') || 'none'}`
+    );
+  }
 
   // Structured JSON error handler for Multer/upload & body-parser errors
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -4401,6 +4448,11 @@ async function startServer() {
   });
 
   const gracefulShutdown = () => {
+    try {
+      closeReferenceDb();
+    } catch {
+      // ignore close errors on shutdown
+    }
     try {
       closeDb();
     } catch {

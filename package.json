@@ -10,7 +10,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "build:reference": "python3 scripts/build_reference_db.py",
+    "verify:reference": "python3 scripts/verify_reference_db.py"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

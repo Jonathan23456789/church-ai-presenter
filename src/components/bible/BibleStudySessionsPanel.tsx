@@ -1,6 +1,7 @@
 // © 2026 Jonathan. All Rights Reserved.
-// Phase 3 Bible Study Sessions & Passage-Linked Notes Workspace:
+// Bible Study Sessions & Flexible Passage-Linked Notes Workspace:
 // - Persistent study sessions & verse-linked notes in SQLite
+// - Optional & flexible Bible linking (unlinked general study/sermon allowed, attach/change/remove link, multi-passage)
 // - Structured Teaching / Application / Scripture outline blocks
 // - One-click Send to Preview (PVW without touching PGM), Queue, or Live Projector
 // - Strictly preserves verbatim Scripture vs custom teaching/note slides
@@ -11,15 +12,20 @@ import {
   Copy,
   Eye,
   FilePlus2,
+  Link2,
   ListPlus,
   MonitorPlay,
   NotebookPen,
   Plus,
   Save,
   Trash2,
+  Unlink,
+  X,
 } from 'lucide-react';
 import { studioFetch } from '../../utils/studioApi';
+import { useBibleBooks } from '../../hooks/useBibleBooks';
 import type {
+  BibleLinkedPassage,
   BibleStudyOutlineBlock,
   BibleStudySession,
   BibleTranslationCode,
@@ -36,6 +42,9 @@ interface BibleStudySessionsPanelProps {
   currentTranslation: BibleTranslationCode;
   onNavigatePassage: (bookCode: string, chapter: number, verse?: number, pushHistory?: boolean) => void;
   onRefreshState?: () => void;
+  initialDraftTitle?: string;
+  initialDraftNotes?: string;
+  onConsumeInitialDraft?: () => void;
 }
 
 export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = ({
@@ -48,8 +57,12 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
   currentTranslation,
   onNavigatePassage,
   onRefreshState,
+  initialDraftTitle,
+  initialDraftNotes,
+  onConsumeInitialDraft,
 }) => {
   const isAr = lang === 'ar';
+  const books = useBibleBooks();
   const [sessions, setSessions] = useState<BibleStudySession[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,15 +70,35 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
   const [notice, setNotice] = useState<{ text: string; isError?: boolean } | null>(null);
   const [copiedGuide, setCopiedGuide] = useState(false);
 
-  // Create session form
+  // Create session form (optional Bible linking)
   const [newTitle, setNewTitle] = useState('');
   const [newTopic, setNewTopic] = useState('');
+  const [newIsLinked, setNewIsLinked] = useState(true);
+  const [newBookCode, setNewBookCode] = useState(currentBookCode || 'JHN');
+  const [newChapter, setNewChapter] = useState(currentChapter || 1);
+  const [newVerseStart, setNewVerseStart] = useState(currentVerseStart || 1);
+  const [newVerseEnd, setNewVerseEnd] = useState(currentVerseEnd || currentVerseStart || 1);
 
   // Active session draft edits
   const [editTitle, setEditTitle] = useState('');
   const [editTopic, setEditTopic] = useState('');
   const [editGeneralNotes, setEditGeneralNotes] = useState('');
   const [outlineBlocks, setOutlineBlocks] = useState<BibleStudyOutlineBlock[]>([]);
+
+  // Active session flexible Bible link editor
+  const [showLinkEditor, setShowLinkEditor] = useState(false);
+  const [editIsLinked, setEditIsLinked] = useState(true);
+  const [editBookCode, setEditBookCode] = useState(currentBookCode || 'JHN');
+  const [editChapter, setEditChapter] = useState(currentChapter || 1);
+  const [editVerseStart, setEditVerseStart] = useState(currentVerseStart || 1);
+  const [editVerseEnd, setEditVerseEnd] = useState(currentVerseEnd || 1);
+  const [editLinkedPassages, setEditLinkedPassages] = useState<BibleLinkedPassage[]>([]);
+
+  // Add secondary passage picker
+  const [addPBook, setAddPBook] = useState(currentBookCode || 'JHN');
+  const [addPChapter, setAddPChapter] = useState(currentChapter || 1);
+  const [addPVStart, setAddPVStart] = useState(currentVerseStart || 1);
+  const [addPVEnd, setAddPVEnd] = useState(currentVerseEnd || 1);
 
   // Quick note attached to current selected verses
   const [newNoteText, setNewNoteText] = useState('');
@@ -77,9 +110,50 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
   const [newBlockTitle, setNewBlockTitle] = useState('');
   const [newBlockBody, setNewBlockBody] = useState('');
 
+  useEffect(() => {
+    if (initialDraftTitle) {
+      setNewTitle(initialDraftTitle);
+      if (initialDraftNotes) {
+        setNewNoteText(initialDraftNotes);
+      }
+      setNewIsLinked(true);
+      setNewBookCode(currentBookCode || 'JHN');
+      setNewChapter(currentChapter || 1);
+      setNewVerseStart(currentVerseStart || 1);
+      setNewVerseEnd(currentVerseEnd || currentVerseStart || 1);
+      onConsumeInitialDraft?.();
+    }
+  }, [
+    initialDraftTitle,
+    initialDraftNotes,
+    currentBookCode,
+    currentChapter,
+    currentVerseStart,
+    currentVerseEnd,
+    onConsumeInitialDraft,
+  ]);
+
   const flash = (text: string, isError = false) => {
     setNotice({ text, isError });
     window.setTimeout(() => setNotice(null), 5000);
+  };
+
+  const getBookLabel = (code: string) => {
+    const found = books.find((b) => b.code === code);
+    if (!found) return code;
+    return isAr ? found.name_ar : found.name_en;
+  };
+
+  const getMaxChapter = (code: string) => {
+    const found = books.find((b) => b.code === code);
+    return found?.chapter_count || 150;
+  };
+
+  const formatRef = (code: string, ch: number, vs: number, ve: number) => {
+    if (!code || ch <= 0) return isAr ? 'غير مرتبط بنص كتابي' : 'Unlinked session';
+    const label = getBookLabel(code);
+    if (vs <= 0) return `${label} ${ch}`;
+    return ve > vs ? `${label} ${ch}:${vs}-${ve}` : `${label} ${ch}:${vs}`;
   };
 
   const loadSessions = useCallback(async (preferId?: number) => {
@@ -111,13 +185,24 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
       setEditTopic('');
       setEditGeneralNotes('');
       setOutlineBlocks([]);
+      setEditIsLinked(false);
+      setEditLinkedPassages([]);
+      setShowLinkEditor(false);
       return;
     }
+    const linked = activeSession.is_linked !== false && Boolean(activeSession.book_code && activeSession.chapter > 0);
     setEditTitle(activeSession.title);
     setEditTopic(activeSession.topic);
     setEditGeneralNotes(activeSession.general_notes);
     setOutlineBlocks(Array.isArray(activeSession.outline_blocks) ? activeSession.outline_blocks : []);
-  }, [activeSession]);
+    setEditIsLinked(linked);
+    setEditBookCode(linked ? activeSession.book_code : currentBookCode || 'JHN');
+    setEditChapter(linked ? activeSession.chapter : currentChapter || 1);
+    setEditVerseStart(linked ? Math.max(1, activeSession.verse_start || 1) : 1);
+    setEditVerseEnd(linked ? Math.max(1, activeSession.verse_end || activeSession.verse_start || 1) : 1);
+    setEditLinkedPassages(Array.isArray(activeSession.linked_passages) ? activeSession.linked_passages : []);
+    setShowLinkEditor(false);
+  }, [activeSession, currentBookCode, currentChapter]);
 
   const currentPassageRangeLabel =
     currentVerseEnd > currentVerseStart
@@ -129,22 +214,41 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
     if (!newTitle.trim()) return;
     setBusy(true);
     try {
+      const payload = newIsLinked
+        ? {
+            title: newTitle.trim(),
+            topic: newTopic.trim(),
+            isLinked: true,
+            bookCode: newBookCode,
+            chapter: Math.max(1, Number(newChapter) || 1),
+            verseStart: Math.max(1, Number(newVerseStart) || 1),
+            verseEnd: Math.max(Number(newVerseStart) || 1, Number(newVerseEnd) || Number(newVerseStart) || 1),
+            translation: currentTranslation,
+            linkedPassages: [],
+          }
+        : {
+            title: newTitle.trim(),
+            topic: newTopic.trim(),
+            isLinked: false,
+            bookCode: '',
+            chapter: 0,
+            verseStart: 0,
+            verseEnd: 0,
+            translation: currentTranslation,
+            linkedPassages: [],
+          };
       const created = await studioFetch<BibleStudySession>('/api/bible/study-sessions', {
         method: 'POST',
-        body: JSON.stringify({
-          title: newTitle.trim(),
-          topic: newTopic.trim(),
-          bookCode: currentBookCode,
-          chapter: currentChapter,
-          verseStart: currentVerseStart,
-          verseEnd: currentVerseEnd,
-          translation: currentTranslation,
-        }),
+        body: JSON.stringify(payload),
       });
       setNewTitle('');
       setNewTopic('');
       await loadSessions(created.id);
-      flash(isAr ? 'تم إنشاء جلسة الدراسة وحفظها.' : 'Bible study session created.');
+      flash(
+        newIsLinked
+          ? isAr ? 'تم إنشاء جلسة الدراسة وحفظها.' : 'Bible study session created.'
+          : isAr ? 'تم إنشاء جلسة دراسة عامة (غير مرتبطة بآية).' : 'General study session created (unlinked).'
+      );
     } catch (err) {
       flash((err as Error).message || 'Failed to create study session.', true);
     } finally {
@@ -152,10 +256,27 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
     }
   };
 
-  const handleSaveSessionMeta = async (nextOutline?: BibleStudyOutlineBlock[]) => {
+  const handleSaveSessionMeta = async (
+    overrides?: Partial<{
+      outlineBlocks: BibleStudyOutlineBlock[];
+      isLinked: boolean;
+      bookCode: string;
+      chapter: number;
+      verseStart: number;
+      verseEnd: number;
+      linkedPassages: BibleLinkedPassage[];
+    }>
+  ) => {
     if (!activeSession) return;
     setBusy(true);
     try {
+      const nextLinked = overrides?.isLinked ?? editIsLinked;
+      const nextBook = overrides?.bookCode ?? editBookCode;
+      const nextCh = overrides?.chapter ?? editChapter;
+      const nextVS = overrides?.verseStart ?? editVerseStart;
+      const nextVE = overrides?.verseEnd ?? editVerseEnd;
+      const nextMulti = overrides?.linkedPassages ?? editLinkedPassages;
+
       const updated = await studioFetch<BibleStudySession>(
         `/api/bible/study-sessions/${activeSession.id}`,
         {
@@ -164,7 +285,13 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
             title: editTitle.trim() || activeSession.title,
             topic: editTopic.trim(),
             generalNotes: editGeneralNotes,
-            outlineBlocks: nextOutline ?? outlineBlocks,
+            outlineBlocks: overrides?.outlineBlocks ?? outlineBlocks,
+            isLinked: nextLinked,
+            bookCode: nextLinked ? nextBook : '',
+            chapter: nextLinked ? Math.max(1, Number(nextCh) || 1) : 0,
+            verseStart: nextLinked ? Math.max(1, Number(nextVS) || 1) : 0,
+            verseEnd: nextLinked ? Math.max(Number(nextVS) || 1, Number(nextVE) || Number(nextVS) || 1) : 0,
+            linkedPassages: nextMulti,
           }),
         }
       );
@@ -175,6 +302,62 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleAddLinkedPassage = async () => {
+    if (!activeSession) return;
+    const vs = Math.max(1, Number(addPVStart) || 1);
+    const ve = Math.max(vs, Number(addPVEnd) || vs);
+    const ch = Math.max(1, Number(addPChapter) || 1);
+    const item: BibleLinkedPassage = {
+      id: `lp-${Date.now()}`,
+      book_code: addPBook,
+      chapter: ch,
+      verse_start: vs,
+      verse_end: ve,
+      translation: currentTranslation,
+      label: formatRef(addPBook, ch, vs, ve),
+    };
+    const nextMulti = [...editLinkedPassages, item];
+    setEditLinkedPassages(nextMulti);
+    // If session was unlinked, promoting first added passage keeps it clearly linked
+    if (!editIsLinked) {
+      setEditIsLinked(true);
+      setEditBookCode(addPBook);
+      setEditChapter(ch);
+      setEditVerseStart(vs);
+      setEditVerseEnd(ve);
+      await handleSaveSessionMeta({
+        isLinked: true,
+        bookCode: addPBook,
+        chapter: ch,
+        verseStart: vs,
+        verseEnd: ve,
+        linkedPassages: editLinkedPassages,
+      });
+    } else {
+      await handleSaveSessionMeta({ linkedPassages: nextMulti });
+    }
+  };
+
+  const handleRemoveLinkedPassage = async (passageId: string) => {
+    const nextMulti = editLinkedPassages.filter((p) => p.id !== passageId);
+    setEditLinkedPassages(nextMulti);
+    await handleSaveSessionMeta({ linkedPassages: nextMulti });
+  };
+
+  const handleUnlinkPrimary = async () => {
+    setEditIsLinked(false);
+    setEditLinkedPassages([]);
+    setShowLinkEditor(false);
+    await handleSaveSessionMeta({
+      isLinked: false,
+      bookCode: '',
+      chapter: 0,
+      verseStart: 0,
+      verseEnd: 0,
+      linkedPassages: [],
+    });
   };
 
   const handleDeleteSession = async (id: number) => {
@@ -272,7 +455,7 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
     setOutlineBlocks(next);
     setNewBlockTitle('');
     setNewBlockBody('');
-    await handleSaveSessionMeta(next);
+    await handleSaveSessionMeta({ outlineBlocks: next });
   };
 
   const handleSendSession = async (target: 'preview' | 'queue' | 'live') => {
@@ -309,11 +492,28 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
 
   const handleCopyGuide = async () => {
     if (!activeSession) return;
+    const activeIsLinked =
+      activeSession.is_linked !== false && Boolean(activeSession.book_code && activeSession.chapter > 0);
     const lines: string[] = [
       `${activeSession.title}${activeSession.topic ? ` — ${activeSession.topic}` : ''}`,
-      `${activeSession.book_code} ${activeSession.chapter}:${activeSession.verse_start}-${activeSession.verse_end} (${activeSession.translation})`,
-      '',
+      activeIsLinked
+        ? `${formatRef(
+            activeSession.book_code,
+            activeSession.chapter,
+            activeSession.verse_start,
+            activeSession.verse_end
+          )} (${activeSession.translation})`
+        : isAr ? 'جلسة عامة بدون نص كتابي مرتبط' : 'General unlinked study session',
     ];
+    if (Array.isArray(activeSession.linked_passages) && activeSession.linked_passages.length > 0) {
+      lines.push(
+        (isAr ? 'شواهد إضافية: ' : 'Additional passages: ') +
+          activeSession.linked_passages
+            .map((p) => formatRef(p.book_code, p.chapter, p.verse_start, p.verse_end))
+            .join(', ')
+      );
+    }
+    lines.push('');
     if (editGeneralNotes.trim()) lines.push(editGeneralNotes.trim(), '');
     for (const n of activeSession.notes) {
       lines.push(`[${n.reference_label}] ${n.verse_text}`);
@@ -327,6 +527,11 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
     setCopiedGuide(true);
     window.setTimeout(() => setCopiedGuide(false), 1800);
   };
+
+  const activeIsLinked =
+    Boolean(activeSession) &&
+    activeSession!.is_linked !== false &&
+    Boolean(activeSession!.book_code && activeSession!.chapter > 0);
 
   return (
     <div data-testid="bible-study-sessions-panel" className="space-y-4">
@@ -344,7 +549,7 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Sessions List & Create */}
+        {/* Left: Sessions List & Flexible Create */}
         <aside className="lg:col-span-4 studio-surface rounded-2xl p-4 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
@@ -354,7 +559,7 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
             <span className="text-xs font-mono-tabular text-[var(--text-muted)]">{sessions.length}</span>
           </div>
 
-          <form onSubmit={handleCreateSession} className="space-y-2 studio-well rounded-xl p-3 text-xs">
+          <form onSubmit={handleCreateSession} className="space-y-2.5 studio-well rounded-xl p-3 text-xs">
             <input
               type="text"
               required
@@ -364,28 +569,94 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
               placeholder={isAr ? 'عنوان الدراسة / العظة...' : 'Study or sermon title...'}
               className="w-full studio-input rounded-lg px-2.5 py-1.5"
             />
-            <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={newTopic}
+              onChange={(e) => setNewTopic(e.target.value)}
+              placeholder={isAr ? 'الموضوع أو السلسلة (اختياري)' : 'Topic / series (optional)'}
+              className="w-full studio-input rounded-lg px-2.5 py-1.5"
+            />
+
+            {/* Optional Bible Link Toggle */}
+            <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer select-none">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                <Link2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                <span>{isAr ? 'ربط بنص من الكتاب المقدس' : 'Link to Bible'}</span>
+              </span>
               <input
-                type="text"
-                value={newTopic}
-                onChange={(e) => setNewTopic(e.target.value)}
-                placeholder={isAr ? 'الموضوع (اختياري)' : 'Topic (optional)'}
-                className="flex-1 studio-input rounded-lg px-2.5 py-1.5"
+                type="checkbox"
+                data-testid="study-session-create-link-toggle"
+                checked={newIsLinked}
+                onChange={(e) => setNewIsLinked(e.target.checked)}
+                className="accent-[var(--accent-primary)] w-4 h-4 cursor-pointer"
               />
-              <button
-                type="submit"
-                data-testid="study-session-create-btn"
-                disabled={busy || !newTitle.trim()}
-                className="studio-btn-primary inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'إنشاء' : 'New'}</span>
-              </button>
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)]">
-              {isAr ? 'يرتبط تلقائياً بـ: ' : 'Linked passage: '}
-              <strong className="text-[var(--accent-ink)]">{currentPassageRangeLabel}</strong>
-            </div>
+            </label>
+
+            {newIsLinked ? (
+              <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                <select
+                  data-testid="study-session-create-book"
+                  value={newBookCode}
+                  onChange={(e) => {
+                    setNewBookCode(e.target.value);
+                    setNewChapter(1);
+                    setNewVerseStart(1);
+                    setNewVerseEnd(1);
+                  }}
+                  aria-label={isAr ? 'السفر' : 'Book'}
+                  className="col-span-2 studio-input rounded-lg px-2 py-1 text-[11px]"
+                >
+                  {books.length > 0 ? (
+                    books.map((b) => (
+                      <option key={b.code} value={b.code}>
+                        {isAr ? b.name_ar : b.name_en}
+                      </option>
+                    ))
+                  ) : (
+                    <option value={newBookCode}>{newBookCode}</option>
+                  )}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={getMaxChapter(newBookCode)}
+                  value={newChapter}
+                  onChange={(e) => setNewChapter(Math.max(1, Number(e.target.value) || 1))}
+                  aria-label={isAr ? 'الإصحاح' : 'Chapter'}
+                  title={isAr ? 'الإصحاح' : 'Chapter'}
+                  className="studio-input rounded-lg px-1.5 py-1 text-[11px] font-mono-tabular"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={newVerseStart}
+                  onChange={(e) => {
+                    const v = Math.max(1, Number(e.target.value) || 1);
+                    setNewVerseStart(v);
+                    if (newVerseEnd < v) setNewVerseEnd(v);
+                  }}
+                  aria-label={isAr ? 'من آية' : 'Verse start'}
+                  title={isAr ? 'من آية' : 'Verse start'}
+                  className="studio-input rounded-lg px-1.5 py-1 text-[11px] font-mono-tabular"
+                />
+              </div>
+            ) : (
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {isAr
+                  ? 'جلسة موضوعية عامة — يمكنك ربط آيات لاحقاً في أي وقت.'
+                  : 'General topical session — you can link Scripture anytime later.'}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              data-testid="study-session-create-btn"
+              disabled={busy || !newTitle.trim()}
+              className="w-full studio-btn-primary inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isAr ? 'إنشاء جلسة' : 'Create Session'}</span>
+            </button>
           </form>
 
           {loading ? (
@@ -395,48 +666,58 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
           ) : sessions.length === 0 ? (
             <div className="text-xs text-[var(--text-secondary)] py-6 text-center">
               {isAr
-                ? 'أنشئ أول جلسة دراسة لحفظ الملاحظات المرتبطة بالآيات وتجهيز شرائح الخدمة.'
-                : 'Create your first Bible study session to link notes to verses and stage teaching slides.'}
+                ? 'أنشئ أول جلسة دراسة لحفظ الملاحظات وتجهيز شرائح الخدمة — مع ربط اختياري بالكتاب المقدس.'
+                : 'Create your first study session for notes and slides — optionally linked to Scripture.'}
             </div>
           ) : (
             <div className="space-y-1.5 max-h-[420px] overflow-y-auto">
-              {sessions.map((s) => (
-                <div
-                  key={s.id}
-                  onClick={() => setSelectedId(s.id)}
-                  data-testid={`study-session-item-${s.id}`}
-                  className={`p-3 rounded-xl border transition-colors cursor-pointer flex items-start justify-between gap-2 ${
-                    s.id === selectedId
-                      ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
-                      : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[var(--text-primary)] truncate">{s.title}</div>
-                    <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                      {s.book_code} {s.chapter}:{s.verse_start}
-                      {s.verse_end > s.verse_start ? `-${s.verse_end}` : ''} · {s.notes.length}{' '}
-                      {isAr ? 'ملاحظات' : 'notes'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label={`Delete study session ${s.title}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleDeleteSession(s.id);
-                    }}
-                    className="p-1 text-[var(--text-muted)] hover:text-[var(--semantic-danger)]"
+              {sessions.map((s) => {
+                const sLinked = s.is_linked !== false && Boolean(s.book_code && s.chapter > 0);
+                const extraCount = Array.isArray(s.linked_passages) ? s.linked_passages.length : 0;
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => setSelectedId(s.id)}
+                    data-testid={`study-session-item-${s.id}`}
+                    className={`p-3 rounded-xl border transition-colors cursor-pointer flex items-start justify-between gap-2 ${
+                      s.id === selectedId
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                    }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[var(--text-primary)] truncate">{s.title}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                        {sLinked
+                          ? `${formatRef(s.book_code, s.chapter, s.verse_start, s.verse_end)}${
+                              extraCount > 0 ? ` +${extraCount}` : ''
+                            }`
+                          : isAr
+                          ? 'جلسة عامة'
+                          : 'Unlinked'}
+                        {' · '}
+                        {s.notes.length} {isAr ? 'ملاحظات' : 'notes'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Delete study session ${s.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteSession(s.id);
+                      }}
+                      className="p-1 text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </aside>
 
-        {/* Right: Active Session Details, Passage Notes, Outline & Presentation Sync */}
+        {/* Right: Active Session Details, Flexible Bible Links, Notes, Outline & Presentation Sync */}
         <section className="lg:col-span-8 studio-surface rounded-2xl p-5 space-y-5">
           {!activeSession ? (
             <div className="py-12 text-center text-sm text-[var(--text-secondary)]">
@@ -445,30 +726,87 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
           ) : (
             <>
               {/* Header & Presentation Integration Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
+                <div className="space-y-1.5 min-w-0">
                   <h3 className="text-base font-bold text-[var(--text-primary)]">{activeSession.title}</h3>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {activeSession.topic ? `${activeSession.topic} · ` : ''}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+                    {activeSession.topic && <span>{activeSession.topic}</span>}
+                    {activeIsLinked ? (
+                      <button
+                        type="button"
+                        data-testid="study-session-primary-link"
+                        onClick={() =>
+                          onNavigatePassage(
+                            activeSession.book_code,
+                            activeSession.chapter,
+                            Math.max(1, activeSession.verse_start || 1),
+                            false
+                          )
+                        }
+                        className="inline-flex items-center gap-1 text-[var(--accent-ink)] font-semibold hover:underline cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>
+                          {formatRef(
+                            activeSession.book_code,
+                            activeSession.chapter,
+                            activeSession.verse_start,
+                            activeSession.verse_end
+                          )}{' '}
+                          ({activeSession.translation})
+                        </span>
+                      </button>
+                    ) : (
+                      <span
+                        data-testid="study-session-unlinked-label"
+                        className="text-[var(--text-muted)] italic"
+                      >
+                        {isAr ? 'غير مرتبط بنص كتابي بعد' : 'Not linked to a Bible passage'}
+                      </span>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() =>
-                        onNavigatePassage(
-                          activeSession.book_code,
-                          activeSession.chapter,
-                          activeSession.verse_start,
-                          false
-                        )
-                      }
-                      className="text-[var(--accent-ink)] font-semibold hover:underline cursor-pointer"
+                      data-testid="study-session-toggle-link-editor"
+                      onClick={() => setShowLinkEditor((v) => !v)}
+                      className="text-[11px] font-semibold text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
-                      {activeSession.book_code} {activeSession.chapter}:{activeSession.verse_start}
-                      {activeSession.verse_end > activeSession.verse_start
-                        ? `-${activeSession.verse_end}`
-                        : ''}{' '}
-                      ({activeSession.translation})
+                      <Link2 className="w-3 h-3" />
+                      <span>
+                        {activeIsLinked
+                          ? isAr ? 'إدارة الشواهد' : 'Manage Links'
+                          : isAr ? 'ربط بنص كتابي' : 'Link to Bible'}
+                      </span>
                     </button>
-                  </p>
+                  </div>
+
+                  {/* Additional linked passages list */}
+                  {editLinkedPassages.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] pt-0.5">
+                      <span className="text-[var(--text-muted)]">
+                        {isAr ? 'شواهد مرتبطة:' : 'More passages:'}
+                      </span>
+                      {editLinkedPassages.map((lp) => (
+                        <span key={lp.id} className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onNavigatePassage(lp.book_code, lp.chapter, lp.verse_start, false)}
+                            className="text-[var(--accent-ink)] font-medium hover:underline cursor-pointer"
+                          >
+                            {lp.label || formatRef(lp.book_code, lp.chapter, lp.verse_start, lp.verse_end)}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Remove linked passage"
+                            onClick={() => void handleRemoveLinkedPassage(lp.id)}
+                            className="text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -507,11 +845,172 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
                     onClick={handleCopyGuide}
                     className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer"
                   >
-                    {copiedGuide ? <Check className="w-3.5 h-3.5 text-[var(--semantic-success)]" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedGuide ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
                     <span>{isAr ? 'نسخ' : 'Copy'}</span>
                   </button>
                 </div>
               </div>
+
+              {/* Flexible Bible Link Manager Drawer */}
+              {showLinkEditor && (
+                <div
+                  data-testid="study-session-link-editor"
+                  className="p-3.5 rounded-xl studio-well space-y-3 text-xs border border-[var(--border-hairline)]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {isAr ? 'ربط وتعديل الشواهد الكتابية' : 'Manage Bible Passage Links'}
+                    </span>
+                    {activeIsLinked && (
+                      <button
+                        type="button"
+                        data-testid="study-session-unlink-btn"
+                        onClick={() => void handleUnlinkPrimary()}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--semantic-danger)] hover:underline cursor-pointer"
+                      >
+                        <Unlink className="w-3 h-3" />
+                        <span>{isAr ? 'فك الارتباط بالكتاب' : 'Unlink All Passages'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Primary link */}
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+                    <label className="col-span-2 space-y-1">
+                      <span className="text-[11px] text-[var(--text-secondary)]">
+                        {isAr ? 'الشاهد الرئيسي' : 'Primary Book'}
+                      </span>
+                      <select
+                        value={editBookCode}
+                        onChange={(e) => {
+                          setEditBookCode(e.target.value);
+                          setEditChapter(1);
+                          setEditVerseStart(1);
+                          setEditVerseEnd(1);
+                        }}
+                        className="w-full studio-input rounded-lg px-2 py-1.5"
+                      >
+                        {books.map((b) => (
+                          <option key={b.code} value={b.code}>
+                            {isAr ? b.name_ar : b.name_en}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'إصحاح' : 'Ch'}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={getMaxChapter(editBookCode)}
+                        value={editChapter}
+                        onChange={(e) => setEditChapter(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-full studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'من' : 'From'}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={editVerseStart}
+                        onChange={(e) => setEditVerseStart(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-full studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'إلى' : 'To'}</span>
+                      <input
+                        type="number"
+                        min={editVerseStart}
+                        value={editVerseEnd}
+                        onChange={(e) => setEditVerseEnd(Math.max(editVerseStart, Number(e.target.value) || editVerseStart))}
+                        className="w-full studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="study-session-save-primary-link-btn"
+                      onClick={() => {
+                        setEditIsLinked(true);
+                        void handleSaveSessionMeta({
+                          isLinked: true,
+                          bookCode: editBookCode,
+                          chapter: editChapter,
+                          verseStart: editVerseStart,
+                          verseEnd: editVerseEnd,
+                        });
+                      }}
+                      className="studio-btn-primary px-3 py-1.5 rounded-lg font-semibold cursor-pointer"
+                    >
+                      {isAr ? 'حفظ الرابط' : 'Set Primary'}
+                    </button>
+                  </div>
+
+                  {/* Add extra passage */}
+                  <div className="pt-2 border-t border-[var(--border-hairline)] grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+                    <label className="col-span-2 space-y-1">
+                      <span className="text-[11px] text-[var(--text-secondary)]">
+                        {isAr ? 'إضافة شاهد إضافي' : 'Add Another Passage'}
+                      </span>
+                      <select
+                        data-testid="study-session-extra-book"
+                        value={addPBook}
+                        onChange={(e) => {
+                          setAddPBook(e.target.value);
+                          setAddPChapter(1);
+                          setAddPVStart(1);
+                          setAddPVEnd(1);
+                        }}
+                        className="w-full studio-input rounded-lg px-2 py-1.5"
+                      >
+                        {books.map((b) => (
+                          <option key={b.code} value={b.code}>
+                            {isAr ? b.name_ar : b.name_en}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={getMaxChapter(addPBook)}
+                      value={addPChapter}
+                      onChange={(e) => setAddPChapter(Math.max(1, Number(e.target.value) || 1))}
+                      aria-label="Extra passage chapter"
+                      className="studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={addPVStart}
+                      onChange={(e) => setAddPVStart(Math.max(1, Number(e.target.value) || 1))}
+                      aria-label="Extra passage verse start"
+                      className="studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+                    />
+                    <input
+                      type="number"
+                      min={addPVStart}
+                      value={addPVEnd}
+                      onChange={(e) => setAddPVEnd(Math.max(addPVStart, Number(e.target.value) || addPVStart))}
+                      aria-label="Extra passage verse end"
+                      className="studio-input rounded-lg px-2 py-1.5 font-mono-tabular"
+                    />
+                    <button
+                      type="button"
+                      data-testid="study-session-add-extra-link-btn"
+                      onClick={() => void handleAddLinkedPassage()}
+                      className="studio-btn-secondary px-3 py-1.5 rounded-lg font-semibold cursor-pointer"
+                    >
+                      + {isAr ? 'إضافة' : 'Add'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Session Title / Topic / General Summary */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -554,7 +1053,7 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
                     type="button"
                     data-testid="study-session-save-btn"
                     disabled={busy}
-                    onClick={() => handleSaveSessionMeta()}
+                    onClick={() => void handleSaveSessionMeta()}
                     className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
                   >
                     <Save className="w-3.5 h-3.5" />
@@ -620,7 +1119,6 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
                         data-testid={`study-note-card-${n.id}`}
                         className="rounded-xl border border-[var(--border-hairline)] overflow-hidden"
                       >
-                        {/* Verbatim Scripture Header */}
                         <div className="p-3 bg-[var(--accent-tint)] border-b border-[var(--border-hairline)] space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <button
@@ -642,7 +1140,6 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
                           </p>
                         </div>
 
-                        {/* Separated Note Body */}
                         <div className="p-3 bg-[var(--bg-surface-subtle)] flex items-start justify-between gap-2">
                           {editingNoteId === n.id ? (
                             <div className="flex-1 flex gap-2 text-xs">
@@ -776,7 +1273,7 @@ export const BibleStudySessionsPanel: React.FC<BibleStudySessionsPanelProps> = (
                           onClick={() => {
                             const next = outlineBlocks.filter((x) => x.id !== b.id);
                             setOutlineBlocks(next);
-                            void handleSaveSessionMeta(next);
+                            void handleSaveSessionMeta({ outlineBlocks: next });
                           }}
                           className="text-[var(--text-muted)] hover:text-[var(--semantic-danger)] p-1 cursor-pointer"
                           aria-label="Remove outline slide"

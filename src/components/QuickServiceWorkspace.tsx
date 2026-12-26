@@ -25,6 +25,7 @@ import { OperatorProjectorToolbar } from './OperatorProjectorToolbar';
 import { ServicePlaylistPanel } from './ServicePlaylistPanel';
 import { LiveVideoRemoteStrip } from './LiveVideoRemoteStrip';
 import { AnimatedModal, EDITORIAL_EASE, LiveBeacon } from './ui/MotionPrimitives';
+import { QuickBiblePickerPanel } from './bible/QuickBiblePickerPanel';
 import { useToast } from './ui/ToastProvider';
 import type {
   BibleTranslationCode,
@@ -117,8 +118,9 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
   const [draftBody, setDraftBody] = useState('');
   const [draftSecondary, setDraftSecondary] = useState('');
 
-  // Quick announcement creator
+  // Quick announcement creator & Bible browser
   const [showCustomForm, setShowCustomForm] = useState(false);
+  const [showBibleBrowser, setShowBibleBrowser] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [customBody, setCustomBody] = useState('');
 
@@ -420,15 +422,41 @@ export const QuickServiceWorkspace: React.FC<QuickServiceWorkspaceProps> = ({
                 ? 'إضافة وتشغيل فوري للاجتماع (كتاب مقدس · ترانيم · وسائط)'
                 : 'Quick Add & Switch (Bible · Hymns · PPTX · Media)'}
             </h2>
-            <button
-              type="button"
-              onClick={() => setShowCustomForm((v) => !v)}
-              className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-              <span>{lang === 'ar' ? 'إعلان سريع' : 'Quick Announcement'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="quick-service-bible-browser-toggle"
+                onClick={() => setShowBibleBrowser((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+                  showBibleBrowser ? 'studio-btn-primary' : 'studio-btn-secondary'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'تصفح الكتاب' : 'Browse Bible'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCustomForm((v) => !v)}
+                className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                <span>{lang === 'ar' ? 'إعلان سريع' : 'Quick Announcement'}</span>
+              </button>
+            </div>
           </div>
+
+          {showBibleBrowser && (
+            <div className="p-3.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
+              <QuickBiblePickerPanel
+                lang={lang}
+                defaultTranslation={defaultTranslation}
+                onPresentVerse={onPresentVerse}
+                onPreviewVerse={onPreviewVerse}
+                onAddPlaylistCue={onAddPlaylistCue}
+                testIdPrefix="qs-bible-nav"
+              />
+            </div>
+          )}
 
           <AnimatePresence initial={false}>
             {showCustomForm && (

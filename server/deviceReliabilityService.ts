@@ -21,7 +21,7 @@ export interface DisplayCalibrationConfig {
 }
 
 export const DEFAULT_CALIBRATION: DisplayCalibrationConfig = {
-  marginPct: 4,
+  marginPct: 0,
   scalePct: 100,
   offsetX: 0,
   offsetY: 0,
@@ -110,7 +110,7 @@ const clamp = (n: number, min: number, max: number, fallback: number) =>
 
 function sanitizeCalibration(raw: Partial<DisplayCalibrationConfig> | undefined): DisplayCalibrationConfig {
   return {
-    marginPct: clamp(Number(raw?.marginPct ?? DEFAULT_CALIBRATION.marginPct), 0, 15, 4),
+    marginPct: clamp(Number(raw?.marginPct ?? DEFAULT_CALIBRATION.marginPct), 0, 15, 0),
     scalePct: clamp(Number(raw?.scalePct ?? DEFAULT_CALIBRATION.scalePct), 75, 125, 100),
     offsetX: clamp(Number(raw?.offsetX ?? DEFAULT_CALIBRATION.offsetX), -100, 100, 0),
     offsetY: clamp(Number(raw?.offsetY ?? DEFAULT_CALIBRATION.offsetY), -100, 100, 0),

@@ -1,5 +1,10 @@
 import { getDb } from './db';
+import { getReferenceDbStatus, getReferenceReadDb } from './referenceDb';
 import type { BibleBook, BibleTranslation, BibleTranslationCode, BibleVerse } from '../src/shared/types';
+
+function getBibleReadDb() {
+  return getReferenceReadDb(getDb);
+}
 
 const ARABIC_DIACRITICS_REGEX = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 
@@ -92,12 +97,12 @@ export interface ParsedBibleReference {
 }
 
 export function getTranslations(): BibleTranslation[] {
-  const db = getDb();
+  const db = getBibleReadDb();
   return db.prepare('SELECT * FROM translations ORDER BY code ASC').all() as unknown as BibleTranslation[];
 }
 
 export function getBooks(): BibleBook[] {
-  const db = getDb();
+  const db = getBibleReadDb();
   return db.prepare('SELECT * FROM books ORDER BY id ASC').all() as unknown as BibleBook[];
 }
 
@@ -178,7 +183,7 @@ export function getChapterVerses(
   bookCode: string,
   chapter: number
 ): BibleVerse[] {
-  const db = getDb();
+  const db = getBibleReadDb();
   return db
     .prepare(
       `
@@ -201,7 +206,7 @@ export function getVersesRange(
   verseStart: number,
   verseEnd: number
 ): BibleVerse[] {
-  const db = getDb();
+  const db = getBibleReadDb();
   return db
     .prepare(
       `
@@ -223,7 +228,7 @@ export function searchBible(
   translation: BibleTranslationCode = 'SVD',
   limit = 40
 ): { parsedRef: ParsedBibleReference | null; verses: BibleVerse[] } {
-  const db = getDb();
+  const db = getBibleReadDb();
   const parsedRef = resolveBibleReference(query);
   if (parsedRef) {
     const exact = getVersesRange(
@@ -386,17 +391,18 @@ export function addVerseToCollection(
 
 export function getDatabaseStats() {
   const db = getDb();
+  const readDb = getBibleReadDb();
   const translations = getTranslations();
-  const booksTotal = (db.prepare('SELECT COUNT(*) as c FROM books').get() as { c: number }).c;
-  const otBooks = (db.prepare("SELECT COUNT(*) as c FROM books WHERE testament = 'OT'").get() as { c: number }).c;
-  const ntBooks = (db.prepare("SELECT COUNT(*) as c FROM books WHERE testament = 'NT'").get() as { c: number }).c;
+  const booksTotal = (readDb.prepare('SELECT COUNT(*) as c FROM books').get() as { c: number }).c;
+  const otBooks = (readDb.prepare("SELECT COUNT(*) as c FROM books WHERE testament = 'OT'").get() as { c: number }).c;
+  const ntBooks = (readDb.prepare("SELECT COUNT(*) as c FROM books WHERE testament = 'NT'").get() as { c: number }).c;
   const hymnsCount = (db.prepare('SELECT COUNT(*) as c FROM hymns').get() as { c: number }).c;
   const historyCount = (db.prepare('SELECT COUNT(*) as c FROM presentation_history').get() as { c: number }).c;
   const favoritesCount = (db.prepare('SELECT COUNT(*) as c FROM favorite_verses').get() as { c: number }).c;
 
   const missingBooksByTranslation: Record<string, number> = {};
   for (const t of translations) {
-    const missing = db
+    const missing = readDb
       .prepare(
         `SELECT COUNT(*) as c FROM books b
          WHERE NOT EXISTS (SELECT 1 FROM verses v WHERE v.book_id = b.id AND v.translation_code = ?)`
@@ -404,6 +410,8 @@ export function getDatabaseStats() {
       .get(t.code) as { c: number };
     missingBooksByTranslation[t.code] = missing.c;
   }
+
+  const referenceDb = getReferenceDbStatus();
 
   return {
     verified:
@@ -418,6 +426,7 @@ export function getDatabaseStats() {
     hymnsCount,
     historyCount,
     favoritesCount,
+    referenceDb,
   };
 }
 

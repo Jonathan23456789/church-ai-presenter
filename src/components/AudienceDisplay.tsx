@@ -204,13 +204,26 @@ export const AudienceDisplay: React.FC<AudienceDisplayProps> = ({ channel = 'pri
 
   const currentSlide = slides[slideIndex];
 
-  const calStyle: React.CSSProperties | undefined = calibration
-    ? {
-        padding: `${calibration.marginPct}%`,
-        transform: `translate(${calibration.offsetX}px, ${calibration.offsetY}px) scale(${calibration.scalePct / 100})`,
-        filter: `brightness(${calibration.brightness}%) contrast(${calibration.contrast}%)`,
-      }
-    : undefined;
+  const calStyle: React.CSSProperties | undefined =
+    calibration &&
+    (calibration.marginPct > 0 ||
+      calibration.offsetX !== 0 ||
+      calibration.offsetY !== 0 ||
+      calibration.scalePct !== 100 ||
+      calibration.brightness !== 100 ||
+      calibration.contrast !== 100)
+      ? {
+          ...(calibration.marginPct > 0 ? { padding: `${calibration.marginPct}%` } : {}),
+          ...(calibration.offsetX !== 0 || calibration.offsetY !== 0 || calibration.scalePct !== 100
+            ? {
+                transform: `translate(${calibration.offsetX}px, ${calibration.offsetY}px) scale(${calibration.scalePct / 100})`,
+              }
+            : {}),
+          ...(calibration.brightness !== 100 || calibration.contrast !== 100
+            ? { filter: `brightness(${calibration.brightness}%) contrast(${calibration.contrast}%)` }
+            : {}),
+        }
+      : undefined;
 
   const isAmbientActive = Boolean(ambient?.enabled && ambient.preset && !isBlackScreen);
 

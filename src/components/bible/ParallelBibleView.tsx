@@ -5,14 +5,18 @@ import {
   ArrowRight,
   Check,
   Columns2,
+  Compass,
   Copy,
   Eye,
+  Layers,
   MonitorPlay,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { useToast } from '../ui/ToastProvider';
+import type { BibleReadingDisplayMode } from '../../shared/bibleNavigation';
 import type {
+  BibleResearchBundle,
   BibleTranslationCode,
   BibleVerse,
   ParallelBibleResponse,
@@ -24,7 +28,13 @@ interface ParallelBibleViewProps {
   bookCode: string;
   chapter: number;
   selectedVerseNums: number[];
+  activeVerse?: number;
+  readingDisplayMode?: BibleReadingDisplayMode;
   onToggleVerse: (verseNum: number) => void;
+  onPrevVerse?: () => void;
+  onNextVerse?: () => void;
+  canPrevVerse?: boolean;
+  canNextVerse?: boolean;
   onPresentVerses: (verses: BibleVerse[], translation: BibleTranslationCode, groupSize: number) => void;
   onPreviewVerses?: (verses: BibleVerse[], translation: BibleTranslationCode, groupSize: number) => void;
   onPresentBilingual?: (verseStart: number, verseEnd: number) => void;
@@ -49,7 +59,13 @@ export const ParallelBibleView: React.FC<ParallelBibleViewProps> = ({
   bookCode,
   chapter,
   selectedVerseNums,
+  activeVerse = selectedVerseNums[0] || 1,
+  readingDisplayMode = 'chapter',
   onToggleVerse,
+  onPrevVerse,
+  onNextVerse,
+  canPrevVerse = false,
+  canNextVerse = false,
   onPresentVerses,
   onPreviewVerses,
   onPresentBilingual,
@@ -71,7 +87,15 @@ export const ParallelBibleView: React.FC<ParallelBibleViewProps> = ({
   const [activeMobileColIdx, setActiveMobileColIdx] = useState(0);
   const [copiedVerse, setCopiedVerse] = useState<number | null>(null);
 
+  // Compare & Research workspace modes (Translations preserved as default)
+  const [compareModeTab, setCompareModeTab] = useState<'translations' | 'interpretations' | 'perspectives'>('translations');
+  const [researchBundle, setResearchBundle] = useState<BibleResearchBundle | null>(null);
+  const [loadingResearch, setLoadingResearch] = useState(false);
+  const [selectedMethods, setSelectedMethods] = useState<string[]>(['historical', 'typological']);
+  const [activePerspectiveIdx, setActivePerspectiveIdx] = useState(0);
+
   const colScrollRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const syncedRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const isSyncingRef = useRef(false);
 
   const fetchParallel = useCallback(async () => {
@@ -98,10 +122,42 @@ export const ParallelBibleView: React.FC<ParallelBibleViewProps> = ({
   }, [fetchParallel]);
 
   useEffect(() => {
+    if (compareModeTab === 'translations') return;
+    let active = true;
+    setLoadingResearch(true);
+    const vStart = selectedVerseNums[0] || activeVerse || 1;
+    const vEnd = selectedVerseNums[selectedVerseNums.length - 1] || vStart;
+    fetch(
+      `/api/bible/research/passage?book=${encodeURIComponent(bookCode)}&chapter=${chapter}&verseStart=${vStart}&verseEnd=${vEnd}`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload) => {
+        if (!active) return;
+        setResearchBundle(payload as BibleResearchBundle | null);
+      })
+      .catch(() => {
+        if (active) setResearchBundle(null);
+      })
+      .finally(() => {
+        if (active) setLoadingResearch(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [compareModeTab, bookCode, chapter, selectedVerseNums, activeVerse]);
+
+  useEffect(() => {
     if (activeMobileColIdx >= columnsOrder.length) {
       setActiveMobileColIdx(Math.max(0, columnsOrder.length - 1));
     }
   }, [columnsOrder.length, activeMobileColIdx]);
+
+  useEffect(() => {
+    const rowEl = syncedRowRefs.current[activeVerse];
+    if (rowEl) {
+      rowEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeVerse, chapter, bookCode, data]);
 
   const handleColumnScroll = (sourceIdx: number) => {
     if (!syncScroll || isSyncingRef.current) return;
@@ -221,48 +277,95 @@ export const ParallelBibleView: React.FC<ParallelBibleViewProps> = ({
 
   return (
     <div className={`space-y-4 ${containerMaxClass}`} data-testid="parallel-bible-view">
-      {/* Toolbar: Column management & Reader Typography */}
+      {/* Toolbar: Compare & Research Mode Switcher + Translation Management */}
       <div className="studio-surface rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Columns2 className="w-4 h-4 text-[var(--accent-ink)]" />
             <div>
               <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                {isAr ? 'العرض المتوازي للكتاب المقدس' : 'Parallel Bible View'} —{' '}
+                {isAr ? 'مساحة المقارنة والبحث' : 'Compare & Research Workspace'} —{' '}
                 {data ? (isAr ? data.bookNameAr : data.bookNameEn) : bookCode} {chapter}
               </h3>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 {isAr
-                  ? 'محاذاة رقمية للآيات مع كشف صريح لأي ترجمة أو سفر غير متاح بدون استبدال صامت.'
-                  : 'Verse-aligned side-by-side reader with explicit missing translation/verse indicators.'}
+                  ? 'قارن الترجمات الكتابية جنباً إلى جنب، أو مناهج التفسير، أو وجهات النظر التاريخية واللاهوتية.'
+                  : 'Compare verse-aligned translations, interpretation methods, or multi-perspective research.'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="parallel-present-selected"
-              onClick={() => handleProjectVerseRange(selectedRangeStart, selectedRangeEnd, 'live')}
-              className="studio-btn-primary inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
-            >
-              <MonitorPlay className="w-3.5 h-3.5" />
-              <span>
-                {isAr ? 'إرسال للبروجكتور' : 'Send to Projector'} ({selectedVerseNums.length || 1})
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleProjectVerseRange(selectedRangeStart, selectedRangeEnd, 'preview')}
-              className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl text-xs font-medium cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>{isAr ? 'معاينة' : 'Preview'}</span>
-            </button>
+            <div className="flex items-center gap-1 p-1 studio-well rounded-xl">
+              <button
+                type="button"
+                data-testid="compare-mode-translations"
+                onClick={() => setCompareModeTab('translations')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap ${
+                  compareModeTab === 'translations'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[var(--shadow-sm)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Columns2 className="w-3.5 h-3.5" />
+                <span>{isAr ? 'الترجمات' : 'Translations'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="compare-mode-interpretations"
+                onClick={() => setCompareModeTab('interpretations')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap ${
+                  compareModeTab === 'interpretations'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[var(--shadow-sm)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>{isAr ? 'مناهج التفسير' : 'Interpretations'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="compare-mode-perspectives"
+                onClick={() => setCompareModeTab('perspectives')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap ${
+                  compareModeTab === 'perspectives'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[var(--shadow-sm)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>{isAr ? 'منظورات متعددة' : 'Perspectives'}</span>
+              </button>
+            </div>
+
+            {compareModeTab === 'translations' && (
+              <>
+                <button
+                  type="button"
+                  data-testid="parallel-present-selected"
+                  onClick={() => handleProjectVerseRange(selectedRangeStart, selectedRangeEnd, 'live')}
+                  className="studio-btn-primary inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5" />
+                  <span>
+                    {isAr ? 'إرسال للبروجكتور' : 'Send to Projector'} ({selectedVerseNums.length || 1})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleProjectVerseRange(selectedRangeStart, selectedRangeEnd, 'preview')}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl text-xs font-medium cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'معاينة' : 'Preview'}</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Column Controls + Typography */}
+        {/* Column Controls + Typography (Translations mode only) */}
+        {compareModeTab === 'translations' && (
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-hairline)]">
           {/* Add Column */}
           <div className="flex items-center gap-1.5">
@@ -338,8 +441,206 @@ export const ParallelBibleView: React.FC<ParallelBibleViewProps> = ({
             <span>{isAr ? 'مزامنة التمرير' : 'Sync Scroll'}</span>
           </label>
         </div>
+        )}
       </div>
 
+      {compareModeTab === 'interpretations' ? (
+        <div data-testid="compare-interpretations-panel" className="studio-surface rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-hairline)]">
+            <p className="text-xs text-[var(--text-secondary)]">
+              {isAr
+                ? 'اختر حتى ٣ مناهج تفسير لمقارنة منهجيتها وحدودها ومداخلها المحلية لهذا النص.'
+                : 'Select up to 3 interpretation methods to compare approach, limits, and local passage entries.'}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {(researchBundle?.methods || []).map((m) => {
+                const active = selectedMethods.includes(m.slug);
+                return (
+                  <button
+                    key={m.slug}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMethods((prev) => {
+                        if (prev.includes(m.slug)) {
+                          return prev.length > 1 ? prev.filter((x) => x !== m.slug) : prev;
+                        }
+                        return prev.length >= 3 ? [...prev.slice(1), m.slug] : [...prev, m.slug];
+                      });
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
+                        : 'bg-[var(--bg-surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {isAr ? m.name_ar : m.name_en}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {loadingResearch ? (
+            <div className="py-8 text-center text-sm text-[var(--text-secondary)]">
+              {isAr ? 'جاري تحميل المناهج...' : 'Loading interpretation methods...'}
+            </div>
+          ) : (
+            <div className={`grid grid-cols-1 ${selectedMethods.length >= 3 ? 'md:grid-cols-3' : selectedMethods.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-1'} gap-4`}>
+              {selectedMethods.map((slug) => {
+                const method = researchBundle?.methods.find((m) => m.slug === slug);
+                if (!method) return null;
+                const matched = (researchBundle?.entries || []).filter((e) => e.method_slug === slug);
+                return (
+                  <div key={slug} className="space-y-2.5 p-4 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
+                    <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                      {isAr ? method.name_ar : method.name_en}
+                    </h4>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      {isAr ? method.approach_ar : method.approach_en}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      <strong className="text-[var(--text-secondary)]">{isAr ? 'الحدود: ' : 'Limits: '}</strong>
+                      {isAr ? method.limitations_ar : method.limitations_en}
+                    </p>
+                    <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2">
+                      {matched.length === 0 ? (
+                        <p className="text-[11px] italic text-[var(--text-muted)]">
+                          {isAr
+                            ? 'لا يوجد مدخل محلي محدد لهذا المنهج في هذا الإصحاح بعد.'
+                            : 'No local curated entry for this method on this chapter yet.'}
+                        </p>
+                      ) : (
+                        matched.map((e) => (
+                          <div key={e.id} className="text-xs space-y-1">
+                            <div className="font-semibold text-[var(--accent-ink)]">
+                              {isAr ? e.title_ar : e.title_en}
+                            </div>
+                            <p dir="auto" className="text-[var(--text-primary)] leading-relaxed">
+                              {isAr ? e.body_ar : e.body_en}
+                            </p>
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              {e.entry_kind === 'direct_quote' ? (isAr ? 'اقتباس مباشر' : 'Direct Quote') : (isAr ? 'ملخص منسوب' : 'Summary')} · {e.author}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : compareModeTab === 'perspectives' ? (
+        <div data-testid="compare-perspectives-panel" className="studio-surface rounded-2xl p-5 space-y-4">
+          {loadingResearch ? (
+            <div className="py-8 text-center text-sm text-[var(--text-secondary)]">
+              {isAr ? 'جاري تحميل المنظورات...' : 'Loading multi-perspective research...'}
+            </div>
+          ) : (() => {
+            const activeRow = data?.rows.find((r) => r.verse === activeVerse) || data?.rows[0];
+            const svdText = activeRow?.cells?.SVD?.verse?.text || '';
+            const webText = activeRow?.cells?.WEB?.verse?.text || '';
+            const entries = researchBundle?.entries || [];
+            const panels = [
+              {
+                key: 'scripture',
+                label: isAr ? 'النص الكتابي (حرفي)' : 'Scripture (Verbatim)',
+                meta: isAr ? 'مصدر كتابي موثق' : 'Verified Bible Text',
+                body: isAr ? svdText || webText : webText || svdText,
+                kind: 'scripture' as const,
+              },
+              {
+                key: 'historical',
+                label: isAr ? 'السياق التاريخي واللغوي' : 'Historical & Linguistic',
+                meta: isAr ? 'ملاحظات خلفية ولغة' : 'Background & Language',
+                items: entries.filter((e) => e.category === 'historical' || e.category === 'linguistic'),
+                kind: 'research' as const,
+              },
+              {
+                key: 'patristic',
+                label: isAr ? 'الآباء والتقليد الكنسي' : 'Patristic & Church Fathers',
+                meta: isAr ? 'ملخصات/اقتباسات منسوبة' : 'Attributed Summaries/Quotes',
+                items: entries.filter((e) => e.is_patristic || e.category === 'patristic'),
+                kind: 'research' as const,
+              },
+              {
+                key: 'traditions',
+                label: isAr ? 'التقاليد وأوجه الاختلاف' : 'Traditions & Key Differences',
+                meta: isAr ? 'تنوع تفسيري' : 'Interpretive Diversity',
+                items: entries.filter((e) => e.category === 'tradition' || e.category === 'difference'),
+                kind: 'research' as const,
+              },
+            ];
+            return (
+              <div className="space-y-4">
+                <div className="flex md:hidden items-center gap-1 overflow-x-auto pb-1 border-b border-[var(--border-hairline)]">
+                  {panels.map((p, idx) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => setActivePerspectiveIdx(idx)}
+                      className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 cursor-pointer ${
+                        activePerspectiveIdx === idx
+                          ? 'border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold'
+                          : 'border-transparent text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {panels.map((p, idx) => (
+                    <div
+                      key={p.key}
+                      className={`${idx !== activePerspectiveIdx ? 'hidden md:block' : 'block'} p-4 rounded-xl border ${
+                        p.kind === 'scripture'
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/40'
+                          : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)]'
+                      } space-y-2`}
+                    >
+                      <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-[var(--border-hairline)]">
+                        <h4 className="text-xs font-bold text-[var(--text-primary)]">{p.label}</h4>
+                        <span className="text-[10px] text-[var(--text-muted)]">{p.meta}</span>
+                      </div>
+                      {p.kind === 'scripture' ? (
+                        <p dir={isAr ? 'rtl' : 'ltr'} className="text-sm text-[var(--text-primary)] leading-relaxed">
+                          {p.body || (isAr ? 'اختر آية من القائمة لعرض نصها.' : 'Select a verse to display its text.')}
+                        </p>
+                      ) : !p.items || p.items.length === 0 ? (
+                        <p className="text-xs italic text-[var(--text-muted)]">
+                          {isAr
+                            ? 'لا توجد مدخلات محلية موثقة لهذا المنظور في هذا الإصحاح بعد.'
+                            : 'No locally verified entries for this perspective on this chapter yet.'}
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-[var(--border-hairline)]">
+                          {p.items.map((item) => (
+                            <div key={item.id} className="py-2 first:pt-0 last:pb-0 space-y-1 text-xs">
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {isAr ? item.title_ar : item.title_en}
+                              </div>
+                              <p dir="auto" className="text-[var(--text-secondary)] leading-relaxed">
+                                {isAr ? item.body_ar : item.body_en}
+                              </p>
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {item.entry_kind === 'direct_quote' ? (isAr ? 'اقتباس مباشر' : 'Direct Quote') : (isAr ? 'ملخص منسوب' : 'Summary')} · {item.author}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      ) : (
+      <>
       {/* Column Headers with Reorder / Change / Remove */}
       <div className={`grid grid-cols-1 ${gridColsClass} gap-3`}>
         {(data?.columns || []).map((col, idx) => (
@@ -439,14 +740,109 @@ export const ParallelBibleView: React.FC<ParallelBibleViewProps> = ({
             ? 'لا توجد آيات متاحة لهذا الإصحاح في الترجمات المحددة.'
             : 'No verses found for this chapter in the selected translations.'}
         </div>
+      ) : readingDisplayMode === 'single' ? (
+        (() => {
+          const singleRow =
+            data.rows.find((r) => r.verse === activeVerse) || data.rows[0];
+          return (
+            <div
+              data-testid="parallel-single-verse-card"
+              className="studio-surface rounded-2xl p-4 sm:p-5 space-y-4 border border-[var(--accent-primary)]/40"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-hairline)]">
+                <span className="font-mono-tabular text-sm font-bold text-[var(--accent-ink)]">
+                  {isAr ? data.bookNameAr : data.bookNameEn} {chapter}:{singleRow.verse}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyRow(singleRow.verse)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-btn-secondary text-xs cursor-pointer"
+                  >
+                    {copiedVerse === singleRow.verse ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isAr ? 'نسخ' : 'Copy'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleProjectVerseRange(singleRow.verse, singleRow.verse, 'live')}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg studio-btn-primary text-xs font-semibold cursor-pointer"
+                  >
+                    <MonitorPlay className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'عرض' : 'Project'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className={`grid grid-cols-1 ${gridColsClass} gap-3`}>
+                {data.columns.map((col, cIdx) => {
+                  const cell = singleRow.cells[col.translationCode];
+                  return (
+                    <div
+                      key={`single-${singleRow.verse}-${col.translationCode}-${cIdx}`}
+                      dir={col.direction}
+                      className="p-3.5 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1.5"
+                    >
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        {col.translationCode}
+                      </div>
+                      {cell?.verse ? (
+                        <p
+                          className={`${FONT_SIZE_CLASSES[fontSize === 'sm' ? 'md' : fontSize]} ${LINE_HEIGHT_CLASSES[lineHeight]} text-[var(--text-primary)] ${
+                            col.language === 'ar' ? 'font-scripture-ar text-lg' : ''
+                          }`}
+                        >
+                          {cell.verse.text}
+                        </p>
+                      ) : (
+                        <p className="text-xs italic text-[var(--semantic-warning)]">
+                          {isAr
+                            ? `الآية ${singleRow.verse} غير متوفرة في ${col.translationCode}`
+                            : `Verse ${singleRow.verse} not available in ${col.translationCode}`}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {onPrevVerse && onNextVerse && (
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)]">
+                  <button
+                    type="button"
+                    disabled={!canPrevVerse}
+                    onClick={onPrevVerse}
+                    className="studio-btn-secondary inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <span>{isAr ? 'الآية السابقة' : 'Prev Verse'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canNextVerse}
+                    onClick={onNextVerse}
+                    className="studio-btn-primary inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <span>{isAr ? 'الآية التالية' : 'Next Verse'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()
       ) : syncScroll ? (
         /* Verse-by-Verse Synchronized Rows */
         <div className="studio-surface rounded-2xl divide-y divide-[var(--border-hairline)] max-h-[540px] overflow-y-auto">
           {data.rows.map((row) => {
-            const isSelected = selectedVerseNums.includes(row.verse);
+            const isSelected = selectedVerseNums.includes(row.verse) || row.verse === activeVerse;
             return (
               <div
                 key={row.verse}
+                ref={(el) => {
+                  syncedRowRefs.current[row.verse] = el;
+                }}
                 onClick={() => onToggleVerse(row.verse)}
                 className={`p-3.5 transition-colors cursor-pointer space-y-2 ${
                   isSelected ? 'bg-[var(--accent-tint)]' : 'hover:bg-[var(--bg-surface-subtle)]/70'
@@ -571,6 +967,8 @@ export const ParallelBibleView: React.FC<ParallelBibleViewProps> = ({
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
     </div>
   );

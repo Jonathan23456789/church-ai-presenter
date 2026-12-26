@@ -24,6 +24,12 @@ import {
   updateStudySessionNote,
 } from './phase3BibleService';
 import {
+  ensureBibleResearchSchema,
+  getPassageResearchBundle,
+  listInterpretationMethods,
+  listTheologicalTraditions,
+} from './bibleResearchService';
+import {
   addPlaylistCue,
   presentPresentationDeck,
   previewPresentationDeck,
@@ -31,7 +37,7 @@ import {
 import { checkBroadcastPermission } from './studioService';
 import { getStudioSessionFromRequest, verifyCsrfForMutation } from './studioSessionService';
 import type { BroadcastPermissionAction } from '../src/shared/studioTypes';
-import type { BibleTranslationCode, UILanguage } from '../src/shared/types';
+import type { BibleResearchCategory, BibleTranslationCode, UILanguage } from '../src/shared/types';
 
 function requireOperator(
   req: express.Request,
@@ -67,6 +73,39 @@ function requireOperatorRead(req: express.Request, res: express.Response): boole
 
 export function registerPhase3Routes(app: express.Application): void {
   ensurePhase3BibleSchema();
+  ensureBibleResearchSchema();
+
+  // Read-only indexed Bible Research Center endpoints (methods, traditions, patristic & comparative summaries)
+  app.get('/api/bible/research/methods', (_req, res) => {
+    res.json(listInterpretationMethods());
+  });
+
+  app.get('/api/bible/research/traditions', (_req, res) => {
+    res.json(listTheologicalTraditions());
+  });
+
+  app.get('/api/bible/research/passage', (req, res) => {
+    const bookCode = String(req.query.book || 'JHN').toUpperCase().slice(0, 6);
+    const chapter = Math.max(1, parseInt(String(req.query.chapter || '1'), 10) || 1);
+    const verseStart = Math.max(1, parseInt(String(req.query.verseStart || '1'), 10) || 1);
+    const verseEnd = Math.max(verseStart, parseInt(String(req.query.verseEnd || String(verseStart)), 10) || verseStart);
+    const rawCat = String(req.query.category || 'all');
+    const validCats = new Set(['all', 'method', 'historical', 'linguistic', 'tradition', 'patristic', 'difference']);
+    const category = (validCats.has(rawCat) ? rawCat : 'all') as BibleResearchCategory | 'all';
+    const methodSlug = req.query.method ? String(req.query.method).slice(0, 48) : undefined;
+    const traditionSlug = req.query.tradition ? String(req.query.tradition).slice(0, 48) : undefined;
+    res.json(
+      getPassageResearchBundle({
+        bookCode,
+        chapter,
+        verseStart,
+        verseEnd,
+        category,
+        methodSlug,
+        traditionSlug,
+      })
+    );
+  });
 
   // =========================================================================
   // 1. MEDIA REFERENCES & PDF WORKSPACE (pdf-lib non-destructive copy ops)
@@ -256,11 +295,13 @@ export function registerPhase3Routes(app: express.Application): void {
       const created = createStudySession({
         title: String(req.body?.title || ''),
         topic: req.body?.topic,
+        isLinked: typeof req.body?.isLinked === 'boolean' ? req.body.isLinked : undefined,
         bookCode: req.body?.bookCode,
-        chapter: req.body?.chapter ? Number(req.body.chapter) : undefined,
-        verseStart: req.body?.verseStart ? Number(req.body.verseStart) : undefined,
-        verseEnd: req.body?.verseEnd ? Number(req.body.verseEnd) : undefined,
+        chapter: req.body?.chapter !== undefined ? Number(req.body.chapter) : undefined,
+        verseStart: req.body?.verseStart !== undefined ? Number(req.body.verseStart) : undefined,
+        verseEnd: req.body?.verseEnd !== undefined ? Number(req.body.verseEnd) : undefined,
         translation: req.body?.translation,
+        linkedPassages: Array.isArray(req.body?.linkedPassages) ? req.body.linkedPassages : undefined,
         generalNotes: req.body?.generalNotes,
         outlineBlocks: req.body?.outlineBlocks,
       });
@@ -276,11 +317,13 @@ export function registerPhase3Routes(app: express.Application): void {
       const updated = updateStudySession(Number(req.params.id), {
         title: req.body?.title,
         topic: req.body?.topic,
+        isLinked: typeof req.body?.isLinked === 'boolean' ? req.body.isLinked : undefined,
         bookCode: req.body?.bookCode,
-        chapter: req.body?.chapter ? Number(req.body.chapter) : undefined,
-        verseStart: req.body?.verseStart ? Number(req.body.verseStart) : undefined,
-        verseEnd: req.body?.verseEnd ? Number(req.body.verseEnd) : undefined,
+        chapter: req.body?.chapter !== undefined ? Number(req.body.chapter) : undefined,
+        verseStart: req.body?.verseStart !== undefined ? Number(req.body.verseStart) : undefined,
+        verseEnd: req.body?.verseEnd !== undefined ? Number(req.body.verseEnd) : undefined,
         translation: req.body?.translation,
+        linkedPassages: Array.isArray(req.body?.linkedPassages) ? req.body.linkedPassages : undefined,
         generalNotes: req.body?.generalNotes,
         outlineBlocks: req.body?.outlineBlocks,
         aiInsights: req.body?.aiInsights,
@@ -420,6 +463,9 @@ export function registerPhase3Routes(app: express.Application): void {
         lang: (req.body?.lang === 'en' ? 'en' : 'ar') as UILanguage,
         providerMode: req.body?.providerMode === 'gemini' ? 'gemini' : 'local',
         explicitCloudOptIn: req.body?.explicitCloudOptIn === true,
+        methodSlug: req.body?.methodSlug ? String(req.body.methodSlug).slice(0, 48) : undefined,
+        traditionSlug: req.body?.traditionSlug ? String(req.body.traditionSlug).slice(0, 48) : undefined,
+        conversationSummary: req.body?.conversationSummary ? String(req.body.conversationSummary).slice(0, 500) : undefined,
       });
       res.json(result);
     } catch (err) {
