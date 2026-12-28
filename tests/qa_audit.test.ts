@@ -9,7 +9,6 @@ import { createHymn, deleteHymn, listHymns, toggleHymnFavorite } from '../server
 import { getMediaFilePaths, getPptxAssetPath } from '../server/mediaService';
 import { parsePptxOrPptFile } from '../server/pptxParser';
 import { assertSafePublicHttpUrl } from '../server/universalHymnFinder';
-import { recognizeHymnFromAudio } from '../server/audioRecognitionService';
 import { getDb } from '../server/db';
 import { DEFAULT_PRESENTATION_THEME } from '../src/shared/presentationThemes';
 import { getTransitionAnimationSpec, resolveEffectiveTransition } from '../src/shared/slideTransitions';
@@ -116,7 +115,7 @@ test('BUG-5 & Transitions: forward/backward slide direction delta reverses motio
   assert.notEqual(fwd.initial.x, bwd.initial.x);
 });
 
-test('Corrupted PPTX archive and malformed WAV audio fail gracefully with user-friendly messages', () => {
+test('Corrupted PPTX archive fails gracefully with user-friendly messages', () => {
   const tmpFile = path.join(os.tmpdir(), `corrupt_test_${Date.now()}.pptx`);
   const assetsOut = path.join(os.tmpdir(), `corrupt_assets_${Date.now()}`);
   try {
@@ -132,9 +131,6 @@ test('Corrupted PPTX archive and malformed WAV audio fail gracefully with user-f
         }),
       /Corrupted or invalid PowerPoint presentation archive/i
     );
-
-    const corruptAudio = Buffer.from('NOT_A_VALID_RIFF_WAV_HEADER_1234567890');
-    assert.throws(() => recognizeHymnFromAudio({ wavBuffer: corruptAudio }), /Invalid WAV|RIFF|format/i);
   } finally {
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
     if (fs.existsSync(assetsOut)) fs.rmSync(assetsOut, { recursive: true, force: true });

@@ -86,11 +86,15 @@ export function isHttpsRequest(req: http.IncomingMessage | express.Request): boo
 }
 
 function getExpectedHost(req: http.IncomingMessage | express.Request): string {
-  const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
   const host = String(req.headers.host || '').trim().toLowerCase();
-  // Reject malformed host header values containing whitespace or control chars
   const sanitize = (h: string) => (/^[a-z0-9.\-:\[\]]+$/.test(h) ? h : '');
-  return sanitize(fwdHost) || sanitize(host);
+  const trustProxyHeaders =
+    process.env.CHURCHLY_TRUST_PROXY === '1' || !isDirectLoopbackRequest(req);
+  if (trustProxyHeaders) {
+    const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+    return sanitize(fwdHost) || sanitize(host);
+  }
+  return sanitize(host);
 }
 
 /** True ONLY for direct local socket connections with no reverse-proxy forwarding header. */

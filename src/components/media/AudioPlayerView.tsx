@@ -23,13 +23,11 @@ import {
 } from 'lucide-react';
 import { formatBytes, formatDurationClock } from '../../shared/mediaUtils';
 import { AnimatedTabBar } from '../ui/MotionPrimitives';
-import type { HymnAudioTrack, MediaItem, MediaPlaylist, UILanguage } from '../../shared/types';
+import type { MediaItem, MediaPlaylist, UILanguage } from '../../shared/types';
 
 export interface ActiveAudioTrack {
   key: string;
   mediaId?: number;
-  hymnAudioTrackId?: number;
-  hymnId?: number;
   title: string;
   artist: string;
   streamUrl: string;
@@ -39,16 +37,8 @@ export interface ActiveAudioTrack {
   downloadUrl?: string;
 }
 
-export type HymnAudioExtended = HymnAudioTrack & {
-  hymn_title: string;
-  hymn_title_en: string;
-  hymn_category: string;
-  hymn_author: string;
-};
-
 interface AudioPlayerViewProps {
   items: MediaItem[];
-  hymnTracks: HymnAudioExtended[];
   playlists: MediaPlaylist[];
   lang: UILanguage;
   selectedIds: Set<number>;
@@ -94,24 +84,8 @@ export function mediaItemToAudioTrack(item: MediaItem): ActiveAudioTrack {
   };
 }
 
-export function hymnTrackToAudioTrack(ht: HymnAudioExtended): ActiveAudioTrack {
-  return {
-    key: `hymn-${ht.id}`,
-    hymnAudioTrackId: ht.id,
-    hymnId: ht.hymn_id,
-    title: `${ht.hymn_title} — ${ht.title}`,
-    artist: ht.hymn_author || ht.hymn_category || 'Hymns Library',
-    streamUrl: ht.stream_url,
-    coverUrl: null,
-    durationMs: ht.duration_ms,
-    subtitleMeta: `${ht.language.toUpperCase()} · ${ht.license}`,
-    downloadUrl: ht.stream_url,
-  };
-}
-
 export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
   items,
-  hymnTracks,
   playlists,
   lang,
   selectedIds,
@@ -143,27 +117,27 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
   onPrev,
 }) => {
   const audioPlaylists = playlists.filter((p) => p.media_type === 'audio' || p.media_type === 'mixed');
-  const [sourceFilter, setSourceFilter] = useState<'uploaded' | 'hymns' | 'recent'>('uploaded');
+  const [sourceFilter, setSourceFilter] = useState<'uploaded' | 'recent'>('uploaded');
   const [activePlaylistId, setActivePlaylistId] = useState<number | null>(null);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const uploadedQueue = items.map(mediaItemToAudioTrack);
-  const hymnQueue = hymnTracks.map(hymnTrackToAudioTrack);
-  const allCombinedQueue = [...uploadedQueue, ...hymnQueue];
+  const allCombinedQueue = uploadedQueue;
 
   const activePlaylist = audioPlaylists.find((p) => p.id === activePlaylistId) || null;
   const activePlaylistQueue: ActiveAudioTrack[] = activePlaylist
-    ? activePlaylist.items.map((pi) => ({
-        key: pi.media_id ? `media-${pi.media_id}` : `hymn-${pi.hymn_audio_track_id}`,
-        mediaId: pi.media_id || undefined,
-        hymnAudioTrackId: pi.hymn_audio_track_id || undefined,
-        title: pi.title,
-        artist: pi.artist || 'Playlist Track',
-        streamUrl: pi.stream_url,
-        coverUrl: pi.media_id ? `/api/media/${pi.media_id}/cover` : null,
-        durationMs: pi.duration_ms,
-      }))
+    ? activePlaylist.items
+        .filter((pi) => Boolean(pi.media_id))
+        .map((pi) => ({
+          key: `media-${pi.media_id}`,
+          mediaId: pi.media_id || undefined,
+          title: pi.title,
+          artist: pi.artist || 'Playlist Track',
+          streamUrl: pi.stream_url,
+          coverUrl: pi.media_id ? `/api/media/${pi.media_id}/cover` : null,
+          durationMs: pi.duration_ms,
+        }))
     : [];
 
   const handleUploadCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -199,7 +173,6 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         mediaId: track.mediaId ?? null,
-        hymnAudioTrackId: track.hymnAudioTrackId ?? null,
       }),
     });
     onRefreshMedia();
@@ -267,7 +240,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                   ? `${activeTrack.artist}${activeTrack.subtitleMeta ? ` · ${activeTrack.subtitleMeta}` : ''}`
                   : lang === 'ar'
                   ? 'MP3 · WAV · M4A · AAC · OGG · FLAC'
-                  : 'Supports MP3, WAV, M4A, AAC, OGG, FLAC + Hymns Library'}
+                  : 'Supports MP3, WAV, M4A, AAC, OGG, FLAC'}
               </p>
 
               {activeTrack?.mediaId && (
@@ -414,7 +387,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
           </div>
         </div>
 
-        {/* Audio Source Subtabs: Uploaded Audio | Hymns Library Audio (Zero duplication) | Recently Played */}
+        {/* Audio Source Subtabs: Uploaded Audio | Recently Played */}
         <div className="studio-surface rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <AnimatedTabBar
@@ -425,10 +398,6 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                 {
                   id: 'uploaded',
                   label: lang === 'ar' ? `الصوتيات المرفوعة (${items.length})` : `Uploaded Audio (${items.length})`,
-                },
-                {
-                  id: 'hymns',
-                  label: lang === 'ar' ? `صوتيات مكتبة الترانيم (${hymnTracks.length})` : `Hymns Library Audio (${hymnTracks.length})`,
                 },
                 {
                   id: 'recent',
@@ -536,56 +505,6 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
             )
           )}
 
-          {sourceFilter === 'hymns' && (
-            <div className="space-y-2 max-h-[380px] overflow-y-auto">
-              <div className="text-[11px] text-[var(--text-muted)]">
-                {lang === 'ar'
-                  ? 'مرتبطة مباشرة بقاعدة بيانات مكتبة الترانيم بدون تكرار الملفات.'
-                  : 'Streamed directly from your Hymns Library SQLite tracks with zero file duplication.'}
-              </div>
-              {hymnTracks.map((ht) => {
-                const track = hymnTrackToAudioTrack(ht);
-                const active = activeTrack?.key === track.key;
-                return (
-                  <div
-                    key={ht.id}
-                    className={`p-3 rounded-lg border flex items-center justify-between gap-3 transition-colors ${
-                      active
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
-                        : 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onPlayTrack(track, hymnQueue)}
-                      className="flex items-center gap-3 flex-1 text-start min-w-0"
-                    >
-                      <Play className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                          {ht.hymn_title} — {ht.title}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
-                          {ht.hymn_category} · {ht.language.toUpperCase()} · {formatDurationClock(ht.duration_ms / 1000)}
-                        </div>
-                      </div>
-                    </button>
-                    {activePlaylist && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddTrackToActivePlaylist(track)}
-                        aria-label={`Add ${ht.hymn_title} to playlist`}
-                        className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-ink)]"
-                      >
-                        <ListPlus className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
           {sourceFilter === 'recent' && (
             recentTracks.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)] py-8 text-center">
@@ -642,8 +561,8 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
         {audioPlaylists.length === 0 ? (
           <p className="text-xs text-[var(--text-muted)] py-4 text-center">
             {lang === 'ar'
-              ? 'أنشئ قائمة تشغيل لتجميع الترانيم والتسجيلات الصوتية.'
-              : 'Create a playlist to combine uploaded audio and Hymns Library tracks.'}
+              ? 'أنشئ قائمة تشغيل لتجميع التسجيلات الصوتية.'
+              : 'Create a playlist to organize uploaded audio tracks.'}
           </p>
         ) : (
           <div className="space-y-2">
@@ -670,15 +589,16 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                       type="button"
                       disabled={pl.items.length === 0}
                       onClick={() => {
-                        const q: ActiveAudioTrack[] = pl.items.map((pi) => ({
-                          key: pi.media_id ? `media-${pi.media_id}` : `hymn-${pi.hymn_audio_track_id}`,
-                          mediaId: pi.media_id || undefined,
-                          hymnAudioTrackId: pi.hymn_audio_track_id || undefined,
-                          title: pi.title,
-                          artist: pi.artist || pl.name,
-                          streamUrl: pi.stream_url,
-                          durationMs: pi.duration_ms,
-                        }));
+                        const q: ActiveAudioTrack[] = pl.items
+                          .filter((pi) => Boolean(pi.media_id))
+                          .map((pi) => ({
+                            key: `media-${pi.media_id}`,
+                            mediaId: pi.media_id || undefined,
+                            title: pi.title,
+                            artist: pi.artist || pl.name,
+                            streamUrl: pi.stream_url,
+                            durationMs: pi.duration_ms,
+                          }));
                         if (q[0]) onPlayTrack(q[0], q);
                       }}
                       className="studio-btn-primary px-2.5 py-1 text-[11px] font-semibold rounded disabled:opacity-40"
@@ -710,9 +630,8 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                               type="button"
                               onClick={() => {
                                 const targetTrack: ActiveAudioTrack = {
-                                  key: pi.media_id ? `media-${pi.media_id}` : `hymn-${pi.hymn_audio_track_id}`,
+                                  key: `media-${pi.media_id}`,
                                   mediaId: pi.media_id || undefined,
-                                  hymnAudioTrackId: pi.hymn_audio_track_id || undefined,
                                   title: pi.title,
                                   artist: pi.artist || pl.name,
                                   streamUrl: pi.stream_url,

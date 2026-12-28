@@ -11,7 +11,6 @@ import {
   recordSearchHistory,
   smartSearchLocalHymns,
 } from './hymnSearchEngine';
-import { ensureSeededHymnAudioIndexed } from './audioRecognitionService';
 import { splitHymnTextToSlides } from './verseviewImporter';
 import type {
   Hymn,
@@ -275,7 +274,6 @@ async function searchLocalProvider(
   wantCoptic: boolean
 ): Promise<{ status: ProviderStatusInfo; results: UniversalHymnResult[] }> {
   const start = Date.now();
-  ensureSeededHymnAudioIndexed();
   const bestHitById = new Map<number, ReturnType<typeof smartSearchLocalHymns>[number]>();
 
   for (const term of variants) {
@@ -1045,7 +1043,6 @@ export async function runUniversalHymnSearch(params: {
     .get(cacheKey) as { results_json: string; providers_status_json: string } | undefined;
 
   if (cachedRow) {
-    ensureSeededHymnAudioIndexed();
     const providers = JSON.parse(cachedRow.providers_status_json) as ProviderStatusInfo[];
     const rawResults = JSON.parse(cachedRow.results_json) as UniversalHymnResult[];
     // Skip stale empty cache entries so newly imported local hymns are always discoverable.

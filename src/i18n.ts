@@ -139,8 +139,8 @@ export const translations = {
       connectedDevices: 'الأجهزة المتصلة حالياً',
     },
     universalSearch: {
-      title: 'البحث الذكي والتعرف الصوتي عن الترانيم',
-      subtitle: 'ابحث بالاسم، كلمات متفرقة، أخطاء إملائية، فرانكو، أو غنِّ / همهم / صفّر / ارفع تسجيلاً صوتياً للتعرف المحلي الفوري.',
+      title: 'البحث الذكي عن الترانيم',
+      subtitle: 'ابحث بالاسم، كلمات متفرقة، أخطاء إملائية، فرانكو، أو عبر المصادر الكنسية المتاحة.',
       placeholder: 'ابحث بالاسم، جملة من الوسط، أو بكلمات قريبة (عربي / قبطي / إنجليزي)...',
       searchBtn: 'بحث ذكي',
       onlineEnabled: 'بحث متصل + محلي',
@@ -303,8 +303,8 @@ export const translations = {
       connectedDevices: 'Connected Remote Devices',
     },
     universalSearch: {
-      title: 'Smart Hymns Search & Local Audio Recognition',
-      subtitle: 'Search by title, mid-hymn phrase, typos, transliteration, or sing, hum, whistle, or upload an audio clip locally.',
+      title: 'Smart Hymns Search',
+      subtitle: 'Search by title, mid-hymn phrase, typos, transliteration, or across permitted online sources.',
       placeholder: 'Title, remembered words, typos, Coptic/Franco, or topic...',
       searchBtn: 'Smart Search',
       onlineEnabled: 'Online + Local DB',

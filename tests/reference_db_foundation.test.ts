@@ -43,9 +43,7 @@ test('1. Immutable reference DB passes checksum, integrity, read-only enforcemen
   assert.equal(status.hymnsCount, 22);
   assert.equal(status.hymnSlidesCount, 65);
   assert.equal(status.hymnsFtsCount, 22);
-  assert.equal(status.hymnAudioTracksCount, 22);
   assert.equal(status.audioFiles.ok, true);
-  assert.equal(status.audioFiles.verified, 22);
 
   // Confirm connection is strictly read-only (writes MUST throw).
   const refDb = getReferenceDb();
@@ -55,8 +53,6 @@ test('1. Immutable reference DB passes checksum, integrity, read-only enforcemen
 
   // Verify research & default reading plans preserved in reference DB.
   const cnt = (sql: string) => (refDb.prepare(sql).get() as { c: number }).c;
-  assert.equal(cnt('SELECT COUNT(*) AS c FROM hymn_melody_profiles'), 22);
-  assert.equal(cnt('SELECT COUNT(*) AS c FROM hymn_audio_fingerprints'), 39600);
   assert.equal(cnt('SELECT COUNT(*) AS c FROM bible_interpretation_methods'), 9);
   assert.equal(cnt('SELECT COUNT(*) AS c FROM bible_theological_traditions'), 11);
   assert.equal(cnt('SELECT COUNT(*) AS c FROM bible_research_entries'), 22);
@@ -64,16 +60,11 @@ test('1. Immutable reference DB passes checksum, integrity, read-only enforcemen
   assert.equal(cnt('SELECT COUNT(*) AS c FROM bible_reading_plan_entries'), 33);
 });
 
-test('2. All 22 packaged hymn audio WAV files exist and match manifest SHA-256 checksums', () => {
+test('2. Reference audio verification passes honestly when hymn audio is intentionally omitted (audio_required=false)', () => {
   const result = verifyReferenceAudioFiles();
   assert.equal(result.ok, true);
-  assert.equal(result.verified, 22);
   assert.deepEqual(result.missing, []);
   assert.deepEqual(result.mismatched, []);
-
-  // Confirm .gitignore no longer excludes data/hymns/audio/
-  const gitignore = fs.readFileSync(path.resolve(process.cwd(), '.gitignore'), 'utf8');
-  assert.equal(/^data\/hymns\/audio\/?$/m.test(gitignore), false);
 });
 
 test('3. Bible reading, parallel comparison, reference resolution, and Arabic/English FTS5 search work from read-only reference DB', () => {
@@ -127,7 +118,15 @@ test('4. Missing or stub reference DB fails loudly with ReferenceDatabaseError a
   }
 });
 
-test('5. Rollback flag CHURCHLY_USE_REFERENCE_DB=0 switches cleanly to legacy SQLite without error', () => {
+test('5. Rollback flag CHURCHLY_USE_REFERENCE_DB=0 switches cleanly to legacy SQLite without error', (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'churchly_ref_rollback_'));
+  const tmpDb = path.join(tmpDir, 'legacy_rollback.db');
+  const verifiedBackup = path.resolve(process.cwd(), 'data', 'backups', 'churchly_full_verified_2026-12-28.sqlite');
+  fs.copyFileSync(verifiedBackup, tmpDb);
+  process.env.CHURCHLY_DB_PATH = tmpDb;
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
   process.env.CHURCHLY_USE_REFERENCE_DB = '0';
   closeReferenceDb();
   const status = getReferenceDbStatus();

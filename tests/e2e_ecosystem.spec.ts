@@ -156,9 +156,8 @@ test('Ecosystem UI: Bible Study, Templates Library, Interaction Toggle, Media He
     await page.getByTestId('media-health-scan-btn').click();
     await expect(page.getByTestId('media-health-scan-report')).toBeVisible({ timeout: 8_000 });
 
-    await page.getByTestId('media-library-subtab-tools').click();
-    await expect(page.getByTestId('subtitle-display-settings')).toBeVisible({ timeout: 8_000 });
-    await page.getByTestId('subtitle-save-display-btn').click();
+    // Library Editor & Tools tab was intentionally removed; verify it remains absent.
+    await expect(page.getByTestId('media-library-subtab-tools')).toHaveCount(0);
 
     // 5. Service Planner Readiness Check button present
     await page.getByTestId('media-library-subtab-planner').click();

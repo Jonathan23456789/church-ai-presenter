@@ -9,18 +9,39 @@ import AdmZip from 'adm-zip';
 const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db');
 const PACKAGE_ZIP_PATH = path.resolve(process.cwd(), 'dist-package', 'church-ai-presenter.zip');
 
+const PREFERRED_VERIFIED_BACKUP_SHA256 =
+  '1aaaaa88de1b6bc93ea3c5caf056530be0070e85b01a46d3739d469495928871';
+
 export interface DatabaseBootProtectionState {
   status: 'HEALTHY' | 'SAFE_RECOVERY_INCOMPLETE_DB';
   isCustomTestPath: boolean;
   dbPath: string;
   integrityOk: boolean;
+  foreignKeysOk: boolean;
   requiredTablesOk: boolean;
   booksCount: number;
   versesCount: number;
   hymnsCount: number;
+  hymnSlidesCount: number;
+  hasUserRecords: boolean;
+  recoveredFrom: string | null;
   preservedBackupPath: string | null;
   warning: string | null;
   checkedAt: string;
+}
+
+export interface ActiveDbHealthReport {
+  dbOk: boolean;
+  activeDbComplete: boolean;
+  integrityOk: boolean;
+  foreignKeysOk: boolean;
+  requiredTablesOk: boolean;
+  booksOk: boolean;
+  versesOk: boolean;
+  hymnsOk: boolean;
+  hymnSlidesOk: boolean;
+  hasUserRecords: boolean;
+  bootStatus: 'HEALTHY' | 'SAFE_RECOVERY_INCOMPLETE_DB' | 'ERROR';
 }
 
 let dbInstance: DatabaseSync | null = null;
@@ -1901,6 +1922,7 @@ function preserveCorruptFileIfNonEmpty(dbPath: string): void {
                   .update(fs.readFileSync(existingWalPath))
                   .digest('hex');
                 if (existingWalHash === incomingWalHash) {
+                  console.info(`[DB QUARANTINE] Identical invalid snapshot already preserved at ${full}; skipping duplicate copy.`);
                   return; // Main DB + WAL bytes already preserved identically
                 }
               }
@@ -1910,8 +1932,30 @@ function preserveCorruptFileIfNonEmpty(dbPath: string): void {
           // ignore unreadable sibling
         }
       }
-    }
 
+      // Cap repeated quarantine copies of the exact same invalid main DB hash (even if transient WAL bytes differ)
+      const matchingMainCopies: string[] = [];
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.startsWith(basePrefix) || !name.endsWith('.bak')) continue;
+        const full = path.join(dir, name);
+        try {
+          if (fs.statSync(full).size === stat.size) {
+            const existingHash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+            if (existingHash === incomingHash) {
+              matchingMainCopies.push(full);
+            }
+          }
+        } catch {
+          // ignore unreadable sibling
+        }
+      }
+      if (matchingMainCopies.length >= 3) {
+        console.warn(
+          `[DB QUARANTINE] Retained ${matchingMainCopies.length} existing forensic copies for identical main DB hash ${incomingHash.slice(0, 12)}... (latest: ${path.basename(matchingMainCopies[matchingMainCopies.length - 1])}); suppressing further duplicate quarantine files.`
+        );
+        return;
+      }
+    }
     const corruptBak = `${dbPath}.corrupt-${Date.now()}.bak`;
     fs.copyFileSync(dbPath, corruptBak);
     if (walHasData) {
@@ -1925,14 +1969,189 @@ function preserveCorruptFileIfNonEmpty(dbPath: string): void {
   }
 }
 
-function restoreDatabaseFromPackage(targetDbPath: string): boolean {
-  const isCustomTestPath = path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
+export interface RestoreDatabaseOptions {
+  backupsDir?: string;
+  refDbPath?: string;
+  refManifestPath?: string;
+  packageZipPath?: string;
+  bibleScriptPath?: string;
+  hymnsScriptPath?: string;
+  treatAsProduction?: boolean;
+  allowIncompleteBaselineRecovery?: boolean;
+  requireManifest?: boolean;
+  skipQuarantine?: boolean;
+}
+
+function sha256FilePath(filePath: string): string {
+  const hash = crypto.createHash('sha256');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(1024 * 1024);
+    let bytesRead = 0;
+    while ((bytesRead = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      hash.update(bytesRead === buf.length ? buf : buf.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+function validateFullCandidate(
+  candidatePath: string,
+  manifestPath?: string,
+  options?: { requireManifest?: boolean; expectedSha256?: string }
+): boolean {
+  if (!fs.existsSync(candidatePath)) return false;
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(candidatePath);
+  } catch {
+    return false;
+  }
+  if (stat.size < 1024 * 1024) return false;
+
+  // Verify SQLite file header
+  const hdr = Buffer.alloc(16);
+  try {
+    const fd = fs.openSync(candidatePath, 'r');
+    try {
+      fs.readSync(fd, hdr, 0, 16, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (!hdr.toString('utf8').startsWith('SQLite format 3')) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  let computedSha: string | null = null;
+  if (options?.expectedSha256) {
+    try {
+      computedSha = sha256FilePath(candidatePath);
+      if (computedSha !== options.expectedSha256) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  // Verify manifest checksum/size when required or present
+  const manifestExists = Boolean(manifestPath && fs.existsSync(manifestPath));
+  if (options?.requireManifest && !manifestExists) {
+    return false;
+  }
+  if (manifestPath && manifestExists) {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+        reference_db_bytes?: number;
+        reference_db_sha256?: string;
+      };
+      if (
+        typeof manifest.reference_db_bytes !== 'number' ||
+        stat.size !== manifest.reference_db_bytes
+      ) {
+        return false;
+      }
+      if (!computedSha) {
+        computedSha = sha256FilePath(candidatePath);
+      }
+      if (
+        typeof manifest.reference_db_sha256 !== 'string' ||
+        computedSha !== manifest.reference_db_sha256
+      ) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  const stagePath = path.join(
+    os.tmpdir(),
+    `churchly_cand_verify_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`
+  );
+  try {
+    fs.copyFileSync(candidatePath, stagePath);
+    assertVerifiedChurchlySqliteFile(stagePath, 'Candidate backup check');
+    const probe = new DatabaseSync(stagePath, { readOnly: true });
+    try {
+      const b = (probe.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c;
+      const ot = (probe.prepare("SELECT COUNT(*) AS c FROM books WHERE testament = 'OT'").get() as { c: number }).c;
+      const nt = (probe.prepare("SELECT COUNT(*) AS c FROM books WHERE testament = 'NT'").get() as { c: number }).c;
+      const v = (probe.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c: number }).c;
+      const h = (probe.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c: number }).c;
+      const s = (probe.prepare('SELECT COUNT(*) AS c FROM hymn_slides').get() as { c: number }).c;
+      return b === 66 && ot === 39 && nt === 27 && v >= 62000 && h >= 22 && s >= 65;
+    } finally {
+      probe.close();
+    }
+  } catch {
+    return false;
+  } finally {
+    removeSqliteSidecars(stagePath);
+    if (fs.existsSync(stagePath)) {
+      try {
+        fs.unlinkSync(stagePath);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+function atomicallyInstallVerifiedDb(sourcePath: string, targetDbPath: string): void {
+  const targetDir = path.dirname(targetDbPath);
+  fs.mkdirSync(targetDir, { recursive: true });
+  const tmpTarget = path.join(
+    targetDir,
+    `.${path.basename(targetDbPath)}.recover-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.tmp`
+  );
+  try {
+    fs.copyFileSync(sourcePath, tmpTarget);
+    try {
+      fs.chmodSync(tmpTarget, 0o644);
+    } catch {
+      // ignore chmod failure on platforms that do not support POSIX bits
+    }
+    assertVerifiedChurchlySqliteFile(tmpTarget, 'Pre-install recovery verification');
+    // Remove stale WAL/SHM/journal files before swapping so old sidecars never pair with the new DB
+    removeSqliteSidecars(targetDbPath);
+    fs.renameSync(tmpTarget, targetDbPath);
+  } catch (err) {
+    if (fs.existsSync(tmpTarget)) {
+      try {
+        fs.unlinkSync(tmpTarget);
+      } catch {
+        /* ignore */
+      }
+    }
+    throw err;
+  }
+}
+
+export function restoreDatabaseFromPackage(
+  targetDbPath: string,
+  options?: RestoreDatabaseOptions
+): boolean {
+  const isCustomTestPath =
+    !options?.treatAsProduction &&
+    path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
   if (!isCustomTestPath && process.env.CHURCHLY_DISABLE_DESTRUCTIVE_HEAL === '1') {
     console.error('Destructive DB self-heal disabled via CHURCHLY_DISABLE_DESTRUCTIVE_HEAL=1.');
     return false;
   }
-  // Safety guard: NEVER silently unlink/overwrite an existing non-empty production DB that passes quick_check
-  if (!isCustomTestPath && fs.existsSync(targetDbPath) && fs.statSync(targetDbPath).size > 0) {
+  // Safety guard: NEVER silently unlink/overwrite an existing healthy full production DB
+  // (or any DB with >5 tables unless explicitly authorized for a zero-user-record incomplete baseline recovery).
+  if (
+    !isCustomTestPath &&
+    !options?.allowIncompleteBaselineRecovery &&
+    fs.existsSync(targetDbPath) &&
+    fs.statSync(targetDbPath).size > 0
+  ) {
     try {
       const checkDb = new DatabaseSync(targetDbPath, { readOnly: true });
       const check = checkDb.prepare('PRAGMA quick_check').get() as { quick_check?: string } | undefined;
@@ -1951,96 +2170,129 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
     }
   }
   try {
-    preserveCorruptFileIfNonEmpty(targetDbPath);
-
-    if (!isCustomTestPath && fs.existsSync(PACKAGE_ZIP_PATH)) {
-      const zip = new AdmZip(PACKAGE_ZIP_PATH);
-      const entry = zip.getEntry('church-ai-presenter/data/database/church_presenter.db');
-      if (entry) {
-        fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
-        removeSqliteSidecars(targetDbPath);
-        fs.writeFileSync(targetDbPath, entry.getData());
-        return true;
-      }
+    if (!options?.skipQuarantine) {
+      preserveCorruptFileIfNonEmpty(targetDbPath);
     }
 
-    if (!isCustomTestPath) {
-      // Never accept an unverified or incomplete backup file; validate integrity, FKs, Scripture, and Hymn completeness first.
-      const validateFullCandidate = (candidatePath: string): boolean => {
-        const stagePath = path.join(
-          os.tmpdir(),
-          `churchly_cand_verify_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`
-        );
-        try {
-          fs.copyFileSync(candidatePath, stagePath);
-          assertVerifiedChurchlySqliteFile(stagePath, 'Candidate backup check');
-          const probe = new DatabaseSync(stagePath, { readOnly: true });
-          try {
-            const b = (probe.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c;
-            const v = (probe.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c: number }).c;
-            const h = (probe.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c: number }).c;
-            return b >= 66 && v >= 62000 && h >= 20;
-          } finally {
-            probe.close();
-          }
-        } catch {
-          return false;
-        } finally {
-          if (fs.existsSync(stagePath)) {
-            try { fs.unlinkSync(stagePath); } catch { /* ignore */ }
-          }
-        }
-      };
+    const strictManifestRequired =
+      Boolean(options?.requireManifest) ||
+      process.env.NODE_ENV === 'production' ||
+      process.env.CHURCHLY_STRICT_REFERENCE_DB === '1';
 
-      const backupsDir = path.resolve(process.cwd(), 'data', 'backups');
+    if (!isCustomTestPath) {
+      // 1. Prefer verified standalone full backups (.sqlite, .db, .sqlite.bak)
+      //    Prioritize exact SHA-256 match for the verified full backup when present.
+      const backupsDir = options?.backupsDir
+        ? path.resolve(options.backupsDir)
+        : path.resolve(process.cwd(), 'data', 'backups');
       if (fs.existsSync(backupsDir)) {
         const candidates = fs
           .readdirSync(backupsDir)
           .filter(
             (f) =>
-              (f.endsWith('.db') || f.endsWith('.sqlite.bak')) &&
+              (f.endsWith('.sqlite') || f.endsWith('.db') || f.endsWith('.sqlite.bak')) &&
               !f.startsWith('safety_stub_') &&
-              !f.startsWith('incomplete_preserved_')
+              !f.startsWith('incomplete_preserved_') &&
+              !f.startsWith('pre_phase2_active_stub_')
           )
           .map((f) => {
             const full = path.join(backupsDir, f);
             const stat = fs.statSync(full);
-            return { full, size: stat.size, mtimeMs: stat.mtimeMs };
+            const isVerifiedFull = f.startsWith('churchly_full_verified_');
+            let isPinnedVerified = false;
+            if (isVerifiedFull && stat.size > 1024 * 1024) {
+              try {
+                isPinnedVerified = sha256FilePath(full) === PREFERRED_VERIFIED_BACKUP_SHA256;
+              } catch {
+                isPinnedVerified = false;
+              }
+            }
+            return { full, size: stat.size, mtimeMs: stat.mtimeMs, isVerifiedFull, isPinnedVerified };
           })
           .filter((item) => item.size > 1024 * 1024)
-          .sort((a, b) => b.mtimeMs - a.mtimeMs);
+          .sort((a, b) => {
+            if (a.isPinnedVerified !== b.isPinnedVerified) return a.isPinnedVerified ? -1 : 1;
+            if (a.isVerifiedFull !== b.isVerifiedFull) return a.isVerifiedFull ? -1 : 1;
+            return b.mtimeMs - a.mtimeMs;
+          });
         for (const cand of candidates) {
           if (validateFullCandidate(cand.full)) {
-            fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
-            removeSqliteSidecars(targetDbPath);
-            fs.copyFileSync(cand.full, targetDbPath);
+            atomicallyInstallVerifiedDb(cand.full, targetDbPath);
+            console.info(`[DB RECOVERY] Restored database from verified full backup: ${cand.full}`);
             return true;
           }
         }
       }
 
-      // Phase 1 immutable reference DB bootstrap (only when the production DB file is genuinely missing/quarantined)
-      if (!fs.existsSync(targetDbPath)) {
-        const refDbPath = process.env.CHURCHLY_REFERENCE_DB_PATH
-          ? path.resolve(process.env.CHURCHLY_REFERENCE_DB_PATH)
-          : path.resolve(process.cwd(), 'data', 'reference', 'churchly_reference.db');
-        if (fs.existsSync(refDbPath) && validateFullCandidate(refDbPath)) {
-          fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
-          removeSqliteSidecars(targetDbPath);
-          fs.copyFileSync(refDbPath, targetDbPath);
+      // 2. Fall back to verified immutable reference DB (even when the corrupt active DB file existed)
+      const refDbPath = options?.refDbPath
+        ? path.resolve(options.refDbPath)
+        : process.env.CHURCHLY_REFERENCE_DB_PATH
+        ? path.resolve(process.env.CHURCHLY_REFERENCE_DB_PATH)
+        : path.resolve(process.cwd(), 'data', 'reference', 'churchly_reference.db');
+      const refManifestPath = options?.refManifestPath
+        ? path.resolve(options.refManifestPath)
+        : process.env.CHURCHLY_REFERENCE_MANIFEST_PATH
+        ? path.resolve(process.env.CHURCHLY_REFERENCE_MANIFEST_PATH)
+        : path.join(path.dirname(refDbPath), `${path.basename(refDbPath, path.extname(refDbPath))}.manifest.json`);
+      if (
+        fs.existsSync(refDbPath) &&
+        validateFullCandidate(refDbPath, refManifestPath, {
+          requireManifest: strictManifestRequired || Boolean(options?.allowIncompleteBaselineRecovery),
+        })
+      ) {
+        atomicallyInstallVerifiedDb(refDbPath, targetDbPath);
+        console.info(`[DB RECOVERY] Restored database from verified immutable reference DB: ${refDbPath}`);
+        return true;
+      }
+
+      // For safe incomplete baseline recovery, NEVER fall back to unverified zip or Python rebuilds.
+      if (options?.allowIncompleteBaselineRecovery) {
+        console.error(
+          `[DB BOOT PROTECTION] No verified standalone backup or manifest-verified reference DB available to recover incomplete baseline "${targetDbPath}". Staying degraded.`
+        );
+        return false;
+      }
+
+      // 3. Check packaged zip archive (validate before installing — never install an unverified stub)
+      const packageZipPath = options?.packageZipPath
+        ? path.resolve(options.packageZipPath)
+        : PACKAGE_ZIP_PATH;
+      if (fs.existsSync(packageZipPath)) {
+        const zip = new AdmZip(packageZipPath);
+        const entry = zip.getEntry('church-ai-presenter/data/database/church_presenter.db');
+        if (entry) {
+          const stageZipDb = path.join(
+            os.tmpdir(),
+            `churchly_zip_verify_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`
+          );
           try {
-            fs.chmodSync(targetDbPath, 0o644);
-          } catch {
-            // ignore chmod failure on platforms that do not support POSIX bits
+            fs.writeFileSync(stageZipDb, entry.getData());
+            if (validateFullCandidate(stageZipDb)) {
+              atomicallyInstallVerifiedDb(stageZipDb, targetDbPath);
+              console.info(`[DB RECOVERY] Restored database from verified package archive: ${packageZipPath}`);
+              return true;
+            }
+          } finally {
+            removeSqliteSidecars(stageZipDb);
+            if (fs.existsSync(stageZipDb)) {
+              try {
+                fs.unlinkSync(stageZipDb);
+              } catch {
+                /* ignore */
+              }
+            }
           }
-          console.info(`[DB BOOTSTRAP] Initialized missing production DB from verified immutable reference DB: ${refDbPath}`);
-          return true;
         }
       }
 
-      // Final dataset rebuild (only for default production DB path)
-      const bibleScript = path.resolve(process.cwd(), 'scripts', 'download_bible.py');
-      const hymnsScript = path.resolve(process.cwd(), 'scripts', 'import_hymns.py');
+      // 4. Last resort: rebuild from local Bible & Hymn source datasets
+      const bibleScript = options?.bibleScriptPath
+        ? path.resolve(options.bibleScriptPath)
+        : path.resolve(process.cwd(), 'scripts', 'download_bible.py');
+      const hymnsScript = options?.hymnsScriptPath
+        ? path.resolve(options.hymnsScriptPath)
+        : path.resolve(process.cwd(), 'scripts', 'import_hymns.py');
       let pythonSuccess = false;
       if (fs.existsSync(bibleScript)) {
         try {
@@ -2063,7 +2315,6 @@ function restoreDatabaseFromPackage(targetDbPath: string): boolean {
       if (pythonSuccess) {
         return true;
       }
-
       // Permanent boot protection: NEVER create or overwrite the production database with a minimal 3-verse stub.
       console.error(
         `[DB BOOT PROTECTION] Refusing to create or overwrite production database "${targetDbPath}" with the minimal 3-verse stub fallback. Verify data/reference/churchly_reference.db or restore from a full backup.`
@@ -2311,19 +2562,256 @@ export function closeDb(): void {
   bootProtectionState = null;
 }
 
-function evaluateBootProtection(db: DatabaseSync, targetDbPath: string): DatabaseBootProtectionState {
-  const isCustomTestPath = path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
-  const enforceGuard = !isCustomTestPath || process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION === '1';
+const REQUIRED_CORE_TABLES = [
+  'translations',
+  'books',
+  'verses',
+  'hymns',
+  'hymn_slides',
+  'app_settings',
+] as const;
 
-  const requiredTables = ['translations', 'books', 'verses', 'hymns', 'hymn_slides', 'app_settings'];
-  const presentTables = new Set(
+const DEFAULT_SEEDED_APP_SETTING_KEYS = new Set<string>([
+  'ai_mode',
+  'auto_display',
+  'confidence_threshold',
+  'default_translation',
+  'privacy_store_transcripts',
+  'projector_bg',
+  'projector_fade_ms',
+  'projector_font_size',
+  'projector_text_color',
+  'ui_language',
+]);
+
+const USER_RECORD_TABLES = [
+  'service_plans',
+  'service_playlist_cues',
+  'service_history',
+  'bible_study_notes',
+  'bible_study_sessions',
+  'live_service_notes',
+  'favorite_verses',
+  'verse_collections',
+  'verse_collection_items',
+  'announcements',
+  'stage_announcements',
+  'calendar_events',
+  'media_items',
+  'media_folders',
+  'media_playlists',
+  'worship_sets',
+  'broadcast_recordings',
+  'ai_conversations',
+  'ai_memories',
+  'hymn_chord_sheets',
+  'hymn_history',
+  'hymn_collections',
+  'hymn_collection_items',
+  'presentation_history',
+  'hymn_search_history',
+] as const;
+
+function getTableSet(db: DatabaseSync): Set<string> {
+  return new Set(
     (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
       (r) => r.name
     )
   );
-  const requiredTablesOk = requiredTables.every((t) => presentTables.has(t));
-  const qcRow = db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
-  const integrityOk = qcRow?.quick_check === 'ok';
+}
+
+export function hasUserCreatedRecords(db: DatabaseSync, presentTables?: Set<string>): boolean {
+  const tables = presentTables ?? getTableSet(db);
+
+  for (const tbl of USER_RECORD_TABLES) {
+    if (!tables.has(tbl)) continue;
+    try {
+      const cnt = (db.prepare(`SELECT COUNT(*) AS c FROM "${tbl}"`).get() as { c: number }).c;
+      if (cnt > 0) return true;
+    } catch {
+      // Conservative: if a user table cannot be inspected, assume records may exist
+      return true;
+    }
+  }
+
+  if (tables.has('app_settings')) {
+    try {
+      const rows = db.prepare('SELECT key FROM app_settings').all() as Array<{ key: string }>;
+      if (rows.some((r) => !DEFAULT_SEEDED_APP_SETTING_KEYS.has(r.key))) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+
+  if (tables.has('bible_reading_plans')) {
+    try {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(bible_reading_plans)').all() as Array<{ name: string }>).map((c) => c.name)
+      );
+      if (cols.has('is_custom')) {
+        const customPlans = (
+          db.prepare('SELECT COUNT(*) AS c FROM bible_reading_plans WHERE is_custom = 1').get() as { c: number }
+        ).c;
+        if (customPlans > 0) return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+
+  if (tables.has('hymns')) {
+    try {
+      const hymnsCnt = (db.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c: number }).c;
+      if (hymnsCnt > 22) return true;
+    } catch {
+      return true;
+    }
+  }
+
+  if (tables.has('church_members')) {
+    try {
+      const membersCnt = (db.prepare('SELECT COUNT(*) AS c FROM church_members').get() as { c: number }).c;
+      if (membersCnt > 5) return true;
+    } catch {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+interface RawDbFingerprint {
+  mainSha256: string;
+  walSha256: string | null;
+  walHasData: boolean;
+}
+
+function captureRawDbFingerprint(targetDbPath: string): RawDbFingerprint | null {
+  if (!fs.existsSync(targetDbPath)) return null;
+  try {
+    const stat = fs.statSync(targetDbPath);
+    if (stat.size <= 0) return null;
+    const mainSha256 = sha256FilePath(targetDbPath);
+    const walPath = `${targetDbPath}-wal`;
+    const walHasData = fs.existsSync(walPath) && fs.statSync(walPath).size > 0;
+    const walSha256 = walHasData ? sha256FilePath(walPath) : null;
+    return { mainSha256, walSha256, walHasData };
+  } catch {
+    return null;
+  }
+}
+
+function preserveIncompleteDbSnapshot(
+  db: DatabaseSync,
+  targetDbPath: string,
+  isCustomTestPath: boolean,
+  fingerprint: RawDbFingerprint | null
+): string | null {
+  const effectiveFp = fingerprint ?? captureRawDbFingerprint(targetDbPath);
+  const hashKey = effectiveFp
+    ? `${effectiveFp.mainSha256.slice(0, 12)}_${effectiveFp.walSha256 ? effectiveFp.walSha256.slice(0, 12) : 'nowal'}`
+    : 'unhashed';
+
+  const snapTarget = isCustomTestPath
+    ? `${targetDbPath}.incomplete-${hashKey}.sqlite.bak`
+    : path.resolve(process.cwd(), 'data', 'backups', `incomplete_preserved_${hashKey}.sqlite.bak`);
+
+  // Deterministic deduplication: reuse existing snapshot for the exact same (mainSha256, walSha256) pair.
+  if (fs.existsSync(snapTarget)) {
+    try {
+      if (fs.statSync(snapTarget).size > 0) {
+        const walPath = `${targetDbPath}-wal`;
+        const snapWalPath = `${snapTarget}-wal`;
+        if (effectiveFp?.walHasData && effectiveFp.walSha256 && fs.existsSync(walPath) && !fs.existsSync(snapWalPath)) {
+          fs.copyFileSync(walPath, snapWalPath);
+        }
+        return snapTarget;
+      }
+    } catch {
+      // Fall through and recreate if existing snapshot is unreadable
+    }
+  }
+
+  // Cap distinct WAL-variant snapshots for the exact same main DB hash so rotating WAL salts never spam disk.
+  const snapDir = path.dirname(snapTarget);
+  if (effectiveFp && fs.existsSync(snapDir)) {
+    const mainPrefix = isCustomTestPath
+      ? `${path.basename(targetDbPath)}.incomplete-${effectiveFp.mainSha256.slice(0, 12)}_`
+      : `incomplete_preserved_${effectiveFp.mainSha256.slice(0, 12)}_`;
+    const existingForMain = fs
+      .readdirSync(snapDir)
+      .filter((f) => f.startsWith(mainPrefix) && f.endsWith('.sqlite.bak'))
+      .map((f) => path.join(snapDir, f))
+      .filter((full) => {
+        try {
+          return fs.statSync(full).size > 0;
+        } catch {
+          return false;
+        }
+      })
+      .sort();
+    if (existingForMain.length >= 3) {
+      return existingForMain[existingForMain.length - 1];
+    }
+  }
+
+  try {
+    fs.mkdirSync(path.dirname(snapTarget), { recursive: true });
+    // Copy raw main DB + WAL evidence atomically first when fingerprint was captured,
+    // falling back to VACUUM INTO if raw copy is unavailable.
+    if (fs.existsSync(targetDbPath) && fs.statSync(targetDbPath).size > 0) {
+      const tmpSnap = `${snapTarget}.${process.pid}.tmp`;
+      fs.copyFileSync(targetDbPath, tmpSnap);
+      fs.renameSync(tmpSnap, snapTarget);
+      const walPath = `${targetDbPath}-wal`;
+      if (fs.existsSync(walPath) && fs.statSync(walPath).size > 0) {
+        const tmpWal = `${snapTarget}-wal.${process.pid}.tmp`;
+        fs.copyFileSync(walPath, tmpWal);
+        fs.renameSync(tmpWal, `${snapTarget}-wal`);
+      }
+    } else {
+      db.exec(`VACUUM INTO '${snapTarget.replace(/'/g, "''")}'`);
+    }
+    if (fs.existsSync(snapTarget) && fs.statSync(snapTarget).size > 0) {
+      return snapTarget;
+    }
+    try {
+      if (fs.existsSync(snapTarget)) fs.unlinkSync(snapTarget);
+    } catch {
+      /* ignore */
+    }
+    return null;
+  } catch {
+    try {
+      if (fs.existsSync(snapTarget) && fs.statSync(snapTarget).size === 0) {
+        fs.unlinkSync(snapTarget);
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+}
+
+function inspectDbCompleteness(db: DatabaseSync) {
+  const presentTables = getTableSet(db);
+  const requiredTablesOk = REQUIRED_CORE_TABLES.every((t) => presentTables.has(t));
+  let integrityOk = false;
+  try {
+    const qcRow = db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+    integrityOk = qcRow?.quick_check === 'ok';
+  } catch {
+    integrityOk = false;
+  }
+  let foreignKeysOk = false;
+  try {
+    const fkRows = db.prepare('PRAGMA foreign_key_check').all() as Array<unknown>;
+    foreignKeysOk = fkRows.length === 0;
+  } catch {
+    foreignKeysOk = false;
+  }
 
   const booksCount = presentTables.has('books')
     ? (db.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c
@@ -2334,31 +2822,69 @@ function evaluateBootProtection(db: DatabaseSync, targetDbPath: string): Databas
   const hymnsCount = presentTables.has('hymns')
     ? (db.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c: number }).c
     : 0;
+  const hymnSlidesCount = presentTables.has('hymn_slides')
+    ? (db.prepare('SELECT COUNT(*) AS c FROM hymn_slides').get() as { c: number }).c
+    : 0;
 
-  if (enforceGuard && (booksCount < 66 || versesCount < 62000 || hymnsCount < 20)) {
-    let preservedBackupPath: string | null = null;
-    try {
-      const ts = new Date().toISOString().replace(/[:.]/g, '-');
-      const snapTarget = isCustomTestPath
-        ? `${targetDbPath}.incomplete-${ts}.sqlite.bak`
-        : path.resolve(process.cwd(), 'data', 'backups', `incomplete_preserved_${ts}.sqlite.bak`);
-      fs.mkdirSync(path.dirname(snapTarget), { recursive: true });
-      db.exec(`VACUUM INTO '${snapTarget.replace(/'/g, "''")}'`);
-      preservedBackupPath = snapTarget;
-    } catch {
-      preservedBackupPath = null;
-    }
-    const warning = `Unexpectedly low Scripture/Hymn counts detected at startup (books=${booksCount}/66, verses=${versesCount}/62202, hymns=${hymnsCount}). Existing database was preserved in safe recovery state without stub overwrite.`;
+  const isComplete =
+    integrityOk &&
+    foreignKeysOk &&
+    requiredTablesOk &&
+    booksCount >= 66 &&
+    versesCount >= 62000 &&
+    hymnsCount >= 22 &&
+    hymnSlidesCount >= 65;
+
+  return {
+    presentTables,
+    requiredTablesOk,
+    integrityOk,
+    foreignKeysOk,
+    booksCount,
+    versesCount,
+    hymnsCount,
+    hymnSlidesCount,
+    isComplete,
+  };
+}
+
+function evaluateBootProtection(
+  db: DatabaseSync,
+  targetDbPath: string,
+  preOpenFingerprint: RawDbFingerprint | null = null,
+  recoveredFrom: string | null = null
+): DatabaseBootProtectionState {
+  const isCustomTestPath = path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
+  const enforceGuard = !isCustomTestPath || process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION === '1';
+
+  const check = inspectDbCompleteness(db);
+  const hasUserRecords = hasUserCreatedRecords(db, check.presentTables);
+
+  if (enforceGuard && !check.isComplete) {
+    const preservedBackupPath = preserveIncompleteDbSnapshot(
+      db,
+      targetDbPath,
+      isCustomTestPath,
+      preOpenFingerprint
+    );
+    const reason = hasUserRecords
+      ? 'Existing database contains user-created records and was preserved in safe recovery state without overwriting.'
+      : 'No verified standalone recovery candidate was available; existing incomplete database was preserved in safe recovery state.';
+    const warning = `Unexpectedly incomplete database detected at startup (books=${check.booksCount}/66, verses=${check.versesCount}/62202, hymns=${check.hymnsCount}/22, slides=${check.hymnSlidesCount}/65, integrityOk=${check.integrityOk}, foreignKeysOk=${check.foreignKeysOk}, requiredTablesOk=${check.requiredTablesOk}, hasUserRecords=${hasUserRecords}). ${reason}`;
     console.warn('[DB BOOT PROTECTION]', warning);
     return {
       status: 'SAFE_RECOVERY_INCOMPLETE_DB',
       isCustomTestPath,
       dbPath: targetDbPath,
-      integrityOk,
-      requiredTablesOk,
-      booksCount,
-      versesCount,
-      hymnsCount,
+      integrityOk: check.integrityOk,
+      foreignKeysOk: check.foreignKeysOk,
+      requiredTablesOk: check.requiredTablesOk,
+      booksCount: check.booksCount,
+      versesCount: check.versesCount,
+      hymnsCount: check.hymnsCount,
+      hymnSlidesCount: check.hymnSlidesCount,
+      hasUserRecords,
+      recoveredFrom,
       preservedBackupPath,
       warning,
       checkedAt: new Date().toISOString(),
@@ -2369,15 +2895,57 @@ function evaluateBootProtection(db: DatabaseSync, targetDbPath: string): Databas
     status: 'HEALTHY',
     isCustomTestPath,
     dbPath: targetDbPath,
-    integrityOk,
-    requiredTablesOk,
-    booksCount,
-    versesCount,
-    hymnsCount,
+    integrityOk: check.integrityOk,
+    foreignKeysOk: check.foreignKeysOk,
+    requiredTablesOk: check.requiredTablesOk,
+    booksCount: check.booksCount,
+    versesCount: check.versesCount,
+    hymnsCount: check.hymnsCount,
+    hymnSlidesCount: check.hymnSlidesCount,
+    hasUserRecords,
+    recoveredFrom,
     preservedBackupPath: null,
     warning: null,
     checkedAt: new Date().toISOString(),
   };
+}
+
+export function evaluateActiveDbHealth(): ActiveDbHealthReport {
+  try {
+    const db = getDb();
+    const check = inspectDbCompleteness(db);
+    const hasUserRecords = hasUserCreatedRecords(db, check.presentTables);
+    const bootStatus = bootProtectionState?.status ?? 'ERROR';
+    const dbOk = check.integrityOk && check.foreignKeysOk && check.requiredTablesOk;
+    const activeDbComplete = dbOk && check.isComplete && bootStatus === 'HEALTHY';
+    return {
+      dbOk,
+      activeDbComplete,
+      integrityOk: check.integrityOk,
+      foreignKeysOk: check.foreignKeysOk,
+      requiredTablesOk: check.requiredTablesOk,
+      booksOk: check.booksCount >= 66,
+      versesOk: check.versesCount >= 62000,
+      hymnsOk: check.hymnsCount >= 22,
+      hymnSlidesOk: check.hymnSlidesCount >= 65,
+      hasUserRecords,
+      bootStatus,
+    };
+  } catch {
+    return {
+      dbOk: false,
+      activeDbComplete: false,
+      integrityOk: false,
+      foreignKeysOk: false,
+      requiredTablesOk: false,
+      booksOk: false,
+      versesOk: false,
+      hymnsOk: false,
+      hymnSlidesOk: false,
+      hasUserRecords: false,
+      bootStatus: 'ERROR',
+    };
+  }
 }
 
 export function getDb(): DatabaseSync {
@@ -2387,6 +2955,8 @@ export function getDb(): DatabaseSync {
   }
   if (!dbInstance) {
     fs.mkdirSync(path.dirname(targetDbPath), { recursive: true });
+    const preOpenFingerprint = captureRawDbFingerprint(targetDbPath);
+    let recoveredFrom: string | null = null;
     try {
       if (fs.existsSync(targetDbPath)) {
         const st = fs.statSync(targetDbPath);
@@ -2413,14 +2983,39 @@ export function getDb(): DatabaseSync {
       if (qc?.quick_check !== 'ok') {
         throw new Error(`Database quick_check failed: ${qc?.quick_check || 'unknown'}`);
       }
-      const present = new Set(
-        (dbInstance.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
-          (r) => r.name
-        )
-      );
+      const present = getTableSet(dbInstance);
       if (!present.has('books') || !present.has('verses') || !present.has('hymns')) {
         throw new Error('Database schema missing (empty or truncated database file)');
       }
+
+      // Check completeness BEFORE mutating pragmas/migrations/WAL if boot guard is enforced.
+      const isCustomTestPath = path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
+      const enforceGuard = !isCustomTestPath || process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION === '1';
+      if (enforceGuard && !isCustomTestPath) {
+        const preCheck = inspectDbCompleteness(dbInstance);
+        if (!preCheck.isComplete && !hasUserCreatedRecords(dbInstance, preCheck.presentTables)) {
+          // Preserve exact raw DB + WAL evidence (deduplicated) before attempting safe recovery.
+          preserveIncompleteDbSnapshot(dbInstance, targetDbPath, isCustomTestPath, preOpenFingerprint);
+          try {
+            dbInstance.close();
+          } catch {
+            // ignore close error
+          }
+          dbInstance = null;
+          activeDbPath = null;
+          const recovered = restoreDatabaseFromPackage(targetDbPath, {
+            allowIncompleteBaselineRecovery: true,
+            skipQuarantine: true,
+          });
+          if (recovered) {
+            recoveredFrom = 'verified_candidate';
+          }
+          dbInstance = new DatabaseSync(targetDbPath);
+          activeDbPath = targetDbPath;
+          dbInstance.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+        }
+      }
+
       configureConnectionPragmas(dbInstance);
     } catch (err) {
       if (!isBusyOrLockedError(err)) {
@@ -2435,6 +3030,7 @@ export function getDb(): DatabaseSync {
       if (!restoreDatabaseFromPackage(targetDbPath)) {
         throw err;
       }
+      recoveredFrom = 'self_heal_recovery';
       dbInstance = new DatabaseSync(targetDbPath);
       activeDbPath = targetDbPath;
       configureConnectionPragmas(dbInstance);
@@ -2462,24 +3058,44 @@ export function getDb(): DatabaseSync {
       }
       migrated = true;
     }
-  }
-  if (!migrated) {
-    ensureHymnSchema(dbInstance);
-    ensureExpansionSchema(dbInstance);
-    ensureBroadcastSchema(dbInstance);
-    ensureLocalAiSchema(dbInstance);
-    ensureServiceFlowSchema(dbInstance);
-    ensureBibleStudySchema(dbInstance);
-    ensureWorshipSchema(dbInstance);
-    try {
-      dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-    } catch {
-      // Non-fatal checkpoint after boot migrations
+    if (!migrated) {
+      const isCustomTestPath = path.resolve(targetDbPath) !== path.resolve(DEFAULT_DB_PATH);
+      const enforceGuard = !isCustomTestPath || process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION === '1';
+      const earlyCheck = enforceGuard ? inspectDbCompleteness(dbInstance) : null;
+      if (earlyCheck && !earlyCheck.isComplete) {
+        // Preserve snapshot BEFORE running schema migrations/checkpoint so exact state is captured.
+        bootProtectionState = evaluateBootProtection(
+          dbInstance,
+          targetDbPath,
+          preOpenFingerprint,
+          recoveredFrom
+        );
+      }
+      ensureHymnSchema(dbInstance);
+      ensureExpansionSchema(dbInstance);
+      ensureBroadcastSchema(dbInstance);
+      ensureLocalAiSchema(dbInstance);
+      ensureServiceFlowSchema(dbInstance);
+      ensureBibleStudySchema(dbInstance);
+      ensureWorshipSchema(dbInstance);
+      try {
+        dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch {
+        // Non-fatal checkpoint after boot migrations
+      }
+      migrated = true;
+      if (!bootProtectionState) {
+        bootProtectionState = evaluateBootProtection(
+          dbInstance,
+          targetDbPath,
+          preOpenFingerprint,
+          recoveredFrom
+        );
+      }
     }
-    migrated = true;
   }
   if (!bootProtectionState || activeDbPath !== targetDbPath) {
-    bootProtectionState = evaluateBootProtection(dbInstance, targetDbPath);
+    bootProtectionState = evaluateBootProtection(dbInstance, targetDbPath, null, null);
   }
   return dbInstance;
 }
@@ -2553,9 +3169,26 @@ export function replaceDatabaseFile(buffer: Buffer): { preRestoreBackupPath: str
       const snapDb = getDb();
       const escapedTarget = preRestoreBackupPath.replace(/'/g, "''");
       snapDb.exec(`VACUUM INTO '${escapedTarget}'`);
-    } catch {
-      // Fallback if DB is not currently open or VACUUM INTO fails
-      fs.copyFileSync(dbPath, preRestoreBackupPath);
+      if (!fs.existsSync(preRestoreBackupPath) || fs.statSync(preRestoreBackupPath).size === 0) {
+        throw new Error('Pre-restore VACUUM INTO produced an empty file');
+      }
+    } catch (vacErr) {
+      // Remove any 0-byte partial snapshot before falling back to a direct file copy
+      try {
+        if (fs.existsSync(preRestoreBackupPath) && fs.statSync(preRestoreBackupPath).size === 0) {
+          fs.unlinkSync(preRestoreBackupPath);
+        }
+      } catch { /* ignore */ }
+      try {
+        fs.copyFileSync(dbPath, preRestoreBackupPath);
+      } catch (copyErr) {
+        throw new Error(
+          `Pre-restore safety snapshot failed (VACUUM: ${(vacErr as Error).message}; copy: ${(copyErr as Error).message}). Restore aborted to prevent data loss.`
+        );
+      }
+    }
+    if (!fs.existsSync(preRestoreBackupPath) || fs.statSync(preRestoreBackupPath).size === 0) {
+      throw new Error('Pre-restore safety snapshot could not be verified. Restore aborted to prevent data loss.');
     }
   }
 

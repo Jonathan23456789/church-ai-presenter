@@ -772,6 +772,7 @@ export async function runBibleStudyAssistant(input: {
     ? listTheologicalTraditions().find((t) => t.slug === activeTraditionSlug)
     : undefined;
 
+  const hasExplicitFilter = Boolean(activeMethodSlug || activeTraditionSlug);
   const filteredResearchEntries = researchBundle.entries.filter((e) => {
     if (activeMethodSlug && activeTraditionSlug) {
       return e.method_slug === activeMethodSlug || e.tradition_slug === activeTraditionSlug;
@@ -780,8 +781,10 @@ export async function runBibleStudyAssistant(input: {
     if (activeTraditionSlug) return e.tradition_slug === activeTraditionSlug;
     return true;
   });
-  const researchForResponse =
-    filteredResearchEntries.length > 0 ? filteredResearchEntries : researchBundle.entries.slice(0, 6);
+  // Never silently substitute unrelated methods/traditions when an explicit lens has 0 local entries.
+  const researchForResponse = hasExplicitFilter
+    ? filteredResearchEntries
+    : researchBundle.entries.slice(0, 6);
 
   const interpretivePerspectives = researchForResponse.map((e) => ({
     label: isAr ? e.title_ar : e.title_en,
@@ -1029,6 +1032,13 @@ User Question: ${query}`;
   }
   if (selectedTraditionObj) {
     localSummaryParts.push(isAr ? selectedTraditionObj.emphasis_ar : selectedTraditionObj.emphasis_en);
+  }
+  if (hasExplicitFilter && filteredResearchEntries.length === 0) {
+    localSummaryParts.push(
+      isAr
+        ? 'لا توجد مداخل محلية مفهرسة لهذا المنهج/التقليد تحديداً على هذا الإصحاح بعد — يعرض الإطار المنهجي العام فقط دون استبداله بمداخل من مناهج أخرى.'
+        : 'No local curated entries are indexed for this specific method/tradition on this chapter yet — only the general framework description is shown without substituting unrelated perspectives.'
+    );
   }
 
   return {

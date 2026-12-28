@@ -199,30 +199,9 @@ export interface SmartHymnHit {
   audioTracks: HymnAudioTrack[];
 }
 
-export function getAudioTracksForHymnIds(hymnIds: number[]): Map<number, HymnAudioTrack[]> {
-  const map = new Map<number, HymnAudioTrack[]>();
-  if (hymnIds.length === 0) return map;
-  const db = getDb();
-  const placeholders = hymnIds.map(() => '?').join(',');
-  const rows = db
-    .prepare(
-      `SELECT id, hymn_id, title, mime_type, source_type, license, duration_ms, sample_rate, language, created_at
-       FROM hymn_audio_tracks
-       WHERE hymn_id IN (${placeholders})
-       ORDER BY id ASC`
-    )
-    .all(...hymnIds) as Array<Omit<HymnAudioTrack, 'stream_url'>>;
-
-  for (const r of rows) {
-    const track: HymnAudioTrack = {
-      ...r,
-      stream_url: `/api/audio/${r.id}`,
-    };
-    const arr = map.get(r.hymn_id) || [];
-    arr.push(track);
-    map.set(r.hymn_id, arr);
-  }
-  return map;
+export function getAudioTracksForHymnIds(_hymnIds: number[]): Map<number, HymnAudioTrack[]> {
+  // Hymn audio feature was intentionally removed; return empty map without querying audio tracks.
+  return new Map<number, HymnAudioTrack[]>();
 }
 
 export function smartSearchLocalHymns(params: {

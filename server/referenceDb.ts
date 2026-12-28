@@ -38,6 +38,7 @@ export interface ReferenceDbManifest {
   source_db_bytes: number;
   counts: Record<string, number>;
   included_tables: string[];
+  audio_required?: boolean;
   audio_files_count: number;
   audio_files: ReferenceManifestAudioEntry[];
 }
@@ -146,6 +147,9 @@ function readManifestIfPresent(manifestPath: string): ReferenceDbManifest | null
 export function verifyReferenceAudioFiles(
   manifest: ReferenceDbManifest | null = readManifestIfPresent(getReferenceManifestPath())
 ): ReferenceAudioVerification {
+  if (manifest && manifest.audio_required === false) {
+    return { expected: 0, verified: 0, missing: [], mismatched: [], ok: true };
+  }
   if (!manifest || !Array.isArray(manifest.audio_files) || manifest.audio_files.length === 0) {
     if (!fs.existsSync(AUDIO_DIR)) {
       return { expected: 22, verified: 0, missing: ['data/hymns/audio'], mismatched: [], ok: false };
@@ -272,11 +276,20 @@ export function getReferenceDb(): DatabaseSync {
     throw new ReferenceDatabaseError(errMsg, cachedStatus);
   }
 
-  // Optional manifest SHA-256 verification (mandatory when manifest is present alongside default DB).
+  // Manifest SHA-256 verification: mandatory in strict/production mode, and whenever manifest exists.
   const manifest = readManifestIfPresent(manifestPath);
   const actualSha = sha256File(refPath);
   const expectedSha = manifest?.reference_db_sha256 || null;
   let checksumVerified = false;
+  if (!manifest && isStrictReferenceMode()) {
+    const errMsg = `Immutable reference database manifest is missing at "${manifestPath}" in strict/production mode.`;
+    cachedStatus = {
+      ...buildErrorStatus(refPath, manifestPath, errMsg),
+      sha256: actualSha,
+      sizeBytes: stat.size,
+    };
+    throw new ReferenceDatabaseError(errMsg, cachedStatus);
+  }
   if (manifest) {
     if (stat.size !== manifest.reference_db_bytes || actualSha !== manifest.reference_db_sha256) {
       const errMsg = `Immutable reference database checksum/size mismatch at "${refPath}" (expected ${manifest.reference_db_sha256}, got ${actualSha}).`;
@@ -327,7 +340,7 @@ export function getReferenceDb(): DatabaseSync {
     if (hymnsCount < 22 || hymnSlidesCount < 65 || hymnsFtsCount < 22) {
       errors.push(`Invalid hymns/slides count (hymns=${hymnsCount}, slides=${hymnSlidesCount}, fts=${hymnsFtsCount})`);
     }
-    if (hymnAudioTracksCount < 22) {
+    if (manifest?.audio_required !== false && hymnAudioTracksCount < 22) {
       errors.push(`Invalid hymn_audio_tracks count (${hymnAudioTracksCount})`);
     }
 

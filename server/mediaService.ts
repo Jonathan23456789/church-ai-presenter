@@ -18,7 +18,6 @@ import {
   validateMediaUploadCandidate,
 } from '../src/shared/mediaUtils';
 import type {
-  HymnAudioTrack,
   MediaFolder,
   MediaItem,
   MediaPlaylist,
@@ -1032,37 +1031,21 @@ export function listPlaylists(): MediaPlaylist[] {
   return playlists.map((pl) => {
     const rawItems = itemStmt.all(pl.id) as Array<Record<string, any>>;
     const items: MediaPlaylistItem[] = rawItems
-      .filter((ri) => ri.media_id || ri.hymn_audio_track_id)
+      .filter((ri) => Boolean(ri.media_id))
       .map((ri) => {
-        if (ri.media_id) {
-          const mid = Number(ri.media_id);
-          return {
-            id: Number(ri.id),
-            playlist_id: Number(ri.playlist_id),
-            media_id: mid,
-            hymn_audio_track_id: null,
-            sort_order: Number(ri.sort_order),
-            title: String(ri.m_title || 'Media'),
-            media_type: (ri.m_type || 'audio') as MediaType,
-            duration_ms: Number(ri.m_dur || 0),
-            stream_url: `/api/media/${mid}/stream?playable=1`,
-            thumbnail_url: ri.m_thumb ? `/api/media/${mid}/thumbnail` : null,
-            artist: ri.m_artist ? String(ri.m_artist) : undefined,
-          };
-        }
-        const tid = Number(ri.hymn_audio_track_id);
+        const mid = Number(ri.media_id);
         return {
           id: Number(ri.id),
           playlist_id: Number(ri.playlist_id),
-          media_id: null,
-          hymn_audio_track_id: tid,
+          media_id: mid,
+          hymn_audio_track_id: null,
           sort_order: Number(ri.sort_order),
-          title: `${ri.hymn_title || ''} — ${ri.ht_title || 'Hymn Audio'}`.trim(),
-          media_type: 'audio' as const,
-          duration_ms: Number(ri.ht_dur || 0),
-          stream_url: `/api/audio/${tid}`,
-          thumbnail_url: null,
-          artist: ri.hymn_author ? String(ri.hymn_author) : 'Hymns Library',
+          title: String(ri.m_title || 'Media'),
+          media_type: (ri.m_type || 'audio') as MediaType,
+          duration_ms: Number(ri.m_dur || 0),
+          stream_url: `/api/media/${mid}/stream?playable=1`,
+          thumbnail_url: ri.m_thumb ? `/api/media/${mid}/thumbnail` : null,
+          artist: ri.m_artist ? String(ri.m_artist) : undefined,
         };
       });
 
@@ -1114,38 +1097,4 @@ export function removePlaylistItem(playlistId: number, itemId: number): MediaPla
   const pl = listPlaylists().find((p) => p.id === playlistId);
   if (!pl) throw new Error('Playlist not found');
   return pl;
-}
-
-// --- Hymns Library Audio Integration (zero duplication) ---
-
-export function listHymnLibraryAudioForMediaCenter(): Array<
-  HymnAudioTrack & { hymn_title: string; hymn_title_en: string; hymn_category: string; hymn_author: string }
-> {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT ht.*, h.title AS hymn_title, h.title_en AS hymn_title_en, h.category AS hymn_category, h.author AS hymn_author
-       FROM hymn_audio_tracks ht
-       JOIN hymns h ON h.id = ht.hymn_id
-       ORDER BY h.is_favorite DESC, ht.id ASC`
-    )
-    .all() as Array<Record<string, any>>;
-
-  return rows.map((r) => ({
-    id: Number(r.id),
-    hymn_id: Number(r.hymn_id),
-    title: String(r.title),
-    mime_type: String(r.mime_type),
-    source_type: r.source_type as HymnAudioTrack['source_type'],
-    license: String(r.license || ''),
-    duration_ms: Number(r.duration_ms || 0),
-    sample_rate: Number(r.sample_rate || 16000),
-    language: String(r.language || 'ar'),
-    stream_url: `/api/audio/${r.id}`,
-    created_at: String(r.created_at),
-    hymn_title: String(r.hymn_title || ''),
-    hymn_title_en: String(r.hymn_title_en || ''),
-    hymn_category: String(r.hymn_category || 'Worship'),
-    hymn_author: String(r.hymn_author || ''),
-  }));
 }

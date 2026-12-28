@@ -13,17 +13,22 @@ function pickVerifiedFullBackupPath(): string | null {
     .readdirSync(backupsDir)
     .filter(
       (f) =>
-        (f.endsWith('.sqlite.bak') || f.endsWith('.db')) &&
+        (f.endsWith('.sqlite') || f.endsWith('.sqlite.bak') || f.endsWith('.db')) &&
         !f.startsWith('safety_stub_') &&
-        !f.startsWith('incomplete_preserved_')
+        !f.startsWith('incomplete_preserved_') &&
+        !f.startsWith('pre_phase')
     )
     .map((f) => {
       const full = path.join(backupsDir, f);
       const stat = fs.statSync(full);
-      return { full, size: stat.size, mtimeMs: stat.mtimeMs };
+      const isVerified = f.startsWith('churchly_full_verified_');
+      return { full, size: stat.size, mtimeMs: stat.mtimeMs, isVerified };
     })
     .filter((item) => item.size >= 30 * 1024 * 1024)
-    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    .sort((a, b) => {
+      if (a.isVerified !== b.isVerified) return a.isVerified ? -1 : 1;
+      return b.mtimeMs - a.mtimeMs;
+    });
   return files[0]?.full || null;
 }
 

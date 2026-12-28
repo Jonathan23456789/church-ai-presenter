@@ -267,8 +267,33 @@ test('AI Study Assistant uses method/tradition context locally and refuses cloud
   assert.equal(localData.activeContext?.methodSlug, 'typological');
   assert.equal(localData.activeContext?.traditionSlug, 'oriental_orthodox');
   assert.ok(localData.scripturePassages.length >= 1);
-  assert.ok((localData.aiAnalysis.interpretivePerspectives || []).length >= 1);
-  assert.ok((localData.aiAnalysis.sources || []).length >= 1);
+  // Honest coverage: JHN 3 has 0 typological/oriental_orthodox entries, so do not silently substitute unrelated entries.
+  assert.equal((localData.aiAnalysis.interpretivePerspectives || []).length, 0);
+
+  // Matching lens: JHN 3 has canonical + eastern_orthodox curated entries.
+  const matchedRes = await fetch(`${BASE}/api/bible/study-assistant`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      query: 'Explain John 3:16 in Orthodox canonical perspective',
+      bookCode: 'JHN',
+      chapter: 3,
+      verseStart: 16,
+      verseEnd: 16,
+      translation: 'WEB',
+      lang: 'en',
+      providerMode: 'local',
+      explicitCloudOptIn: false,
+      methodSlug: 'canonical',
+      traditionSlug: 'eastern_orthodox',
+    }),
+  });
+  assert.equal(matchedRes.status, 200);
+  const matchedData = (await matchedRes.json()) as typeof localData;
+  assert.equal(matchedData.activeContext?.methodSlug, 'canonical');
+  assert.equal(matchedData.activeContext?.traditionSlug, 'eastern_orthodox');
+  assert.ok((matchedData.aiAnalysis.interpretivePerspectives || []).length >= 1);
+  assert.ok((matchedData.aiAnalysis.sources || []).length >= 1);
 
   // Cloud mode WITHOUT explicit opt-in must be rejected (no silent fallback)
   const cloudDenyRes = await fetch(`${BASE}/api/bible/study-assistant`, {

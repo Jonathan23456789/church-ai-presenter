@@ -18,7 +18,6 @@ import {
   Clock,
   History,
   CopyCheck,
-  Volume2,
   Eye,
   ListPlus,
   SlidersHorizontal,
@@ -37,7 +36,6 @@ import { WorshipSetBuilderPanel } from './hymns/WorshipSetBuilderPanel';
 import { detectChordProInLyrics, stripChordProTags } from '../shared/chordProUtils';
 import type {
   Hymn,
-  HymnAudioTrack,
   HymnHistoryItem,
   HymnImportReport,
   HymnSlide,
@@ -45,7 +43,6 @@ import type {
   ServicePlaylistItem,
   UILanguage,
 } from '../shared/types';
-import { decodeAudioFileToFeatures } from '../utils/webAudioCapture';
 
 interface HymnLibraryViewProps {
   lang: UILanguage;
@@ -81,11 +78,6 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [variantsOnly, setVariantsOnly] = useState(false);
   const [loading, setLoading] = useState(true);
-
-  // Audio Tracks for Selected Hymn
-  const [audioTracks, setAudioTracks] = useState<HymnAudioTrack[]>([]);
-  const [uploadingAudio, setUploadingAudio] = useState(false);
-  const [audioNotice, setAudioNotice] = useState<string | null>(null);
 
   // Manual Slide Division Editor
   const [editingSlides, setEditingSlides] = useState(false);
@@ -195,69 +187,6 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subTab, langFilter, categoryFilter, variantsOnly]);
 
-  const fetchHymnAudio = async (hymnId: number) => {
-    try {
-      const res = await fetch(`/api/hymns/${hymnId}/audio`);
-      if (res.ok) setAudioTracks(await res.json());
-    } catch {
-      setAudioTracks([]);
-    }
-  };
-
-  useEffect(() => {
-    if (selectedHymn?.id) {
-      fetchHymnAudio(selectedHymn.id);
-    } else {
-      setAudioTracks([]);
-    }
-  }, [selectedHymn?.id]);
-
-  const handleUploadHymnAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !selectedHymn) return;
-    setUploadingAudio(true);
-    setAudioNotice(null);
-    try {
-      const fd = new FormData();
-      fd.append('audio', file);
-      try {
-        const features = await decodeAudioFileToFeatures(file);
-        fd.append('features', JSON.stringify(features));
-      } catch {
-        // Server will attempt WAV decode if WAV; otherwise stores playable file cleanly
-      }
-      const res = await fetch(`/api/hymns/${selectedHymn.id}/audio`, {
-        method: 'POST',
-        body: fd,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAudioNotice(data.errorAr || data.error || 'Upload failed');
-      } else {
-        await fetchHymnAudio(selectedHymn.id);
-        setAudioNotice(
-          data.indexedForRecognition
-            ? lang === 'ar'
-              ? 'تم رفع التسجيل الصوتي وفهرسته للتعرف المحلي على اللحن.'
-              : 'Audio recording saved & indexed for local melody recognition.'
-            : lang === 'ar'
-            ? 'تم حفظ التسجيل الصوتي للتشغيل المباشر.'
-            : 'Audio recording saved for playback.'
-        );
-      }
-    } finally {
-      setUploadingAudio(false);
-    }
-  };
-
-  const handleDeleteAudioTrack = async (trackId: number) => {
-    if (!selectedHymn) return;
-    await fetch(`/api/audio/${trackId}`, { method: 'DELETE' });
-    await fetchHymnAudio(selectedHymn.id);
-    pushToast(lang === 'ar' ? 'تم حذف المقطع الصوتي.' : 'Audio track removed.', 'info');
-  };
-
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchHymns();
@@ -267,7 +196,6 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
     setSelectedHymn(h);
     setSelectedSlideIdx(0);
     setEditingSlides(false);
-    setAudioNotice(null);
   };
 
   const selectedSlides = selectedHymn?.slides || [];
@@ -998,19 +926,15 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Hymn Management & Audio Recording Controls (Collapsible) */}
+                    {/* Hymn Management Controls (Collapsible) */}
                     <CollapsiblePanel
-                      testId="hymn-audio-panel"
+                      testId="hymn-tools-panel"
                       icon={SlidersHorizontal}
-                      title={
-                        lang === 'ar'
-                          ? `أدوات الترنيمة والصوت (${audioTracks.length})`
-                          : `Hymn Tools, Playlist & Audio (${audioTracks.length})`
-                      }
+                      title={lang === 'ar' ? 'أدوات الترنيمة والقائمة' : 'Hymn Tools & Playlist'}
                       subtitle={
                         lang === 'ar'
-                          ? 'إضافة للقائمة، تقسيم الشرائح، التعديل أو الحذف، وإرفاق الصوت'
-                          : 'Add to playlist, split slides, edit/delete, and attach audio'
+                          ? 'إضافة للقائمة، تقسيم الشرائح، والتعديل أو الحذف'
+                          : 'Add to playlist, split slides, edit or delete'
                       }
                     >
                       <div className="space-y-3">
@@ -1068,56 +992,6 @@ export const HymnLibraryView: React.FC<HymnLibraryViewProps> = ({
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>{t.actions.delete}</span>
                           </button>
-                        </div>
-
-                        <div className="p-3.5 studio-well rounded-xl space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]">
-                              <Volume2 className="w-3.5 h-3.5" />
-                              <span>
-                                {lang === 'ar' ? 'الصوت والبصمة اللحنية' : 'Hymn Audio & Melody Profile'} ({audioTracks.length})
-                              </span>
-                            </span>
-                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium studio-btn-secondary rounded-lg cursor-pointer whitespace-nowrap">
-                              <Upload className="w-3 h-3" />
-                              <span>
-                                {uploadingAudio
-                                  ? '...'
-                                  : lang === 'ar'
-                                  ? 'إرفاق تسجيل صوتي'
-                                  : 'Attach Audio'}
-                              </span>
-                              <input
-                                type="file"
-                                accept="audio/*,.wav,.mp3,.ogg,.webm,.m4a"
-                                onChange={handleUploadHymnAudio}
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
-                          {audioNotice && <div className="text-[11px] font-medium text-[var(--semantic-success)]">{audioNotice}</div>}
-                          {audioTracks.length > 0 && (
-                            <div className="space-y-2">
-                              {audioTracks.map((tr) => (
-                                <div key={tr.id} className="flex items-center gap-2">
-                                  <audio controls preload="metadata" src={tr.stream_url} className="flex-1 h-8" />
-                                  <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[140px]">
-                                    {tr.title}
-                                  </span>
-                                  {tr.source_type !== 'seeded_melody' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteAudioTrack(tr.id)}
-                                      aria-label="Delete audio track"
-                                      className="p-1 text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          )}
                         </div>
                       </div>
                     </CollapsiblePanel>

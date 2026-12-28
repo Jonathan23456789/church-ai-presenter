@@ -10,12 +10,10 @@ import {
   Megaphone,
   MonitorPlay,
   Music,
-  Sliders,
   Star,
 } from 'lucide-react';
 import { openStageWindow } from '../../hooks/usePresentationSync';
 import { MediaCenterView } from '../MediaCenterView';
-import { MediaToolsPanel } from '../media/MediaToolsPanel';
 import { ServicePlannerView } from '../ServicePlannerView';
 import { HistoryView } from '../HistoryView';
 import { ChurchCalendarView } from '../ChurchCalendarView';
@@ -24,7 +22,7 @@ import { useToast } from '../ui/ToastProvider';
 import type { ActiveAudioTrack } from '../media/AudioPlayerView';
 import type { Hymn, MediaItem, ServicePlaylistItem, UILanguage } from '../../shared/types';
 
-export type MediaLibSubTab = 'files' | 'tools' | 'planner' | 'calendar' | 'savedHymns' | 'history';
+export type MediaLibSubTab = 'files' | 'planner' | 'calendar' | 'savedHymns' | 'history';
 
 interface MediaLibrarySectionProps {
   lang: UILanguage;
@@ -101,7 +99,6 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
 
   const [favoriteHymns, setFavoriteHymns] = useState<Hymn[]>([]);
   const [loadingFavHymns, setLoadingFavHymns] = useState(false);
-  const [selectedToolsMediaId, setSelectedToolsMediaId] = useState<number | undefined>(undefined);
 
   const loadFavoriteHymns = () => {
     setLoadingFavHymns(true);
@@ -133,12 +130,6 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
               testId: 'media-library-subtab-files',
               icon: FolderOpen,
               label: lang === 'ar' ? 'الملفات والوسائط' : 'Media & Files',
-            },
-            {
-              id: 'tools',
-              testId: 'media-library-subtab-tools',
-              icon: Sliders,
-              label: lang === 'ar' ? 'أدوات التحرير والإصدارات' : 'Editor & Tools',
             },
             {
               id: 'planner',
@@ -217,14 +208,6 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
 
         {subTab === 'calendar' && <ChurchCalendarView lang={lang} />}
 
-        {subTab === 'tools' && (
-          <MediaToolsPanel
-            lang={lang}
-            initialMediaId={selectedToolsMediaId}
-            onRefreshPresentation={onRefreshPresentation}
-          />
-        )}
-
         {subTab === 'files' && (
           <MediaCenterView
             lang={lang}
@@ -232,10 +215,6 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
             onRefreshPresentation={onRefreshPresentation}
             onPreviewMedia={onPreviewMedia}
             onAddPlaylistCue={onAddPlaylistCue}
-            onOpenMediaTools={(mediaId) => {
-              setSelectedToolsMediaId(mediaId);
-              setSubTab('tools');
-            }}
             activeAudioTrack={activeAudioTrack}
             audioPlaying={audioPlaying}
             audioTime={audioTime}

@@ -2,8 +2,14 @@
 // Comprehensive automated tests for Churchly's automatic server-issued HttpOnly session system.
 // Verifies zero login/PIN UX while enforcing strict server-side authentication, CSRF, Origin checks,
 // session rotation/revocation/expiry, role integrity, and WebSocket authorization.
+import './helpers/isolatedDbSetup';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
 import WebSocket from 'ws';
 import {
   SESSION_COOKIE_NAME,
@@ -19,8 +25,100 @@ import {
 } from '../server/studioSessionService';
 import { checkBroadcastPermission } from '../server/studioService';
 
-const BASE_URL = process.env.CHURCHLY_TEST_URL || 'http://127.0.0.1:3000';
-const WS_BASE = BASE_URL.replace(/^http/, 'ws');
+let BASE_URL = process.env.CHURCHLY_TEST_URL || '';
+let WS_BASE = BASE_URL ? BASE_URL.replace(/^http/, 'ws') : '';
+let isolatedServer: ChildProcess | null = null;
+let isolatedServerTmpDir: string | null = null;
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close(() => reject(new Error('Failed to get free port')));
+        return;
+      }
+      const p = addr.port;
+      srv.close((err) => (err ? reject(err) : resolve(p)));
+    });
+    srv.on('error', reject);
+  });
+}
+
+test.before(async () => {
+  if (BASE_URL) return;
+  const port = await getFreePort();
+  isolatedServerTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'churchly-session-http-'));
+  const httpDbPath = path.join(isolatedServerTmpDir, 'isolated_http.db');
+  const verifiedBackup = path.resolve(
+    process.cwd(),
+    'data',
+    'backups',
+    'churchly_full_verified_2026-12-28.sqlite'
+  );
+  if (fs.existsSync(verifiedBackup)) {
+    fs.copyFileSync(verifiedBackup, httpDbPath);
+  }
+  const tsxBin = path.resolve(process.cwd(), 'node_modules', '.bin', 'tsx');
+  isolatedServer = spawn(tsxBin, ['server.ts'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(port),
+      CHURCHLY_DB_PATH: httpDbPath,
+      CHURCHLY_REFERENCE_DB_PATH: path.resolve(process.cwd(), 'data', 'reference', 'churchly_reference.db'),
+      CHURCHLY_REFERENCE_MANIFEST_PATH: path.resolve(process.cwd(), 'data', 'reference', 'churchly_reference.manifest.json'),
+      CHURCHLY_STRICT_REFERENCE_DB: '1',
+      CHURCHLY_ENFORCE_BOOT_PROTECTION: '1',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  isolatedServer.stderr?.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+  BASE_URL = `http://127.0.0.1:${port}`;
+  WS_BASE = `ws://127.0.0.1:${port}`;
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    if (isolatedServer.exitCode !== null) {
+      throw new Error(`Isolated test server exited early (${isolatedServer.exitCode}): ${stderr}`);
+    }
+    try {
+      const r = await fetch(`${BASE_URL}/api/health`);
+      if (r.status === 200 || r.status === 503) return;
+    } catch {
+      // still starting
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Timed out waiting for isolated studio_auto_session test server: ${stderr}`);
+});
+
+test.after(async () => {
+  if (isolatedServer && isolatedServer.exitCode === null) {
+    isolatedServer.kill('SIGTERM');
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        try {
+          isolatedServer?.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        resolve();
+      }, 3000);
+      isolatedServer?.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  if (isolatedServerTmpDir) {
+    fs.rmSync(isolatedServerTmpDir, { recursive: true, force: true });
+  }
+});
 
 function extractCookieValue(setCookieHeader: string | null, name: string): string | null {
   if (!setCookieHeader) return null;

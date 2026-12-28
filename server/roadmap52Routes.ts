@@ -3,6 +3,8 @@
 // Operator mutations require valid server-issued HttpOnly session + CSRF (zero login/PIN UI).
 // Public congregation endpoints expose strictly sanitized audience content with rate limiting.
 import type express from 'express';
+import { buildCloudOfflineSyncManifest } from '../src/db/cloudBridge.ts';
+import { isCloudSqlActive } from '../src/db/cloudPersistence.ts';
 import {
   buildAudienceQrPayload,
   buildPollResponseSlide,
@@ -635,11 +637,15 @@ export function registerRoadmap52Routes(app: express.Application): void {
     res.json({ deleted: deleteHardwareDeviceProfile(Number(req.params.id)) });
   });
 
-  app.get('/api/offline/manifest', (_req, res) => {
+  app.get('/api/offline/manifest', async (_req, res) => {
     try {
+      if (isCloudSqlActive()) {
+        res.json(await buildCloudOfflineSyncManifest());
+        return;
+      }
       res.json(buildOfflineSyncManifest());
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      res.status(503).json({ error: (err as Error).message });
     }
   });
 

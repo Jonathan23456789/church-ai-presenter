@@ -41,7 +41,7 @@ import { PdfWorkspaceModal } from './media/PdfWorkspaceModal';
 import { PowerPointViewer } from './media/PowerPointViewer';
 import { ImageGalleryView } from './media/ImageGalleryView';
 import { VideoPlayerView } from './media/VideoPlayerView';
-import { AudioPlayerView, type ActiveAudioTrack, type HymnAudioExtended } from './media/AudioPlayerView';
+import { AudioPlayerView, type ActiveAudioTrack } from './media/AudioPlayerView';
 import { ChurchPresentationModal } from './media/ChurchPresentationModal';
 import { UniversalImportPanel } from './media/UniversalImportPanel';
 import { UniversalMediaViewer } from './media/UniversalMediaViewer';
@@ -124,7 +124,6 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
   const [items, setItems] = useState<MediaItem[]>([]);
   const [folders, setFolders] = useState<MediaFolder[]>([]);
   const [playlists, setPlaylists] = useState<MediaPlaylist[]>([]);
-  const [hymnTracks, setHymnTracks] = useState<HymnAudioExtended[]>([]);
   const [stats, setStats] = useState<MediaStorageStats | null>(null);
   const [browserQuotaFree, setBrowserQuotaFree] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -189,12 +188,11 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
 
   const loadAll = async () => {
     try {
-      const [mediaRes, folderRes, statsRes, playlistRes, hymnAudioRes] = await Promise.all([
+      const [mediaRes, folderRes, statsRes, playlistRes] = await Promise.all([
         fetch('/api/media'),
         fetch('/api/media/folders'),
         fetch('/api/media/stats'),
         fetch('/api/media/playlists'),
-        fetch('/api/media/hymn-audio'),
       ]);
       if (mediaRes.ok) {
         const d = await mediaRes.json();
@@ -203,7 +201,6 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
       if (folderRes.ok) setFolders(await folderRes.json());
       if (statsRes.ok) setStats(await statsRes.json());
       if (playlistRes.ok) setPlaylists(await playlistRes.json());
-      if (hymnAudioRes.ok) setHymnTracks(await hymnAudioRes.json());
     } finally {
       setLoading(false);
     }
@@ -837,8 +834,8 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
           </div>
           <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
             {lang === 'ar'
-              ? `مفتوحة حديثاً: ${recentlyOpened.length} · ملفات الترانيم الصوتية: ${hymnTracks.length}`
-              : `Recent opened: ${recentlyOpened.length} · Hymn audio: ${hymnTracks.length}`}
+              ? `مفتوحة حديثاً: ${recentlyOpened.length}`
+              : `Recent opened: ${recentlyOpened.length}`}
           </div>
         </div>
 
@@ -1983,7 +1980,6 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
       ) : (
         <AudioPlayerView
           items={audioItems}
-          hymnTracks={hymnTracks}
           playlists={playlists}
           lang={lang}
           selectedIds={selectedIds}

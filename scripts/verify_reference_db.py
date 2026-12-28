@@ -105,7 +105,7 @@ def verify() -> dict[str, object]:
             errors.append(f"Invalid verses_fts count: {counts['verses_fts']}")
         if counts["hymns"] < 22 or counts["hymn_slides"] < 65 or counts["hymns_fts"] < 22:
             errors.append(f"Invalid hymn counts: hymns={counts['hymns']}, slides={counts['hymn_slides']}, fts={counts['hymns_fts']}")
-        if counts["hymn_audio_tracks"] < 22:
+        if manifest.get("audio_required", True) and counts["hymn_audio_tracks"] < 22:
             errors.append(f"Invalid hymn_audio_tracks count: {counts['hymn_audio_tracks']}")
 
         # Smoke test FTS5 searches in read-only mode
@@ -141,7 +141,7 @@ def verify() -> dict[str, object]:
             continue
         audio_verified += 1
 
-    if audio_verified < 22:
+    if manifest.get("audio_required", True) and audio_verified < 22:
         errors.append(f"Expected at least 22 verified audio files, got {audio_verified}")
 
     return {

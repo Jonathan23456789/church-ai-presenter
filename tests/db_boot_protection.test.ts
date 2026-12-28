@@ -101,9 +101,14 @@ test('Boot Protection: detects incomplete stub DB, preserves user data safely, a
   });
 
   await t.test('3. Booting against the recovered 66-book database reports HEALTHY boot protection status', () => {
+    const verifiedBackupPath = path.resolve(process.cwd(), 'data', 'backups', 'churchly_full_verified_2026-12-28.sqlite');
     const preBakPath = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db.pre-restore.bak');
     const activeDbPath = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db');
-    const fixturePath = fs.existsSync(preBakPath) ? preBakPath : activeDbPath;
+    const fixturePath = fs.existsSync(verifiedBackupPath)
+      ? verifiedBackupPath
+      : fs.existsSync(preBakPath)
+      ? preBakPath
+      : activeDbPath;
     assert.ok(fs.existsSync(fixturePath), 'Full 66-book database fixture must exist');
 
     const healthyCopy = path.join(tmpDir, 'healthy_full.db');

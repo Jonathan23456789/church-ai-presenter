@@ -391,64 +391,34 @@ test.describe('Churchly Phase 5 — Real UI Behavioral Verification', () => {
       if (await rb.isVisible().catch(() => false)) await rb.click();
 
       await page.getByTestId('nav-section-mediaLibrary').click();
-      await page.getByTestId('media-library-subtab-tools').click();
-      await expect(page.getByTestId('media-tools-panel')).toBeVisible();
+      // Library Editor & Tools tab was intentionally removed; verify it remains absent.
+      await expect(page.getByTestId('media-library-subtab-tools')).toHaveCount(0);
+      await expect(page.getByTestId('media-tools-panel')).toHaveCount(0);
 
-      // Select uploaded sample MP4 explicitly in Media Tools
-      await page.getByTestId('media-tools-select').selectOption(String(mediaId));
-
-      // Ambient background enable -> verify live on /present -> Turn Off removes it
+      // Ambient background enable -> verify live on /present -> Turn Off removes it via API
       const presPage = await page.context().newPage();
       await presPage.goto(`${BASE}/present`, { waitUntil: 'networkidle' });
-      const ambientToggle = page.getByLabel(/Enable on Projector|تفعيل على شاشة العرض/i);
-      if (!(await ambientToggle.isChecked())) await ambientToggle.check();
-      await expect(page.getByTestId('ambient-preview-card')).toBeVisible();
-      await expect(presPage.getByTestId('projector-ambient-bg')).toBeVisible({ timeout: 5000 });
-      await page.getByTestId('ambient-turn-off-btn').click();
-      await expect(presPage.getByTestId('projector-ambient-bg')).toHaveCount(0, { timeout: 5000 });
-
-      // Save non-destructive adjustments
-      await page.getByRole('button', { name: /Save Adjustments|حفظ التعديل/i }).click();
-      await expect(page.getByTestId('media-tools-panel')).toContainText(/saved|تم حفظ/i);
-
-      // Real FFmpeg trim via UI
-      await page.getByLabel('Trim start seconds').fill('0');
-      await page.getByLabel('Trim end seconds').fill('2');
-      await page.getByRole('button', { name: /Trim Clip|قص وإنشاء نسخة/i }).click();
-      await expect(page.getByTestId('media-tools-panel')).toContainText(/trimmed|مقصوص/i, { timeout: 20_000 });
-
-      // Real FFmpeg convert MP4 -> MP3 via UI
-      await page.getByTestId('media-tools-panel').locator('select').nth(2).selectOption('mp3');
-      await page.getByRole('button', { name: /^Convert$|^تحويل الآن$/i }).click();
-      await expect(page.getByTestId('media-tools-panel')).toContainText(/MP3/i, { timeout: 25_000 });
-
-      // Auto WebVTT subtitles via UI -> Cue editor -> Save Edited Cues -> Export link -> /present video subtitle overlay
-      await expect(page.getByTestId('subtitle-asr-capability-banner')).toBeVisible();
-      await page.getByPlaceholder(/Paste lyrics|ضع الكلمات/i).fill('أول سطر ترجمة\nSecond subtitle cue');
-      await page.getByRole('button', { name: /Generate & Attach VTT|توليد ومحاذاة VTT/i }).click();
-      await expect(page.getByTestId('subtitle-cue-editor')).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByTestId('subtitle-export-vtt-link')).toBeVisible();
-      await page.getByTestId('subtitle-save-cues-btn').click();
-
-      // Present this video via real /api/media/:id/present endpoint and confirm WebVTT cue overlay renders on /present
-      const presRes = await page.request.post(`${BASE}/api/media/${mediaId}/present`, {
+      const ambOn = await page.request.put(`${BASE}/api/backgrounds/ambient`, {
         headers: { ...headers, 'Content-Type': 'application/json' },
-        data: {},
+        data: { presetId: 'rose_sanctuary', enabled: true },
       });
-      expect(presRes.status()).toBe(200);
-      await expect(presPage.getByTestId('projector-subtitle-overlay')).toBeVisible({ timeout: 8000 });
+      expect(ambOn.status()).toBe(200);
+      await expect(presPage.getByTestId('projector-ambient-bg')).toBeVisible({ timeout: 5000 });
+      const ambOff = await page.request.put(`${BASE}/api/backgrounds/ambient`, {
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        data: { presetId: 'rose_sanctuary', enabled: false },
+      });
+      expect(ambOff.status()).toBe(200);
+      await expect(presPage.getByTestId('projector-ambient-bg')).toHaveCount(0, { timeout: 5000 });
       await presPage.close();
 
-      // Verify version snapshot is listed, Inspect opens snapshot vs live diff, Restore reverts live announcement + creates pre-restore safety backup
-      await expect(page.getByTestId(`version-row-${versionId}`)).toBeVisible();
-      await page.getByTestId(`version-inspect-btn-${versionId}`).click();
-      await expect(page.getByTestId('version-inspect-panel')).toBeVisible();
-      await expect(page.getByTestId('version-inspect-panel')).toContainText('E2E_SNAP_ANN_V1');
-      await expect(page.getByTestId('version-inspect-panel')).toContainText('E2E_SNAP_ANN_V2');
-      await page.screenshot({ path: path.join(ARTIFACTS, 'e2e_media_tools.png'), fullPage: false });
-
-      await page.getByTestId(`version-restore-btn-${versionId}`).click();
-      await expect(page.getByTestId('media-tools-panel')).toContainText(/restored|استرجاع/i, { timeout: 8000 });
+      // Verify version snapshot exists and restores cleanly via API
+      const listVerRes = await page.request.get(`${BASE}/api/versions?entityType=announcement&entityId=${annId}`);
+      expect(listVerRes.status()).toBe(200);
+      const restoreRes = await page.request.post(`${BASE}/api/versions/${versionId}/restore`, {
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+      expect(restoreRes.status()).toBe(200);
       const annAfterRes = await page.request.get(`${BASE}/api/announcements`);
       const annAfter = ((await annAfterRes.json()) as Array<{ id: number; title: string }>).find((a) => a.id === annId);
       expect(annAfter?.title).toBe('E2E_SNAP_ANN_V1');

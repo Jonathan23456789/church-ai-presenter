@@ -12,8 +12,42 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import 'dotenv/config';
 
-import { checkpointDb, closeDb, getDbPath, getDb, replaceDatabaseFile } from './server/db';
+import {
+  checkpointDb,
+  closeDb,
+  evaluateActiveDbHealth,
+  getDatabaseBootProtectionState,
+  getDbPath,
+  getDb,
+  replaceDatabaseFile,
+} from './server/db';
 import { closeReferenceDb, getReferenceDbStatus } from './server/referenceDb';
+import { closeCloudSqlPool } from './src/db/index.ts';
+import {
+  evaluateCloudSqlHealth,
+  getCloudHymnById,
+  getCloudMediaObjectContent,
+  getCloudPublicStatusSummary,
+  getCloudSettings,
+  getCloudSyncStatus,
+  getCloudChapterVerses,
+  isCloudSqlActive,
+  listCloudBooks,
+  listCloudHymns,
+  listCloudMediaObjects,
+  listCloudPresentationHistory,
+  searchCloudBible,
+  upsertCloudSettings,
+} from './src/db/cloudPersistence.ts';
+import {
+  bootstrapCloudSqlHydration,
+  createCloudBackupSnapshot,
+  deleteHymnFromCloudSql,
+  getCloudDiagnostics,
+  mirrorMediaItemsToCloudSql,
+  syncHymnAndSlidesToCloudSql,
+  syncTablesToCloudSql,
+} from './src/db/cloudBridge.ts';
 import {
   addVerseToCollection,
   createVerseCollection,
@@ -84,14 +118,6 @@ import {
   runUniversalHymnSearch,
   submitMissingHymnRequest,
 } from './server/universalHymnFinder';
-import {
-  attachAudioTrackToHymn,
-  deleteAudioTrack,
-  ensureSeededHymnAudioIndexed,
-  getAudioTrackRecord,
-  getAudioTracksByHymn,
-  recognizeHymnFromAudio,
-} from './server/audioRecognitionService';
 import {
   getRecentSearches,
   getSearchSuggestions,
@@ -300,7 +326,6 @@ import {
   getPptxAssetPath,
   ingestUploadedMediaFile,
   listFolders,
-  listHymnLibraryAudioForMediaCenter,
   listMediaItems,
   listPlaylists,
   markMediaOpened,
@@ -339,6 +364,7 @@ import {
   ensureAutoSessionCookieOnDocument,
   getSafeRequestBaseUrl,
   getStudioSessionFromRequest,
+  isHttpsRequest,
   isSameOriginOrTrustedLocal,
   parseCookies,
   SESSION_COOKIE_NAME,
@@ -349,7 +375,6 @@ import { logStructuredError } from './server/reliabilityService';
 import { recordApiRequestMetric } from './server/deviceReliabilityService';
 import type {
   AIMode,
-  AudioFeaturePayload,
   BibleTranslationCode,
   MediaSearchFilters,
   MediaType,
@@ -385,12 +410,19 @@ function getLocalLanIp(): string {
 }
 
 async function startServer() {
+  if (isCloudSqlActive()) {
+    try {
+      const hyd = await bootstrapCloudSqlHydration();
+      console.log(`[CloudSQL] Hydrated ${hyd.tablesHydrated} tables (${hyd.rowsHydrated} rows) from PostgreSQL.`);
+    } catch (err) {
+      console.error('[CloudSQL] Startup hydration failed (server will report degraded/503 until Cloud SQL recovers):', (err as Error).message);
+    }
+  }
   loadPersistedThemeOnBoot();
   try {
     ensureMediaDirs();
-    ensureSeededHymnAudioIndexed();
   } catch (err) {
-    console.warn('Audio/Media initialization warning:', (err as Error).message);
+    console.warn('Media initialization warning:', (err as Error).message);
   }
 
   const app = express();
@@ -411,10 +443,20 @@ async function startServer() {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'geolocation=(), payment=(), usb=(), camera=(self), microphone=(self), display-capture=(self)'
+    );
+    if (isHttpsRequest(req)) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     // Do NOT send COEP: credentialless globally — Chromium aborts YouTube/Vimeo/Google embeds with ERR_BLOCKED_BY_RESPONSE.
-    // Enforce an explicit CSP frame-src allowlist on page/HTML responses without overriding strict download/SVG endpoint CSP.
+    // Enforce CSP with frame-src allowlist plus object-src/base-uri/form-action hardening without overriding SVG/download CSP.
     if (!req.path.startsWith('/api/')) {
-      res.setHeader('Content-Security-Policy', `frame-src ${frameSrcAllowlist};`);
+      res.setHeader(
+        'Content-Security-Policy',
+        `default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; connect-src 'self' ws: wss: https:; frame-src ${frameSrcAllowlist}; object-src 'none'; base-uri 'self'; form-action 'self';`
+      );
       // Automatically establish a trusted server-issued HttpOnly studio session on first app load (no login/PIN/password).
       if (
         req.method === 'GET' &&
@@ -440,6 +482,101 @@ async function startServer() {
   });
   app.use(express.json({ limit: '25mb' }));
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+
+  // --- Fail-Closed Cloud SQL Commit-Sync Middleware for Legacy Mutable Endpoints ---
+  // Intercepts successful mutating /api/* responses (excluding routes that already write directly to Cloud SQL)
+  // and commits the affected mutable tables to PostgreSQL inside a transaction BEFORE sending 2xx.
+  // If Cloud SQL is unavailable, fails closed with HTTP 503 rather than stranding writes in ephemeral SQLite.
+  const ROUTE_CLOUD_SYNC_MAP: Array<[string, string[]]> = [
+    ['/api/service-plans', ['service_plans', 'service_history', 'service_playlist_cues']],
+    ['/api/service-flow', ['service_plans', 'service_playlist_cues', 'live_service_notes']],
+    ['/api/service-history', ['service_history']],
+    ['/api/service-notes', ['live_service_notes']],
+    ['/api/service-recovery', ['service_recovery_sessions']],
+    ['/api/service/', ['service_playlist_cues', 'service_recovery_sessions', 'presentation_history']],
+    ['/api/announcements', ['announcements']],
+    ['/api/calendar', ['calendar_events']],
+    ['/api/members', ['church_members', 'church_attendance']],
+    ['/api/attendance', ['church_attendance']],
+    ['/api/templates', ['presentation_templates', 'ecosystem_templates']],
+    ['/api/rooms', ['church_rooms', 'room_sync_logs']],
+    ['/api/ecosystem/', ['church_rooms', 'room_sync_logs', 'connect_publications', 'connect_notifications', 'connect_member_profiles', 'bible_verse_highlights', 'bible_study_collections', 'bible_study_collection_items', 'ecosystem_templates', 'ecosystem_idempotency_keys']],
+    ['/api/phase2/', ['qr_access_tokens', 'stage_publications', 'speaker_handoff_messages', 'connect_identity_sessions', 'phase2_audit_logs', 'congregation_questions', 'live_service_notes', 'app_settings']],
+    ['/api/congregation/', ['congregation_polls', 'congregation_poll_votes', 'congregation_questions', 'congregation_quizzes', 'congregation_quiz_responses', 'stage_announcements', 'app_settings']],
+    ['/api/bible/favorites', ['favorite_verses']],
+    ['/api/bible/collections', ['verse_collections', 'verse_collection_items']],
+    ['/api/bible/reading-plans', ['bible_reading_plans', 'bible_reading_plan_entries']],
+    ['/api/bible/highlights', ['bible_verse_highlights']],
+    ['/api/bible/study-', ['bible_study_sessions', 'bible_study_notes', 'bible_study_collections', 'bible_study_collection_items', 'bible_verse_highlights']],
+    ['/api/bible-study/', ['bible_study_sessions', 'bible_study_notes', 'bible_study_collections', 'bible_study_collection_items', 'bible_verse_highlights']],
+    ['/api/hymns/collections', ['hymn_collections', 'hymn_collection_items']],
+    ['/api/hymns/', ['hymn_chord_sheets', 'hymn_history']],
+    ['/api/worship-sets', ['worship_sets', 'worship_set_items']],
+    ['/api/media/', ['media_folders', 'media_items', 'media_import_jobs', 'media_playlists', 'media_playlist_items', 'media_editor_settings']],
+    ['/api/notes', ['live_service_notes', 'content_versions']],
+    ['/api/versions', ['content_versions']],
+    ['/api/displays/', ['display_profiles', 'app_settings']],
+    ['/api/devices/', ['display_profiles', 'hardware_device_profiles']],
+    ['/api/stage/announcements', ['stage_announcements']],
+    ['/api/backgrounds/ambient', ['app_settings']],
+    ['/api/subtitles/settings', ['app_settings']],
+    ['/api/connect/public/profile', ['connect_member_profiles']],
+    ['/api/ai/', ['ai_conversations', 'ai_memories', 'ai_sessions', 'ai_provider_usage', 'ai_offline_policy_logs', 'ai_action_history', 'local_ai_models', 'app_settings']],
+    ['/api/agent/', ['hymns', 'hymn_slides', 'service_plans', 'announcements', 'calendar_events', 'live_service_notes', 'app_settings']],
+    ['/api/studio/', ['broadcast_destinations', 'broadcast_scenes', 'broadcast_logo_presets', 'broadcast_graphics_presets', 'broadcast_recordings', 'broadcast_sessions', 'broadcast_permissions', 'broadcast_audit_logs', 'broadcast_settings', 'broadcast_audio_presets']],
+    ['/api/broadcast/', ['broadcast_destinations', 'broadcast_scenes', 'broadcast_logo_presets', 'broadcast_graphics_presets', 'broadcast_recordings', 'broadcast_sessions', 'broadcast_permissions', 'broadcast_audit_logs', 'broadcast_settings', 'broadcast_audio_presets']],
+    ['/api/production-os/', ['production_os_kv', 'production_scenarios', 'graphics_compositions', 'display_zone_layouts', 'churchly_plugins']],
+    ['/api/production/', ['production_os_kv', 'production_scenarios', 'graphics_compositions', 'display_zone_layouts', 'churchly_plugins']],
+    ['/api/plugins', ['churchly_plugins', 'production_os_kv']],
+    ['/api/present', ['presentation_history', 'bible_usage_history', 'hymn_history']],
+    ['/api/universal-search/missing-requests', ['missing_hymn_requests']],
+    ['/api/universal-search', ['universal_search_cache', 'hymn_search_history']],
+    ['/api/backups', ['backup_snapshots']],
+    ['/api/backup/', ['backup_snapshots']],
+  ];
+  const DIRECT_CLOUD_SKIP_PREFIXES = [
+    '/api/settings',
+    '/api/cloud/',
+    '/api/studio/session',
+    '/api/universal-search/import',
+    '/api/database/verify',
+    '/api/backup/validate',
+  ];
+  app.use((req, res, next) => {
+    if (!isCloudSqlActive()) return next();
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+    if (!req.path.startsWith('/api/')) return next();
+    if (DIRECT_CLOUD_SKIP_PREFIXES.some((p) => req.path.startsWith(p))) return next();
+    if (/^\/api\/hymns(\/\d+(\/(slides|favorite))?|\/import(-file)?)?$/.test(req.path)) return next();
+
+    const matched = ROUTE_CLOUD_SYNC_MAP.find(([prefix]) => req.path.startsWith(prefix));
+    if (!matched) return next();
+
+    const originalJson = res.json.bind(res);
+    let intercepted = false;
+    res.json = ((body: unknown) => {
+      if (intercepted || res.statusCode >= 300 || res.headersSent) {
+        return originalJson(body);
+      }
+      intercepted = true;
+      void syncTablesToCloudSql(matched[1])
+        .then(() => {
+          if (!res.headersSent) originalJson(body);
+        })
+        .catch((err) => {
+          console.error(`[CloudBridge] Commit-sync failed for ${req.method} ${req.path}:`, err);
+          if (!res.headersSent) {
+            res.status(503);
+            originalJson({
+              error: 'Cloud database temporarily unavailable. Operation was not committed.',
+              code: 'CLOUDSQL_SYNC_FAILED',
+            });
+          }
+        });
+      return res;
+    }) as typeof res.json;
+    next();
+  });
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
@@ -500,6 +637,67 @@ async function startServer() {
     }
     return true;
   };
+
+  // Centralized API security boundary: enforces Studio session + CSRF on all non-public mutations
+  // and session auth on sensitive read endpoints while preserving public displays, health, and QR workflows.
+  app.use('/api', (req, res, next) => {
+    const p = req.path;
+    const method = req.method.toUpperCase();
+    const isRead = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+
+    // Always allow health probe and automatic session bootstrap/lifecycle routes (which enforce their own guards)
+    if (
+      (isRead && p === '/health') ||
+      p === '/studio/session' ||
+      p === '/studio/session/rotate'
+    ) {
+      next();
+      return;
+    }
+
+    // Explicit public / QR-scoped audience, remote, and Stage endpoints (handled by route-level QR/session guards)
+    const isPublicOrScoped =
+      p.startsWith('/connect/public/') ||
+      p.startsWith('/congregation/public/') ||
+      p.startsWith('/phase2/connect/public/') ||
+      p === '/phase2/connect/identity/session' ||
+      p === '/phase2/connect/identity/revoke' ||
+      p === '/remote/pair' ||
+      p === '/remote/command' ||
+      p.startsWith('/stage/');
+    if (isPublicOrScoped) {
+      next();
+      return;
+    }
+
+    // Sensitive read endpoints strictly require a valid server-issued Studio session cookie
+    if (isRead) {
+      const isSensitiveRead =
+        p === '/backup/export' ||
+        p === '/database/backup' ||
+        p === '/database/export' ||
+        p === '/database/export-zip' ||
+        p === '/database/stats' ||
+        p.startsWith('/database/backups') ||
+        p === '/versions' ||
+        p.startsWith('/versions/') ||
+        p === '/settings' ||
+        p.startsWith('/settings/') ||
+        p === '/remote/info' ||
+        p === '/congregation/qr' ||
+        p.startsWith('/studio/');
+      if (isSensitiveRead) {
+        if (!requireStudioRead(req, res)) return;
+      }
+      next();
+      return;
+    }
+
+    // All remaining state-changing API mutations require a valid Studio session + CSRF token
+    // (automatically blocks unauthenticated callers, cross-origin Origins, and forged role headers).
+    if (!requireStudioMutation(req, res)) return;
+    next();
+  });
 
   const authorizeLegacyStageEndpoint = (
     req: express.Request,
@@ -786,22 +984,309 @@ async function startServer() {
   });
 
   // --- Health & Stats ---
-  // Unauthenticated /api/health exposes strictly minimal operational metadata (never private Studio/Stage state or pairingCode).
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      status: 'ready',
+  // Unauthenticated /api/health reports real operational readiness (no private paths, data, secrets, or pairing codes).
+  app.get('/api/health', async (_req, res) => {
+    const cloudActive = isCloudSqlActive();
+    let refOk = false;
+    let manifestVerified = false;
+    let refMode: string = 'error';
+    try {
+      const refStatus = getReferenceDbStatus();
+      refOk = refStatus.ok;
+      manifestVerified = refStatus.checksumVerified;
+      refMode = refStatus.mode;
+    } catch {
+      refOk = false;
+      manifestVerified = false;
+      refMode = 'error';
+    }
+    const manifestRequired =
+      process.env.NODE_ENV === 'production' ||
+      process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
+      refMode === 'read_only_reference';
+    const referenceDbOk = refOk && (!manifestRequired || manifestVerified);
+
+    if (cloudActive) {
+      const cloudHealth = await evaluateCloudSqlHealth();
+      const ok = cloudHealth.connected && cloudHealth.canonicalComplete && referenceDbOk;
+      res.status(ok ? 200 : 503).json({
+        ok,
+        status: ok ? 'ready' : 'degraded',
+        authoritativeStore: 'cloud_sql_postgresql',
+        dbOk: cloudHealth.connected,
+        activeDbComplete: cloudHealth.canonicalComplete,
+        schemaVersion: cloudHealth.schemaVersion,
+        tableCount: cloudHealth.tableCount,
+        latencyMs: cloudHealth.latencyMs,
+        booksOk: cloudHealth.booksOk,
+        versesOk: cloudHealth.versesOk,
+        hymnsOk: cloudHealth.hymnsOk,
+        hymnSlidesOk: cloudHealth.hymnSlidesOk,
+        translations: cloudHealth.translations,
+        objectStorageStatus: cloudHealth.objectStorage.status,
+        gcsBucketReachable: cloudHealth.objectStorage.gcsBucketReachable,
+        syncPendingCount: cloudHealth.sync.pendingCount,
+        syncFailedCount: cloudHealth.sync.failedCount,
+        referenceDbOk,
+        manifestVerified,
+        uptimeSec: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+
+    const activeHealth = evaluateActiveDbHealth();
+    const ok = activeHealth.dbOk && activeHealth.activeDbComplete && referenceDbOk;
+    res.status(ok ? 200 : 503).json({
+      ok,
+      status: ok ? 'ready' : 'degraded',
+      authoritativeStore: 'local_sqlite',
+      dbOk: activeHealth.dbOk,
+      activeDbComplete: activeHealth.activeDbComplete,
+      integrityOk: activeHealth.integrityOk,
+      foreignKeysOk: activeHealth.foreignKeysOk,
+      requiredTablesOk: activeHealth.requiredTablesOk,
+      booksOk: activeHealth.booksOk,
+      versesOk: activeHealth.versesOk,
+      hymnsOk: activeHealth.hymnsOk,
+      hymnSlidesOk: activeHealth.hymnSlidesOk,
+      hasUserRecords: activeHealth.hasUserRecords,
+      bootStatus: activeHealth.bootStatus,
+      referenceDbOk,
+      manifestVerified,
       uptimeSec: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     });
   });
 
-  app.get('/api/health/details', (req, res) => {
+  app.get('/api/health/details', async (req, res) => {
     if (!requireStudioRead(req, res)) return;
-    res.json({ ok: true, state: getState(), referenceDb: getReferenceDbStatus() });
+    const cloudActive = isCloudSqlActive();
+    const activeHealth = evaluateActiveDbHealth();
+    const rawBoot = getDatabaseBootProtectionState();
+    const refStatus = getReferenceDbStatus();
+    const manifestRequired =
+      process.env.NODE_ENV === 'production' ||
+      process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
+      refStatus.mode === 'read_only_reference';
+    const referenceDbOk = refStatus.ok && (!manifestRequired || refStatus.checksumVerified);
+    const cloudHealth = cloudActive ? await evaluateCloudSqlHealth() : null;
+    const ok = cloudActive
+      ? Boolean(cloudHealth?.connected && cloudHealth?.canonicalComplete && referenceDbOk)
+      : activeHealth.dbOk && activeHealth.activeDbComplete && referenceDbOk;
+    const safeBootProtection = rawBoot
+      ? {
+          status: rawBoot.status,
+          isCustomTestPath: rawBoot.isCustomTestPath,
+          integrityOk: rawBoot.integrityOk,
+          foreignKeysOk: rawBoot.foreignKeysOk,
+          requiredTablesOk: rawBoot.requiredTablesOk,
+          booksCount: rawBoot.booksCount,
+          versesCount: rawBoot.versesCount,
+          hymnsCount: rawBoot.hymnsCount,
+          hymnSlidesCount: rawBoot.hymnSlidesCount,
+          hasUserRecords: rawBoot.hasUserRecords,
+          recoveredFrom: rawBoot.recoveredFrom,
+          hasPreservedSnapshot: Boolean(rawBoot.preservedBackupPath),
+          warning: rawBoot.warning,
+          checkedAt: rawBoot.checkedAt,
+        }
+      : null;
+    res.status(ok ? 200 : 503).json({
+      ok,
+      status: ok ? 'ready' : 'degraded',
+      authoritativeStore: cloudActive ? 'cloud_sql_postgresql' : 'local_sqlite',
+      cloudSql: cloudHealth,
+      state: getState(),
+      activeDb: activeHealth,
+      bootProtection: safeBootProtection,
+      referenceDb: {
+        enabled: refStatus.enabled,
+        mode: refStatus.mode,
+        ok: refStatus.ok,
+        checksumVerified: refStatus.checksumVerified,
+        sizeBytes: refStatus.sizeBytes,
+        integrityOk: refStatus.integrityOk,
+        booksCount: refStatus.booksCount,
+        otBooksCount: refStatus.otBooksCount,
+        ntBooksCount: refStatus.ntBooksCount,
+        versesCount: refStatus.versesCount,
+        svdVersesCount: refStatus.svdVersesCount,
+        webVersesCount: refStatus.webVersesCount,
+        versesFtsCount: refStatus.versesFtsCount,
+        hymnsCount: refStatus.hymnsCount,
+        hymnSlidesCount: refStatus.hymnSlidesCount,
+        hymnsFtsCount: refStatus.hymnsFtsCount,
+        error: refStatus.error,
+        checkedAt: refStatus.checkedAt,
+      },
+    });
   });
 
-  app.get('/api/database/stats', (_req, res) => {
+  // --- Durable Cloud SQL PostgreSQL APIs (zero-manual-login automatic Studio session) ---
+  app.get('/api/cloud/status', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      res.json(await getCloudPublicStatusSummary());
+    } catch (err) {
+      res.status(503).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/settings', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      res.json(await getCloudSettings());
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.put('/api/cloud/settings', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      const payload = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      if (typeof payload.ai_mode !== 'undefined') {
+        payload.ai_mode = normalizeAiProviderId(String(payload.ai_mode));
+      }
+      const saved = await upsertCloudSettings(payload);
+      try {
+        updateSettings(payload as Record<string, string>);
+      } catch {
+        // local cache update is best-effort when Cloud SQL succeeded
+      }
+      res.json(saved);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/bible/books', async (_req, res) => {
+    try {
+      res.json(await listCloudBooks());
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/bible/chapter', async (req, res) => {
+    try {
+      const translation = req.query.translation === 'WEB' ? 'WEB' : 'SVD';
+      const bookCode = String(req.query.book || 'GEN').toUpperCase();
+      const chapter = Math.max(1, parseInt(String(req.query.chapter || '1'), 10) || 1);
+      res.json(await getCloudChapterVerses(translation, bookCode, chapter));
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/bible/search', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const translation = req.query.translation ? String(req.query.translation).toUpperCase() : '';
+      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '40'), 10) || 40));
+      res.json(await searchCloudBible(q, translation, limit));
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/hymns', async (req, res) => {
+    try {
+      res.json(await listCloudHymns(String(req.query.q || '')));
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/hymns/:id', async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'Invalid hymn id' });
+        return;
+      }
+      const hymn = await getCloudHymnById(id);
+      if (!hymn) {
+        res.status(404).json({ error: 'Hymn not found' });
+        return;
+      }
+      res.json(hymn);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/history', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
+      res.json(await listCloudPresentationHistory(limit));
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/media/objects', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      res.json(await listCloudMediaObjects());
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/media/objects/:id/content', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'Invalid media object id' });
+        return;
+      }
+      const obj = await getCloudMediaObjectContent(id);
+      if (!obj || !obj.buffer) {
+        res.status(404).json({ error: 'Media object content not available' });
+        return;
+      }
+      res.setHeader('Content-Type', obj.mimeType || 'application/octet-stream');
+      res.setHeader('X-Content-SHA256', obj.sha256Hash);
+      res.setHeader('X-Storage-Backend', obj.storageBackend);
+      res.send(obj.buffer);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/sync/status', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      res.json(await getCloudSyncStatus());
+    } catch (err) {
+      res.status(503).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/cloud/diagnostics', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      res.json(await getCloudDiagnostics());
+    } catch (err) {
+      res.status(503).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/cloud/backup/export', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
+    try {
+      res.status(201).json(await createCloudBackupSnapshot());
+    } catch (err) {
+      res.status(503).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/database/stats', (req, res) => {
+    if (!requireStudioRead(req, res)) return;
     try {
       res.json(getDatabaseStats());
     } catch (err) {
@@ -820,7 +1305,8 @@ async function startServer() {
     }
   });
 
-  app.get('/api/database/backup', (_req, res) => {
+  app.get('/api/database/backup', (req, res) => {
+    if (!requireStudioRead(req, res)) return;
     const dbPath = getDbPath();
     if (!fs.existsSync(dbPath)) {
       res.status(404).json({ error: 'Database file not found' });
@@ -841,13 +1327,17 @@ async function startServer() {
     try {
       // VACUUM INTO creates a standalone, WAL-checkpointed consistent SQLite backup copy
       getDb().exec(`VACUUM INTO '${tmpSnapPath.replace(/'/g, "''")}'`);
+      if (!fs.existsSync(tmpSnapPath) || fs.statSync(tmpSnapPath).size === 0) {
+        throw new Error('VACUUM INTO produced an empty backup file');
+      }
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.on('close', cleanup);
       res.download(tmpSnapPath, downloadName, () => cleanup());
-    } catch {
+    } catch (err) {
       cleanup();
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.download(dbPath, downloadName);
+      res.status(500).json({
+        error: `Database backup snapshot failed (${(err as Error).message}). Refusing to export an uncheckpointed database file.`,
+      });
     }
   });
 
@@ -872,7 +1362,7 @@ async function startServer() {
         res.status(400).json({ error: 'Uploaded file is not a valid SQLite 3 database' });
         return;
       }
-      try { createBackupSnapshot('pre_restore'); } catch { /* non-fatal */ }
+      // replaceDatabaseFile strictly enforces a verified pre-restore safety snapshot before overwriting the DB.
       replaceDatabaseFile(req.file.buffer);
       res.json({ ok: true, stats: getDatabaseStats() });
     } catch (err) {
@@ -880,7 +1370,8 @@ async function startServer() {
     }
   });
 
-  app.get('/api/database/export-zip', async (_req, res) => {
+  app.get('/api/database/export-zip', async (req, res) => {
+    if (!requireStudioRead(req, res)) return;
     try {
       const zipPath = path.resolve(process.cwd(), 'dist-package', 'church-ai-presenter.zip');
       if (!fs.existsSync(zipPath)) {
@@ -1301,7 +1792,7 @@ async function startServer() {
     res.send(out.content);
   });
 
-  app.post('/api/hymns/import', (req, res) => {
+  app.post('/api/hymns/import', async (req, res) => {
     try {
       const { format = 'txt', content, language, license, source, author } = req.body || {};
       if (!content || !String(content).trim()) {
@@ -1309,13 +1800,17 @@ async function startServer() {
         return;
       }
       const result = importHymnsFromContent(format, String(content), { language, license, source, author });
+      if (isCloudSqlActive()) {
+        await syncTablesToCloudSql(['hymns', 'hymn_slides', 'hymn_import_logs']);
+      }
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      const status = (err as Error).message.includes('Cloud database') ? 503 : 400;
+      res.status(status).json({ error: (err as Error).message });
     }
   });
 
-  app.post('/api/hymns/import-file', upload.single('file'), (req, res) => {
+  app.post('/api/hymns/import-file', upload.single('file'), async (req, res) => {
     try {
       if (!req.file || !req.file.buffer) {
         res.status(400).json({ error: 'Uploaded file is required (.db, .sqlite, .xml, .json, .csv, .txt, .zip)' });
@@ -1330,9 +1825,13 @@ async function startServer() {
         defaultSource,
         defaultLicense,
       });
+      if (isCloudSqlActive()) {
+        await syncTablesToCloudSql(['hymns', 'hymn_slides', 'hymn_import_logs']);
+      }
       res.json(report);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      const status = (err as Error).message.includes('Cloud database') ? 503 : 400;
+      res.status(status).json({ error: (err as Error).message });
     }
   });
 
@@ -1345,140 +1844,78 @@ async function startServer() {
     res.json(hymn);
   });
 
-  app.post('/api/hymns', (req, res) => {
+  app.post('/api/hymns', async (req, res) => {
     try {
       const created = createHymn(req.body);
+      if (isCloudSqlActive()) {
+        const full = getHymnById(created.id);
+        if (full) {
+          const { slides, ...hymnRow } = full as unknown as Record<string, unknown> & { slides?: Array<Record<string, unknown>> };
+          await syncHymnAndSlidesToCloudSql(hymnRow, Array.isArray(slides) ? slides : []);
+        }
+      }
       res.status(201).json(created);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      const status = (err as Error).message.includes('Cloud database') ? 503 : 400;
+      res.status(status).json({ error: (err as Error).message });
     }
   });
 
-  app.put('/api/hymns/:id', (req, res) => {
+  app.put('/api/hymns/:id', async (req, res) => {
     try {
       const updated = updateHymn(Number(req.params.id), req.body);
+      if (isCloudSqlActive()) {
+        const { slides, ...hymnRow } = updated as unknown as Record<string, unknown> & { slides?: Array<Record<string, unknown>> };
+        await syncHymnAndSlidesToCloudSql(hymnRow, Array.isArray(slides) ? slides : []);
+      }
       refreshLiveHymnIfActive(updated);
       res.json(updated);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      const status = (err as Error).message.includes('Cloud database') ? 503 : 400;
+      res.status(status).json({ error: (err as Error).message });
     }
   });
 
-  app.put('/api/hymns/:id/slides', (req, res) => {
+  app.put('/api/hymns/:id/slides', async (req, res) => {
     try {
       const slides = Array.isArray(req.body?.slides) ? req.body.slides : [];
       const updated = updateHymnSlides(Number(req.params.id), slides);
+      if (isCloudSqlActive()) {
+        const { slides: savedSlides, ...hymnRow } = updated as unknown as Record<string, unknown> & { slides?: Array<Record<string, unknown>> };
+        await syncHymnAndSlidesToCloudSql(hymnRow, Array.isArray(savedSlides) ? savedSlides : []);
+      }
       refreshLiveHymnIfActive(updated);
       res.json(updated);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      const status = (err as Error).message.includes('Cloud database') ? 503 : 400;
+      res.status(status).json({ error: (err as Error).message });
     }
   });
 
-  app.delete('/api/hymns/:id', (req, res) => {
-    deleteHymn(Number(req.params.id));
-    res.json({ ok: true });
-  });
-
-  app.post('/api/hymns/:id/favorite', (req, res) => {
+  app.delete('/api/hymns/:id', async (req, res) => {
     try {
-      res.json(toggleHymnFavorite(Number(req.params.id)));
-    } catch (err) {
-      res.status(404).json({ error: (err as Error).message });
-    }
-  });
-
-  // --- Local Hymn Audio Tracks & Recognition API ---
-  app.get('/api/hymns/:id/audio', (req, res) => {
-    try {
-      const hymnId = Number(req.params.id);
-      res.json(getAudioTracksByHymn(hymnId));
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
-    }
-  });
-
-  app.post('/api/hymns/:id/audio', upload.single('audio'), (req, res) => {
-    try {
-      const hymnId = Number(req.params.id);
-      if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
-        res.status(400).json({
-          error: 'Audio file is required',
-          errorAr: 'يرجى اختيار ملف صوتي للترنيمة.',
-          errorEn: 'Audio file is required.',
-        });
-        return;
+      const id = Number(req.params.id);
+      if (isCloudSqlActive()) {
+        await deleteHymnFromCloudSql(id);
       }
-      let clientFeatures: AudioFeaturePayload | null = null;
-      if (req.body?.features) {
-        try {
-          clientFeatures = JSON.parse(String(req.body.features)) as AudioFeaturePayload;
-        } catch {
-          clientFeatures = null;
-        }
-      }
-      const originalAudioName = decodeUploadedFilename(req.file.originalname);
-      const result = attachAudioTrackToHymn({
-        hymnId,
-        buffer: req.file.buffer,
-        originalFilename: originalAudioName,
-        mimeType: req.file.mimetype,
-        trackTitle: req.body?.title ? String(req.body.title) : undefined,
-        sourceType: req.body?.sourceType === 'recorded_audio' ? 'recorded_audio' : 'uploaded_audio',
-        clientFeatures,
-      });
-      res.status(201).json(result);
-    } catch (err) {
-      res.status(400).json({
-        error: (err as Error).message,
-        errorAr: 'تعذر حفظ أو معالجة الملف الصوتي. تأكد من أن الصيغة مدعومة.',
-        errorEn: (err as Error).message,
-      });
-    }
-  });
-
-  app.get('/api/audio/:trackId', (req, res) => {
-    try {
-      const trackId = Number(req.params.trackId);
-      const record = getAudioTrackRecord(trackId);
-      if (!record) {
-        res.status(404).json({ error: 'Audio track not found' });
-        return;
-      }
-      const stat = fs.statSync(record.absPath);
-      const fileSize = stat.size;
-      const range = req.headers.range;
-      res.setHeader('Content-Type', record.track.mime_type || 'audio/wav');
-      res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-
-      if (range) {
-        const parts = range.replace(/bytes=/, '').split('-');
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-        if (isNaN(start) || isNaN(end) || start >= fileSize || end >= fileSize) {
-          res.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
-          return;
-        }
-        res.status(206);
-        res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
-        res.setHeader('Content-Length', end - start + 1);
-        fs.createReadStream(record.absPath, { start, end }).pipe(res);
-      } else {
-        res.setHeader('Content-Length', fileSize);
-        fs.createReadStream(record.absPath).pipe(res);
-      }
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
-    }
-  });
-
-  app.delete('/api/audio/:trackId', (req, res) => {
-    try {
-      deleteAudioTrack(Number(req.params.trackId));
+      deleteHymn(id);
       res.json({ ok: true });
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      res.status(503).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/hymns/:id/favorite', async (req, res) => {
+    try {
+      const updated = toggleHymnFavorite(Number(req.params.id));
+      if (isCloudSqlActive()) {
+        const { slides, ...hymnRow } = updated as unknown as Record<string, unknown> & { slides?: Array<Record<string, unknown>> };
+        await syncHymnAndSlidesToCloudSql(hymnRow, Array.isArray(slides) ? slides : []);
+      }
+      res.json(updated);
+    } catch (err) {
+      const status = (err as Error).message.includes('Cloud database') ? 503 : 404;
+      res.status(status).json({ error: (err as Error).message });
     }
   });
 
@@ -1667,14 +2104,6 @@ async function startServer() {
   app.get('/api/media/stats', (_req, res) => {
     try {
       res.json(getMediaStorageStats());
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
-    }
-  });
-
-  app.get('/api/media/hymn-audio', (_req, res) => {
-    try {
-      res.json(listHymnLibraryAudioForMediaCenter());
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -1871,6 +2300,14 @@ async function startServer() {
         errors,
       });
       return;
+    }
+
+    if (isCloudSqlActive() && uploaded.length > 0) {
+      try {
+        await mirrorMediaItemsToCloudSql(uploaded);
+      } catch (err) {
+        console.warn('[CloudBridge] Small-media mirror skipped:', (err as Error).message);
+      }
     }
 
     res.status(201).json({ uploaded, errors });
@@ -2136,63 +2573,6 @@ async function startServer() {
     }
   });
 
-  app.post('/api/hymns/recognize-audio', upload.single('audio'), (req, res) => {
-    try {
-      const bodyObj = req.body || {};
-      const language =
-        bodyObj.language === 'ar' || bodyObj.language === 'en' || bodyObj.language === 'cop'
-          ? bodyObj.language
-          : 'all';
-      const limit = Math.min(10, Math.max(1, Number(bodyObj.limit || 5)));
-
-      let features: AudioFeaturePayload | undefined;
-      if (bodyObj.features) {
-        features =
-          typeof bodyObj.features === 'string'
-            ? (JSON.parse(bodyObj.features) as AudioFeaturePayload)
-            : (bodyObj.features as AudioFeaturePayload);
-      }
-
-      if (!features && (!req.file || !req.file.buffer || req.file.buffer.length === 0)) {
-        res.status(400).json({
-          error: 'Audio recording or extracted audio features are required',
-          errorAr: 'لم يتم إرسال مقطع صوتي أو بيانات لحن للبحث.',
-          errorEn: 'Please provide an audio recording or microphone capture.',
-        });
-        return;
-      }
-
-      const result = recognizeHymnFromAudio({
-        wavBuffer: !features ? req.file?.buffer : undefined,
-        features,
-        language,
-        limit,
-      });
-
-      if (result.matches.length > 0) {
-        recordSearchHistory({
-          query: `🎵 ${result.matches[0].title}`,
-          searchType: 'audio',
-          language,
-          resultCount: result.matches.length,
-          topTitle: result.matches[0].title,
-        });
-      }
-
-      res.json(result);
-    } catch (err) {
-      const msg = (err as Error).message;
-      const isFormatErr = /wav|format|header|encoding|unsupported/i.test(msg);
-      res.status(isFormatErr ? 400 : 500).json({
-        error: msg,
-        errorAr: isFormatErr
-          ? 'صيغة الصوت غير مدعومة أو الملف تالف. استخدم WAV أو MP3 أو OGG أو التسجيل المباشر.'
-          : 'حدث خطأ أثناء تحليل الصوت محلياً.',
-        errorEn: msg,
-      });
-    }
-  });
-
   app.get('/api/universal-search/suggestions', (req, res) => {
     const q = String(req.query.q || '');
     res.json(getSearchSuggestions(q, 10));
@@ -2324,10 +2704,18 @@ async function startServer() {
         item = await extractHymnFromPageUrl(item.sourceUrl, item.providerId);
       }
       const imported = importUniversalResultToLibrary(item);
+      if (isCloudSqlActive()) {
+        const full = getHymnById(imported.hymn.id);
+        if (full) {
+          const { slides, ...hymnRow } = full as unknown as Record<string, unknown> & { slides?: Array<Record<string, unknown>> };
+          await syncHymnAndSlidesToCloudSql(hymnRow, Array.isArray(slides) ? slides : []);
+        }
+      }
       setActiveUniversalResult({ ...item, localHymnId: imported.hymn.id });
       res.json(imported);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      const status = (err as Error).message.includes('Cloud database') ? 503 : 400;
+      res.status(status).json({ error: (err as Error).message });
     }
   });
 
@@ -2978,7 +3366,24 @@ async function startServer() {
     res.json(getAIActionHistory(60));
   });
 
-  app.get('/api/settings', (_req, res) => {
+  app.get('/api/settings', async (_req, res) => {
+    if (isCloudSqlActive()) {
+      try {
+        const cloudSettings = await getCloudSettings();
+        res.json({
+          ...cloudSettings,
+          ai_mode: normalizeAiProviderId(cloudSettings.ai_mode || 'offline'),
+        });
+        return;
+      } catch (err) {
+        console.error('[CloudSQL] GET /api/settings unavailable (fail-closed, no SQLite fallback):', err);
+        res.status(503).json({
+          error: 'Cloud database temporarily unavailable',
+          code: 'CLOUDSQL_UNAVAILABLE',
+        });
+        return;
+      }
+    }
     const settings = getAllSettings();
     res.json({
       ...settings,
@@ -2986,10 +3391,33 @@ async function startServer() {
     });
   });
 
-  app.post('/api/settings', (req, res) => {
+  app.post('/api/settings', async (req, res) => {
     const payload = { ...(req.body || {}) };
     if (typeof payload.ai_mode !== 'undefined') {
       payload.ai_mode = normalizeAiProviderId(payload.ai_mode);
+    }
+    if (isCloudSqlActive()) {
+      try {
+        // Authoritative commit to Cloud SQL FIRST — zero silent SQLite fallback!
+        const cloudSaved = await upsertCloudSettings(payload);
+        try {
+          updateSettings(payload);
+        } catch {
+          // local cache update is best-effort only after Cloud SQL committed
+        }
+        res.json({
+          ...cloudSaved,
+          ai_mode: normalizeAiProviderId(cloudSaved.ai_mode || 'offline'),
+        });
+        return;
+      } catch (err) {
+        console.error('[CloudSQL] POST /api/settings unavailable (fail-closed, no SQLite write):', err);
+        res.status(503).json({
+          error: 'Cloud database temporarily unavailable. Settings were not saved.',
+          code: 'CLOUDSQL_UNAVAILABLE',
+        });
+        return;
+      }
     }
     res.json(updateSettings(payload));
   });
@@ -4442,7 +4870,10 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  const PORT = 3000;
+  const PORT =
+    process.env.NODE_ENV === 'production'
+      ? Number(process.env.PORT) || 3000
+      : 3000;
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Churchly running on http://0.0.0.0:${PORT}`);
   });
@@ -4458,6 +4889,9 @@ async function startServer() {
     } catch {
       // ignore close errors on shutdown
     }
+    void closeCloudSqlPool().catch(() => {
+      // ignore close errors on shutdown
+    });
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };

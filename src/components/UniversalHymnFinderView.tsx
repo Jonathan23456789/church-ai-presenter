@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Search,
@@ -13,25 +13,13 @@ import {
   FolderOpen,
   CheckCircle2,
   AlertCircle,
-  Mic,
-  Square,
-  Upload,
-  Volume2,
   Star,
   Clock,
   Music,
-  X,
 } from 'lucide-react';
 import { useT } from '../i18n';
-import { EDITORIAL_EASE, LiveBeacon } from './ui/MotionPrimitives';
-import {
-  decodeAudioFileToFeatures,
-  MicrophoneMelodyCapture,
-} from '../utils/webAudioCapture';
+import { EDITORIAL_EASE } from './ui/MotionPrimitives';
 import type {
-  AudioRecognitionMatch,
-  AudioRecognitionResponse,
-  HymnAudioTrack,
   MissingHymnRequest,
   ProviderStatusInfo,
   SearchSuggestionItem,
@@ -87,19 +75,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
     Array<{ id: number; query: string; search_type: string; top_title: string }>
   >([]);
 
-  // Local Audio Recognition (Mic + Upload)
-  const [isRecordingAudio, setIsRecordingAudio] = useState(false);
-  const [audioProgress, setAudioProgress] = useState<string | null>(null);
-  const [micTelemetry, setMicTelemetry] = useState<{ rms: number; pitchHz: number | null; elapsedMs: number }>({
-    rms: 0,
-    pitchHz: null,
-    elapsedMs: 0,
-  });
-  const [audioResult, setAudioResult] = useState<AudioRecognitionResponse | null>(null);
-  const [activeAudioTrackUrl, setActiveAudioTrackUrl] = useState<string | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<Record<number, boolean>>({});
-  const micCaptureRef = useRef<MicrophoneMelodyCapture | null>(null);
-  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Manual Paste & Missing Hymn Request
   const [showManualModal, setShowManualModal] = useState(false);
@@ -141,7 +117,6 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      micCaptureRef.current?.cancel().catch(() => {});
     };
   }, []);
 
@@ -165,15 +140,6 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
     }, 160);
     return () => clearTimeout(timer);
   }, [query]);
-
-  useEffect(() => {
-    const tracks = selectedItem?.audioTracks;
-    if (tracks && tracks.length > 0) {
-      setActiveAudioTrackUrl(tracks[0].stream_url);
-    } else {
-      setActiveAudioTrackUrl(null);
-    }
-  }, [selectedItem?.id, selectedItem?.audioTracks]);
 
   const handleSearch = async (overrideQuery?: string) => {
     const q = (overrideQuery ?? query).trim();
@@ -210,165 +176,6 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
       });
     } finally {
       setSearching(false);
-    }
-  };
-
-  const applyAudioMatchToPreview = (m: AudioRecognitionMatch) => {
-    const item: UniversalHymnResult = {
-      id: `local-${m.hymnId}`,
-      providerId: 'local_sqlite',
-      providerName: 'Local SQLite & Audio Recognition',
-      sourceOrigin: 'local',
-      title: m.title,
-      title_ar: m.title_ar,
-      title_en: m.title_en,
-      title_cop: m.title_cop,
-      language: m.language,
-      snippet: m.snippet,
-      sourceUrl: '',
-      translationsAvailable: [
-        ...(m.hymn.lyrics_ar ? ['Arabic'] : []),
-        ...(m.hymn.lyrics_en ? ['English'] : []),
-        ...(m.hymn.lyrics_cop ? ['Coptic'] : []),
-      ],
-      copyrightStatus: m.hymn.copyright_info || m.license,
-      license: m.license,
-      canImportLyrics: true,
-      author: m.author,
-      category: m.category,
-      localHymnId: m.hymnId,
-      slides: m.hymn.slides,
-      audioTracks: m.audioTracks,
-      matchScore: m.confidencePct / 100,
-      confidencePct: m.confidencePct,
-      matchReason: m.matchedSegmentHint,
-    };
-    setSelectedItem(item);
-    setFavoriteIds((prev) => ({ ...prev, [m.hymnId]: Boolean(m.hymn.is_favorite) }));
-  };
-
-  const handleToggleMicrophoneRecognition = async () => {
-    setNotice(null);
-    if (isRecordingAudio) {
-      setIsRecordingAudio(false);
-      setAudioProgress(
-        lang === 'ar' ? 'جاري تحليل البصمة الصوتية واللحن محلياً...' : 'Analyzing pitch contour & audio fingerprints locally...'
-      );
-      try {
-        const features = await micCaptureRef.current?.stopAndExtract();
-        micCaptureRef.current = null;
-        if (!features) return;
-
-        const res = await fetch('/api/hymns/recognize-audio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ features, language: languageFilter, limit: 5 }),
-        });
-        const data = (await res.json()) as AudioRecognitionResponse & { errorAr?: string; errorEn?: string };
-        if (!res.ok) {
-          setNotice({ ok: false, text: lang === 'ar' ? data.errorAr || 'خطأ في التحليل الصوتي' : data.errorEn || 'Audio recognition error' });
-        } else {
-          setAudioResult(data);
-          loadRecentSearches();
-          if (data.matches[0]) {
-            applyAudioMatchToPreview(data.matches[0]);
-            setNotice({ ok: true, text: lang === 'ar' ? data.messageAr : data.messageEn });
-          } else {
-            setNotice({ ok: false, text: lang === 'ar' ? data.messageAr : data.messageEn });
-          }
-        }
-      } catch (err) {
-        setNotice({ ok: false, text: (err as Error).message });
-      } finally {
-        setAudioProgress(null);
-      }
-      return;
-    }
-
-    try {
-      const cap = new MicrophoneMelodyCapture();
-      micCaptureRef.current = cap;
-      setMicTelemetry({ rms: 0, pitchHz: null, elapsedMs: 0 });
-      await cap.start((tm) => setMicTelemetry(tm));
-      setIsRecordingAudio(true);
-    } catch (err) {
-      micCaptureRef.current = null;
-      const msg = (err as Error).message;
-      setNotice({
-        ok: false,
-        text:
-          lang === 'ar'
-            ? `تعذر فتح الميكروفون: ${msg}. تأكد من منح صلاحية الميكروفون أو ارفع ملفاً صوتياً.`
-            : `Microphone unavailable: ${msg}. Grant mic permission or upload an audio file instead.`,
-      });
-    }
-  };
-
-  const handleCancelMicrophone = async () => {
-    await micCaptureRef.current?.cancel();
-    micCaptureRef.current = null;
-    setIsRecordingAudio(false);
-    setMicTelemetry({ rms: 0, pitchHz: null, elapsedMs: 0 });
-  };
-
-  const handleAudioFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setNotice(null);
-    setAudioProgress(
-      lang === 'ar'
-        ? `جاري فك تشفير وتحليل "${file.name}" محلياً...`
-        : `Decoding & extracting melody profile from "${file.name}" locally...`
-    );
-
-    try {
-      let res: Response;
-      try {
-        const features = await decodeAudioFileToFeatures(file);
-        res = await fetch('/api/hymns/recognize-audio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ features, language: languageFilter, limit: 5 }),
-        });
-      } catch (webAudioErr) {
-        if (/\.wav$/i.test(file.name)) {
-          const fd = new FormData();
-          fd.append('audio', file);
-          fd.append('language', languageFilter);
-          res = await fetch('/api/hymns/recognize-audio', { method: 'POST', body: fd });
-        } else {
-          throw webAudioErr;
-        }
-      }
-
-      const data = (await res.json()) as AudioRecognitionResponse & { errorAr?: string; errorEn?: string };
-      if (!res.ok) {
-        setNotice({
-          ok: false,
-          text: lang === 'ar' ? data.errorAr || data.errorEn || 'Unsupported audio file' : data.errorEn || 'Unsupported audio file',
-        });
-      } else {
-        setAudioResult(data);
-        loadRecentSearches();
-        if (data.matches[0]) {
-          applyAudioMatchToPreview(data.matches[0]);
-          setNotice({ ok: true, text: lang === 'ar' ? data.messageAr : data.messageEn });
-        } else {
-          setNotice({ ok: false, text: lang === 'ar' ? data.messageAr : data.messageEn });
-        }
-      }
-    } catch (err) {
-      setNotice({
-        ok: false,
-        text:
-          lang === 'ar'
-            ? `تعذر قراءة الملف الصوتي: ${(err as Error).message}`
-            : (err as Error).message,
-      });
-    } finally {
-      setAudioProgress(null);
     }
   };
 
@@ -582,12 +389,11 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
 
   const mergedProviders: ProviderStatusInfo[] =
     searchResp?.providers || Object.values(providerStatuses);
-  const similarHymns: UniversalHymnResult[] =
-    searchResp?.similarHymns || audioResult?.similarHymns || [];
+  const similarHymns: UniversalHymnResult[] = searchResp?.similarHymns || [];
 
   return (
     <div className="space-y-5">
-      {/* Smart Search & Audio Recognition Header Card */}
+      {/* Smart Search Header Card */}
       <section className="studio-surface rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -712,87 +518,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
             <Search className="w-3.5 h-3.5" />
             <span>{searching ? '...' : t.universalSearch.searchBtn}</span>
           </button>
-
-          {/* Local Melody Recognition (Mic Singing / Humming / Whistling) */}
-          <button
-            type="button"
-            onClick={handleToggleMicrophoneRecognition}
-            disabled={Boolean(audioProgress)}
-            className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isRecordingAudio
-                ? 'bg-[var(--semantic-danger)] text-white border-[var(--semantic-danger)] hover:opacity-90'
-                : 'bg-[var(--accent-tint)] text-[var(--accent-ink)] border-[var(--accent-primary)]/40 hover:border-[var(--accent-primary)]'
-            }`}
-          >
-            {isRecordingAudio ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-            <span>{isRecordingAudio ? t.universalSearch.micStop : t.universalSearch.micStart}</span>
-          </button>
-
-          {/* Audio File Upload */}
-          <input
-            ref={audioFileInputRef}
-            type="file"
-            accept="audio/*,.wav,.mp3,.ogg,.webm,.m4a,.aac,.flac"
-            onChange={handleAudioFileSelected}
-            className="hidden"
-            aria-label={t.universalSearch.uploadAudio}
-          />
-          <button
-            type="button"
-            onClick={() => audioFileInputRef.current?.click()}
-            disabled={isRecordingAudio || Boolean(audioProgress)}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium studio-btn-secondary rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{t.universalSearch.uploadAudio}</span>
-          </button>
         </form>
-
-        {/* Live Microphone Telemetry Bar */}
-        {isRecordingAudio && (
-          <div className="p-3.5 studio-well border-[var(--accent-primary)]/40 rounded-xl flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <LiveBeacon active={true} />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-[var(--text-primary)]">
-                  {lang === 'ar'
-                    ? 'استماع محلي للحن — غنِّ أو همهم أو صفّر الآن (يعمل بدون إنترنت)'
-                    : 'Local Melody Capture — Sing, hum, or whistle now (works 100% offline)'}
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
-                  {(micTelemetry.elapsedMs / 1000).toFixed(1)}s ·{' '}
-                  {micTelemetry.pitchHz ? `${micTelemetry.pitchHz} Hz` : lang === 'ar' ? 'بانتظار النغمة...' : 'Listening...'}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-28 h-2 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[var(--accent-primary)] transition-all duration-75"
-                  style={{ width: `${Math.round(micTelemetry.rms * 100)}%` }}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleCancelMicrophone}
-                className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                aria-label={t.actions.cancel}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Audio Analysis Progress Indicator */}
-        {audioProgress && (
-          <div className="p-3.5 bg-[var(--accent-tint)] border border-[var(--accent-primary)]/35 rounded-xl space-y-2">
-            <div className="text-xs font-medium text-[var(--accent-ink)]">{audioProgress}</div>
-            <div className="w-full h-1.5 bg-[var(--bg-surface)] rounded-full overflow-hidden">
-              <div className="h-full w-2/3 bg-[var(--accent-primary)] rounded-full transition-all duration-300" />
-            </div>
-          </div>
-        )}
 
         {/* Sample / Recent Quick Queries */}
         <div className="flex flex-wrap items-center gap-2">
@@ -867,124 +593,7 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
         )}
       </AnimatePresence>
 
-      {/* Local Audio Recognition Matches Panel */}
-      {audioResult && audioResult.matches.length > 0 && (
-        <section className="studio-surface border-[var(--accent-primary)]/40 rounded-2xl p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                {lang === 'ar' ? 'نتائج التعرف الصوتي المحلي' : 'Local Audio Recognition Matches'}
-              </h3>
-              <p className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
-                {lang === 'ar' ? 'المدة الفعالة' : 'Active tone'}: {(audioResult.activeDurationMs / 1000).toFixed(1)}s
-                {audioResult.detectedPitchRangeHz
-                  ? ` · ${audioResult.detectedPitchRangeHz[0]}–${audioResult.detectedPitchRangeHz[1]} Hz`
-                  : ''}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAudioResult(null)}
-              className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              {t.actions.close}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {audioResult.matches.map((m) => (
-              <div
-                key={`${m.hymnId}-${m.trackId}`}
-                className="p-3.5 studio-well rounded-xl space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => applyAudioMatchToPreview(m)}
-                    className="text-start min-w-0 flex-1 cursor-pointer"
-                  >
-                    <div className="text-sm font-semibold text-[var(--text-primary)] truncate">{m.title}</div>
-                    <div className="text-[11px] text-[var(--accent-ink)] font-medium tabular-nums mt-0.5">
-                      {t.universalSearch.confidenceLabel}: {m.confidencePct}% · {t.universalSearch.localOrigin} ·{' '}
-                      {m.language.toUpperCase()}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)] font-mono-tabular mt-0.5">
-                      Mel {Math.round(m.matchBreakdown.melodyScore * 100)}% · Chr{' '}
-                      {Math.round(m.matchBreakdown.chromaScore * 100)}% · Int{' '}
-                      {Math.round(m.matchBreakdown.intervalScore * 100)}%
-                      {m.matchBreakdown.fingerprintScore > 0.05
-                        ? ` · FP ${Math.round(m.matchBreakdown.fingerprintScore * 100)}%`
-                        : ''}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFavorite(m.hymnId)}
-                    aria-label={`Favorite ${m.title}`}
-                    className={`p-1.5 rounded-lg shrink-0 hover:bg-[var(--bg-surface-hover)] cursor-pointer ${
-                      favoriteIds[m.hymnId] ?? Boolean(m.hymn.is_favorite)
-                        ? 'text-[var(--semantic-warning)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Star
-                      className="w-4 h-4"
-                      fill={(favoriteIds[m.hymnId] ?? Boolean(m.hymn.is_favorite)) ? 'currentColor' : 'none'}
-                    />
-                  </button>
-                </div>
-
-                {m.audioTracks[0] && (
-                  <audio
-                    controls
-                    preload="none"
-                    src={m.audioTracks[0].stream_url}
-                    className="w-full h-8"
-                  />
-                )}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => applyAudioMatchToPreview(m)}
-                    className="px-2.5 py-1 text-xs studio-btn-secondary rounded-lg whitespace-nowrap cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'عرض الكلمات' : 'View Lyrics'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handlePresentSelected({
-                        id: `local-${m.hymnId}`,
-                        providerId: 'local_sqlite',
-                        providerName: 'Local Audio Match',
-                        sourceOrigin: 'local',
-                        title: m.title,
-                        language: m.language,
-                        snippet: m.snippet,
-                        sourceUrl: '',
-                        translationsAvailable: [],
-                        copyrightStatus: m.license,
-                        license: m.license,
-                        canImportLyrics: true,
-                        localHymnId: m.hymnId,
-                        slides: m.hymn.slides,
-                        matchScore: m.confidencePct / 100,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold studio-btn-primary rounded-lg whitespace-nowrap cursor-pointer"
-                  >
-                    <Play className="w-3 h-3" />
-                    <span>{t.universalSearch.presentBtn}</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Results & Lyric Retrieval + Audio Playback Split View */}
+      {/* Results & Lyric Retrieval Split View */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Search Results */}
         <section className="lg:col-span-6 studio-surface rounded-2xl p-5 space-y-3">
@@ -1002,17 +611,17 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
           </div>
 
           {!searchResp ? (
-            <p className="text-xs text-[var(--text-secondary)] py-8 text-center">
+              <p className="text-xs text-[var(--text-secondary)] py-8 text-center">
               {lang === 'ar'
-                ? 'ابدأ البحث النصي أو الصوتي أعلاه للعثور على الترنيمة من قاعدة SQLite المحلية أو المصادر الكنسية المعتمدة.'
-                : 'Search by text, humming/singing, or uploaded audio above across your local SQLite library and permitted online archives.'}
+                ? 'ابدأ البحث النصي أعلاه للعثور على الترنيمة من قاعدة SQLite المحلية أو المصادر الكنسية المعتمدة.'
+                : 'Search by text above across your local SQLite library and permitted online archives.'}
             </p>
           ) : searchResp.results.length === 0 ? (
             <div className="py-6 text-center space-y-3">
               <p className="text-xs text-[var(--text-secondary)]">
                 {lang === 'ar'
-                  ? 'لم يتم العثور على مطابقة تامة. راجع الترانيم المشابهة أدناه أو جرب البحث الصوتي باللحن.'
-                  : 'No exact match found. Check similar hymns below or try identifying the melody via microphone.'}
+                  ? 'لم يتم العثور على مطابقة تامة. راجع الترانيم المشابهة أدناه أو جرب كلمات بحث أخرى.'
+                  : 'No exact match found. Check similar hymns below or try different search terms.'}
               </p>
             </div>
           ) : (
@@ -1040,9 +649,6 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                           {isLocal ? t.universalSearch.localOrigin : t.universalSearch.onlineOrigin} ·{' '}
                           {item.providerName} · {item.language.toUpperCase()}
                           {typeof item.confidencePct === 'number' ? ` · ${item.confidencePct}%` : ''}
-                          {item.audioTracks && item.audioTracks.length > 0
-                            ? ` · ♪ ${item.audioTracks.length}`
-                            : ''}
                         </div>
                       </button>
                       <div className="flex items-center gap-1 shrink-0">
@@ -1164,7 +770,6 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                     <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{sim.title}</div>
                     <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
                       {sim.category} · {sim.language.toUpperCase()}
-                      {sim.audioTracks && sim.audioTracks.length > 0 ? ' · ♪ Audio' : ''}
                     </div>
                   </button>
                 ))}
@@ -1173,13 +778,13 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
           )}
         </section>
 
-        {/* Right: Retrieved Lyrics Preview, Audio Playback & Actions */}
+        {/* Right: Retrieved Lyrics Preview & Actions */}
         <section className="lg:col-span-6 studio-surface rounded-2xl p-5 space-y-4">
           {!selectedItem ? (
             <div className="py-16 text-center text-xs text-[var(--text-secondary)]">
               {lang === 'ar'
-                ? 'اختر ترنيمة من النتائج للاستماع إليها ومراجعة كلماتها أو عرضها على الشاشة.'
-                : 'Select a result on the left to listen to its audio, inspect verses/choruses, or present.'}
+                ? 'اختر ترنيمة من النتائج لمراجعة كلماتها أو عرضها على الشاشة.'
+                : 'Select a result on the left to inspect verses/choruses or present.'}
             </div>
           ) : (
             <>
@@ -1248,46 +853,6 @@ export const UniversalHymnFinderView: React.FC<UniversalHymnFinderViewProps> = (
                   )}
                 </div>
               </div>
-
-              {/* Embedded Hymn Audio Player */}
-              {selectedItem.audioTracks && selectedItem.audioTracks.length > 0 && (
-                <div className="p-3.5 studio-well rounded-xl space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-ink)]">
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>{t.universalSearch.audioPlayerTitle}</span>
-                    </span>
-                    {selectedItem.audioTracks.length > 1 ? (
-                      <select
-                        value={activeAudioTrackUrl || ''}
-                        onChange={(e) => setActiveAudioTrackUrl(e.target.value)}
-                        aria-label={t.universalSearch.audioPlayerTitle}
-                        className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg px-2 py-1 text-[11px] text-[var(--text-primary)]"
-                      >
-                        {selectedItem.audioTracks.map((tr: HymnAudioTrack) => (
-                          <option key={tr.id} value={tr.stream_url}>
-                            {tr.title} ({Math.round(tr.duration_ms / 1000)}s)
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                        {selectedItem.audioTracks[0].title} ·{' '}
-                        {Math.round(selectedItem.audioTracks[0].duration_ms / 1000)}s
-                      </span>
-                    )}
-                  </div>
-                  {activeAudioTrackUrl && (
-                    <audio
-                      key={activeAudioTrackUrl}
-                      controls
-                      preload="metadata"
-                      src={activeAudioTrackUrl}
-                      className="w-full h-9"
-                    />
-                  )}
-                </div>
-              )}
 
               {selectedItem.slides && selectedItem.slides.length > 0 ? (
                 <div className="space-y-3 max-h-[400px] overflow-y-auto pe-1">

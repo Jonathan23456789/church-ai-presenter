@@ -25,7 +25,6 @@ import {
   getMediaStorageStats,
   ingestUploadedMediaFile,
   listFolders,
-  listHymnLibraryAudioForMediaCenter,
   listMediaItems,
   listPlaylists,
   markMediaOpened,
@@ -440,13 +439,9 @@ test('MediaService full lifecycle: upload PPTX/PNG/SVG/WAV, folders, move, metad
     const reloadedWav = getMediaById(wavItem.id);
     assert.equal(reloadedWav?.last_position_sec, 12.5);
 
-    const hymnAudioList = listHymnLibraryAudioForMediaCenter();
     const pl = createPlaylist('قائمة تسبيح Test', 'audio');
     playlistId = pl.id;
     addItemToPlaylist(pl.id, { mediaId: wavItem.id });
-    if (hymnAudioList[0]) {
-      addItemToPlaylist(pl.id, { hymnAudioTrackId: hymnAudioList[0].id });
-    }
     const playlists = listPlaylists();
     const createdPl = playlists.find((p) => p.id === pl.id);
     assert.ok(createdPl && createdPl.items.length >= 1);

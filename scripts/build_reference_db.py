@@ -80,7 +80,7 @@ def get_create_sql(conn: sqlite3.Connection, name: str) -> str:
     return row[0]
 
 
-def verify_source_thresholds(conn: sqlite3.Connection) -> dict[str, int]:
+def verify_source_thresholds(conn: sqlite3.Connection, allow_no_audio: bool = False) -> dict[str, int]:
     ic = conn.execute("PRAGMA integrity_check").fetchall()
     if ic != [("ok",)]:
         raise RuntimeError(f"Source DB integrity_check failed: {ic}")
@@ -110,7 +110,7 @@ def verify_source_thresholds(conn: sqlite3.Connection) -> dict[str, int]:
         raise RuntimeError(
             f"Refusing to build reference DB from incomplete verses: total={verses_total}, SVD={svd}, WEB={web}"
         )
-    if hymns < 22 or slides < 65 or tracks < 22:
+    if hymns < 22 or slides < 65 or (not allow_no_audio and tracks < 22):
         raise RuntimeError(
             f"Refusing to build reference DB from incomplete hymns/audio: hymns={hymns}, slides={slides}, tracks={tracks}"
         )
@@ -180,7 +180,9 @@ def copy_table_data(
     return len(rows)
 
 
-def build_reference_db(source_path: Path, output_path: Path, manifest_path: Path) -> None:
+def build_reference_db(
+    source_path: Path, output_path: Path, manifest_path: Path, allow_no_audio: bool = False
+) -> None:
     if not source_path.is_file():
         raise FileNotFoundError(f"Source database not found: {source_path}")
 
@@ -202,8 +204,8 @@ def build_reference_db(source_path: Path, output_path: Path, manifest_path: Path
         dst = sqlite3.connect(str(staged_out))
 
         try:
-            verify_source_thresholds(src)
-            audio_manifest = verify_and_manifest_audio(src)
+            verify_source_thresholds(src, allow_no_audio=allow_no_audio)
+            audio_manifest = [] if allow_no_audio else verify_and_manifest_audio(src)
 
             dst.execute("PRAGMA journal_mode = DELETE;")
             dst.execute("PRAGMA foreign_keys = OFF;")
@@ -374,6 +376,7 @@ def build_reference_db(source_path: Path, output_path: Path, manifest_path: Path
                 "web_verses": web_count,
             },
             "included_tables": included_tables,
+            "audio_required": not allow_no_audio,
             "audio_files_count": len(audio_manifest),
             "audio_files": audio_manifest,
         }
@@ -389,6 +392,7 @@ def build_reference_db(source_path: Path, output_path: Path, manifest_path: Path
             "bytes": ref_size,
             "manifest": str(manifest_path),
             "counts": manifest["counts"],
+            "audio_required": not allow_no_audio,
             "audio_files_count": len(audio_manifest),
         }, indent=2, ensure_ascii=False))
 
@@ -398,8 +402,9 @@ def main() -> int:
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--allow-no-audio", action="store_true", help="Allow building reference DB without hymn audio tracks.")
     args = parser.parse_args()
-    build_reference_db(args.source.resolve(), args.output.resolve(), args.manifest.resolve())
+    build_reference_db(args.source.resolve(), args.output.resolve(), args.manifest.resolve(), allow_no_audio=args.allow_no_audio)
     return 0
 
 
