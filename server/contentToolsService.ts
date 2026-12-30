@@ -476,11 +476,13 @@ export function detectSubtitleAsrCapabilities(): SubtitleAsrCapabilities {
 }
 
 function formatVttTimestamp(sec: number): string {
-  const s = Math.max(0, sec);
-  const hrs = Math.floor(s / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const rem = s % 60;
-  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${rem.toFixed(3).padStart(6, '0')}`;
+  const safeSec = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const totalMs = Math.round(safeSec * 1000);
+  const hrs = Math.floor(totalMs / 3_600_000);
+  const mins = Math.floor((totalMs % 3_600_000) / 60_000);
+  const secs = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
 function parseVttTimestamp(raw: string): number {

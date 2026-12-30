@@ -61,8 +61,8 @@ import {
   clearSessionCookie,
   createStudioSession,
   getStudioSessionFromRequest,
-  isTrustedBootstrapRequest,
   parseCookies,
+  resolveAutoBootstrapPolicy,
   revokeStudioSessionToken,
   rotateStudioSession,
   sanitizeSessionResponse,
@@ -184,21 +184,27 @@ export function registerStudioRoutes(app: express.Application): void {
       res.json(sanitizeSessionResponse(existing));
       return;
     }
-    if (!isTrustedBootstrapRequest(req, 'api')) {
+    const policy = resolveAutoBootstrapPolicy(req, 'api');
+    if (!policy.allow) {
       res.status(403).json({
         authenticated: false,
         role: 'viewer',
-        error: 'Untrusted origin cannot automatically bootstrap a studio operator session.',
+        error: 'Untrusted origin cannot automatically bootstrap a studio session.',
       });
       return;
     }
     const { rawToken, session } = createStudioSession({
-      role: 'director',
-      actorName: 'Church Studio Operator',
+      role: policy.role,
+      actorName: policy.actorName,
       userAgent: String(req.headers['user-agent'] || ''),
     });
     setSessionCookie(res, rawToken, req);
-    recordStudioAudit(session.role, session.actorName, 'SESSION_ISSUED', 'Automatic server-issued session');
+    recordStudioAudit(
+      session.role,
+      session.actorName,
+      'SESSION_ISSUED',
+      `Automatic server-issued session (${policy.trustTier})`
+    );
     res.json(sanitizeSessionResponse(session));
   });
 

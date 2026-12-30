@@ -68,14 +68,19 @@ const REGISTRY_BY_TOOL = new Map<string, AgentActionRegistryEntry>(
   AGENT_ACTION_REGISTRY.map((entry) => [entry.tool, entry])
 );
 
+const EXCLUDED_ADMIN_TOOLS = new Set<string>([
+  'search_church_members',
+  'add_church_member',
+  'get_attendance_report',
+  'record_attendance',
+]);
+
 const SAFE_AUTO_LOOKUP_TOOLS = new Set<string>([
   'search_bible',
   'search_hymns',
   'search_media',
   'search_unified',
   'get_analytics_report',
-  'search_church_members',
-  'get_attendance_report',
   'check_service_gaps',
   'recall_conversation_memory',
   'translate_text',
@@ -298,6 +303,9 @@ export function buildAuthorizedToolsForRole(
   allowOnlineHymnSearch: boolean
 ): AgentActionRegistryEntry[] {
   return AGENT_ACTION_REGISTRY.filter((entry) => {
+    if (EXCLUDED_ADMIN_TOOLS.has(entry.tool) || entry.operatorCatalogVisible === false) {
+      return false;
+    }
     if (!allowOnlineHymnSearch && (entry.tool === 'search_hymns_online' || entry.tool === 'fetch_online_hymn_lyrics')) {
       return false;
     }
@@ -464,6 +472,14 @@ async function handleCloudToolInvocation(params: {
     resultSummary: execRes.resultSummary,
     error: execRes.error,
     undoId: execRes.undoId,
+    reversible: execRes.reversible,
+    undoStatus: execRes.undoStatus,
+    undoReversibility: execRes.undoReversibility,
+    undoExpiresAt: execRes.undoExpiresAt,
+    undoScopeLabelAr: execRes.undoScopeLabelAr,
+    undoScopeLabelEn: execRes.undoScopeLabelEn,
+    undoUnavailableReasonAr: execRes.undoUnavailableReasonAr,
+    undoUnavailableReasonEn: execRes.undoUnavailableReasonEn,
     executedAt: execRes.executedAt,
     durationMs: execRes.durationMs,
   });

@@ -50,6 +50,7 @@ import {
   updateSubtitleDisplaySettings,
   upsertConnectPublication,
   upsertVerseHighlight,
+  validateRoomSocketParam,
 } from './ecosystemService';
 import { broadcastVisualSync, getProjectorSafeState, getSetting, updateSettings } from './presentationState';
 import { createSlidingWindowRateLimiter } from './mediaImport/safeNetwork';
@@ -92,12 +93,18 @@ function requireOperatorRead(req: express.Request, res: express.Response): boole
     res.status(401).json({ error: 'Valid server-issued studio session required' });
     return false;
   }
+  if (session.role === 'viewer') {
+    res.status(403).json({ error: 'Read-only viewer session cannot access studio controls' });
+    return false;
+  }
   return true;
 }
 
 export interface EcosystemRouteContext {
   getConnectedClientsSummary?: () => { total: number; byRole: Record<string, number>; byRoom: Record<string, number> };
   broadcastRoomState?: (slug: string, payload: unknown) => void;
+  onRoomSyncModeChanged?: (slug: string, syncMode: 'independent' | 'mirror_primary', roomState?: unknown) => void;
+  onRoomDeleted?: (slug: string) => void;
 }
 
 export function registerEcosystemRoutes(app: express.Application, ctx?: EcosystemRouteContext): void {
@@ -381,6 +388,7 @@ export function registerEcosystemRoutes(app: express.Application, ctx?: Ecosyste
     }
     res.setHeader('Content-Type', 'application/x-subrip; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="churchly-media-${id}.srt"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(srt);
   });
 
@@ -428,9 +436,18 @@ export function registerEcosystemRoutes(app: express.Application, ctx?: Ecosyste
   });
 
   app.get('/api/rooms/:slug/state', (req, res) => {
-    const room = getChurchRoomBySlug(String(req.params.slug || ''));
+    const rawSlug = String(req.params.slug || '');
+    const roomCheck = validateRoomSocketParam(rawSlug);
+    if (!roomCheck.ok) {
+      res.status(roomCheck.code === 'ROOM_NOT_FOUND' ? 404 : 400).json({
+        error: roomCheck.reason,
+        code: roomCheck.code,
+      });
+      return;
+    }
+    const room = getChurchRoomBySlug(roomCheck.slug);
     if (!room) {
-      res.status(404).json({ error: 'Room not found' });
+      res.status(404).json({ error: 'Room not found', code: 'ROOM_NOT_FOUND' });
       return;
     }
     recordRoomHeartbeat(room.slug);
@@ -478,6 +495,7 @@ export function registerEcosystemRoutes(app: express.Application, ctx?: Ecosyste
         res.status(404).json({ error: 'Room not found' });
         return;
       }
+      ctx?.onRoomSyncModeChanged?.(updated.slug, updated.sync_mode, updated.state);
       res.json(updated);
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -507,10 +525,15 @@ export function registerEcosystemRoutes(app: express.Application, ctx?: Ecosyste
   app.delete('/api/rooms/:id', (req, res) => {
     if (!requireOperator(req, res, 'switch_scenes')) return;
     try {
-      const deleted = deleteChurchRoom(Number(req.params.id));
+      const targetId = Number(req.params.id);
+      const existing = listChurchRooms().find((r) => r.id === targetId);
+      const deleted = deleteChurchRoom(targetId);
       if (!deleted) {
         res.status(404).json({ error: 'Room not found' });
         return;
+      }
+      if (existing) {
+        ctx?.onRoomDeleted?.(existing.slug);
       }
       res.json({ deleted: true });
     } catch (err) {

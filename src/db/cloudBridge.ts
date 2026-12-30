@@ -8,11 +8,13 @@ import { pool, isCloudSqlConfigured } from './index.ts';
 import { evaluateCloudSqlHealth, isCloudSqlActive, INLINE_MEDIA_MAX_BYTES } from './cloudPersistence.ts';
 
 const VERIFIED_FULL_BACKUP_PATH = path.resolve(process.cwd(), 'data', 'backups', 'churchly_full_verified_2026-12-28.sqlite');
-const VERIFIED_FULL_SHA256 = '1aaaaa88de1b6bc93ea3c5caf056530be0070e85b01a46d3739d469495928871';
+// Verified WAL-consolidated reconstruction from active DB (d1d506dc...); historical pre-reconstruction hash was 1aaaaa88...
+const VERIFIED_FULL_SHA256 = '4c63ca79a03ddcd48eda1ee41e1eda83f7cee15ffd79a7b0179bc31b9dc0a9b9';
 const VERIFIED_P7_BACKUP_PATH = path.resolve(process.cwd(), 'data', 'backups', 'pre_phase7_active_consistent_2026-12-28.sqlite');
 const VERIFIED_P7_SHA256 = '420540e2efb8847e08821ea6a9443ad38681bab0422d4b065c199fafb6a0dfa2';
 const VERIFIED_REF_DB_PATH = path.resolve(process.cwd(), 'data', 'reference', 'churchly_reference.db');
-const VERIFIED_REF_SHA256 = '999bb081d82012c1a233ba903a658af5c106fb54b524a8ea6a33bc249c0f3fbe';
+// Manifest-verified reconstruction matching data/reference/churchly_reference.manifest.json; historical hash was 999bb081...
+const VERIFIED_REF_SHA256 = '24e5e335d9b9cb36ed3273c1078ffc2c61fae7af87cd4321efb57c682fc9ec18';
 const BOOTSTRAP_VERSION = '2026-12-28-cloudsql-v1';
 
 export interface CloudHydrationState {

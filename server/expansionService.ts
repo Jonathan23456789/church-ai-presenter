@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { getDb, getDbPath, replaceDatabaseFile } from './db';
+import { getWorshipSetById, updateWorshipSet } from './worshipService';
 import {
   calculateTotalDurationSec,
   convertSectionsToPlaylistCues,
@@ -30,12 +31,19 @@ import type {
   ServicePlanStatus,
   ServicePlanV2,
   ServicePlaylistItem,
+  WorshipSet,
 } from '../src/shared/types';
 
-const BACKUPS_DIR = path.resolve(process.cwd(), 'data', 'backups');
+export function getBackupsDir(): string {
+  const override = String(process.env.CHURCHLY_BACKUPS_DIR || '').trim();
+  if (override) {
+    return path.resolve(override);
+  }
+  return path.resolve(process.cwd(), 'data', 'backups');
+}
 
 export function ensureBackupsDir(): void {
-  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  fs.mkdirSync(getBackupsDir(), { recursive: true });
 }
 
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -250,7 +258,95 @@ export function duplicateServicePlanV2(planId: number, asTemplate = false): Serv
 export function deleteServicePlanV2(planId: number): void {
   const db = getDb();
   db.prepare('UPDATE calendar_events SET service_plan_id = NULL WHERE service_plan_id = ?').run(planId);
+  db.prepare('UPDATE worship_sets SET service_plan_id = NULL WHERE service_plan_id = ?').run(planId);
   db.prepare('DELETE FROM service_plans WHERE id = ?').run(planId);
+}
+
+export function attachWorshipSetToServicePlan(
+  setId: number,
+  planId: number,
+  options?: { mode?: 'replace_worship' | 'append' }
+): {
+  plan: ServicePlanV2;
+  worshipSet: WorshipSet;
+  addedSections: number;
+  skippedMissingHymns: number;
+} {
+  const worshipSet = getWorshipSetById(setId);
+  if (!worshipSet) {
+    throw new Error('Worship set not found');
+  }
+  const plan = getServicePlanV2(planId);
+  if (!plan) {
+    throw new Error('Service plan not found');
+  }
+
+  const availableItems = worshipSet.items.filter((it) => it.is_available !== false);
+  const skippedMissingHymns = worshipSet.items.length - availableItems.length;
+  if (availableItems.length === 0) {
+    throw new Error('Worship set has no available hymns to attach');
+  }
+
+  const newSections: ServicePlanSection[] = availableItems.map((it, idx) => ({
+    id: `sec-ws-${worshipSet.id}-${it.hymn_id}-${idx}`,
+    sectionType: 'hymns',
+    title: it.hymn_title,
+    subtitle: `${worshipSet.name} · #${idx + 1}${it.target_bpm > 0 ? ` · ${it.target_bpm} BPM` : ''}`,
+    durationSec: 240,
+    cueKind: 'stage',
+    cueNote: it.notes || undefined,
+    notes: it.notes || undefined,
+    worshipSetId: worshipSet.id,
+    worshipSetName: worshipSet.name,
+    cue: {
+      itemType: 'hymn',
+      title: it.hymn_title,
+      subtitle: `${worshipSet.name} · #${idx + 1}${it.target_bpm > 0 ? ` · ${it.target_bpm} BPM` : ''}`,
+      hymnId: it.hymn_id,
+      worshipSetId: worshipSet.id,
+      worshipSetName: worshipSet.name,
+      cueKind: 'stage',
+      cueNote: it.notes || undefined,
+    },
+  }));
+
+  const mode = options?.mode || 'replace_worship';
+  let mergedSections: ServicePlanSection[];
+  if (mode === 'replace_worship') {
+    const firstWorshipIdx = plan.sections.findIndex(
+      (s) => s.worshipSetId === worshipSet.id || (s.sectionType === 'hymns' && !s.cue)
+    );
+    const filtered = plan.sections.filter(
+      (s) => s.worshipSetId !== worshipSet.id && !(s.sectionType === 'hymns' && !s.cue && !s.notes?.trim())
+    );
+    const insertAt = firstWorshipIdx >= 0 ? Math.min(firstWorshipIdx, filtered.length) : filtered.length;
+    mergedSections = [
+      ...filtered.slice(0, insertAt),
+      ...newSections,
+      ...filtered.slice(insertAt),
+    ];
+  } else {
+    mergedSections = [...plan.sections, ...newSections];
+  }
+
+  const updatedSet = updateWorshipSet(worshipSet.id, { servicePlanId: plan.id });
+  const savedPlan = saveServicePlanV2({
+    id: plan.id,
+    name: plan.name,
+    theme_topic: plan.theme_topic,
+    notes: plan.notes,
+    status: plan.status,
+    is_template: plan.is_template,
+    scheduled_date: plan.scheduled_date,
+    sections: mergedSections,
+  });
+
+  return {
+    plan: savedPlan,
+    worshipSet: updatedSet,
+    addedSections: newSections.length,
+    skippedMissingHymns,
+  };
 }
 
 export function exportServicePlanAsText(planId: number): string {
@@ -1101,7 +1197,7 @@ export function createBackupSnapshot(backupType: 'manual' | 'auto' | 'pre_restor
   const jsonText = JSON.stringify(bundle, null, 2);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const filename = `churchly_${backupType}_${stamp}.churchly.json`;
-  const targetPath = path.join(BACKUPS_DIR, filename);
+  const targetPath = path.join(getBackupsDir(), filename);
   fs.writeFileSync(targetPath, jsonText, 'utf8');
   const sizeBytes = fs.statSync(targetPath).size;
 
@@ -1152,8 +1248,9 @@ export function getBackupSnapshotFilePath(filename: string): string | null {
   ensureBackupsDir();
   const clean = path.basename(filename || '');
   if (!clean || clean !== filename) return null;
-  const abs = path.resolve(BACKUPS_DIR, clean);
-  if (!abs.startsWith(BACKUPS_DIR + path.sep)) return null;
+  const backupsDir = getBackupsDir();
+  const abs = path.resolve(backupsDir, clean);
+  if (!abs.startsWith(backupsDir + path.sep)) return null;
   return fs.existsSync(abs) ? abs : null;
 }
 
@@ -1161,8 +1258,9 @@ export function deleteBackupSnapshot(filename: string): boolean {
   ensureBackupsDir();
   const clean = path.basename(filename || '');
   if (!clean || clean !== filename) return false;
-  const abs = path.resolve(BACKUPS_DIR, clean);
-  if (!abs.startsWith(BACKUPS_DIR + path.sep)) return false;
+  const backupsDir = getBackupsDir();
+  const abs = path.resolve(backupsDir, clean);
+  if (!abs.startsWith(backupsDir + path.sep)) return false;
   let removed = false;
   if (fs.existsSync(abs)) {
     fs.unlinkSync(abs);

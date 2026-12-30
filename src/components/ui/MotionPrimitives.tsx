@@ -122,6 +122,11 @@ interface AnimatedModalProps {
   children: React.ReactNode;
 }
 
+const openModalStack: symbol[] = [];
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export const AnimatedModal: React.FC<AnimatedModalProps> = ({
   open,
   onClose,
@@ -130,26 +135,91 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
   alignTop = false,
   children,
 }) => {
+  const prefersReduced = useReducedMotion();
+  const dialogPanelRef = useRef<HTMLDivElement | null>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+    const modalToken = Symbol('animated-modal');
+    openModalStack.push(modalToken);
+    previousActiveRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const focusTimer = window.setTimeout(() => {
+      if (openModalStack[openModalStack.length - 1] !== modalToken) return;
+      const panel = dialogPanelRef.current;
+      if (!panel) return;
+      if (panel.contains(document.activeElement)) return;
+      const firstFocusable = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (firstFocusable) {
+        firstFocusable.focus({ preventScroll: true });
+      } else {
+        panel.focus({ preventScroll: true });
+      }
+    }, 0);
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (openModalStack[openModalStack.length - 1] !== modalToken) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const panel = dialogPanelRef.current;
+        if (!panel) return;
+        const focusables = Array.from(
+          panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panel.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || !panel.contains(active) || active === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (!active || !panel.contains(active) || active === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       }
     };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      const idx = openModalStack.lastIndexOf(modalToken);
+      if (idx !== -1) openModalStack.splice(idx, 1);
+      const prev = previousActiveRef.current;
+      previousActiveRef.current = null;
+      if (prev && prev.isConnected && typeof prev.focus === 'function') {
+        window.setTimeout(() => {
+          if (prev.isConnected) prev.focus({ preventScroll: true });
+        }, 0);
+      }
+    };
+  }, [open]);
 
   return (
     <AnimatePresence>
       {open && (
         <motion.div
-          initial={{ opacity: 0 }}
+          initial={prefersReduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16, ease: EDITORIAL_EASE }}
+          exit={prefersReduced ? { opacity: 0 } : { opacity: 0 }}
+          transition={{ duration: prefersReduced ? 0 : 0.16, ease: EDITORIAL_EASE }}
           onClick={onClose}
           role="dialog"
           aria-modal="true"
@@ -159,12 +229,14 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
           }`}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.975, y: 6 }}
+            ref={dialogPanelRef}
+            tabIndex={-1}
+            initial={prefersReduced ? false : { opacity: 0, scale: 0.975, y: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98, y: 4 }}
-            transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
+            exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: 4 }}
+            transition={{ duration: prefersReduced ? 0 : 0.18, ease: EDITORIAL_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full ${maxWidthClass} bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] overflow-hidden`}
+            className={`w-full ${maxWidthClass} bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] overflow-hidden focus:outline-none`}
           >
             {children}
           </motion.div>
@@ -324,15 +396,18 @@ export const PrevNextPager: React.FC<PrevNextPagerProps> = ({
   );
 };
 
-export const LiveBeacon: React.FC<{ active?: boolean }> = ({ active = true }) => (
-  <span className="relative inline-flex w-2 h-2 shrink-0" aria-hidden="true">
-    {active && (
-      <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75 animate-ping" />
-    )}
-    <span
-      className={`relative inline-flex rounded-full h-2 w-2 ${
-        active ? 'bg-[var(--semantic-live)]' : 'bg-[var(--text-muted)]'
-      }`}
-    />
-  </span>
-);
+export const LiveBeacon: React.FC<{ active?: boolean }> = ({ active = true }) => {
+  const prefersReduced = useReducedMotion();
+  return (
+    <span className="relative inline-flex w-2 h-2 shrink-0" aria-hidden="true">
+      {active && !prefersReduced && (
+        <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75 animate-ping motion-reduce:hidden" />
+      )}
+      <span
+        className={`relative inline-flex rounded-full h-2 w-2 ${
+          active ? 'bg-[var(--semantic-live)]' : 'bg-[var(--text-muted)]'
+        }`}
+      />
+    </span>
+  );
+};

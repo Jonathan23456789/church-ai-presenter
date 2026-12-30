@@ -145,11 +145,11 @@
   }
 
   html[dir="rtl"] body {
-    font-family: 'IBM Plex Sans Arabic', 'Cairo', 'Segoe UI', 'Tahoma', system-ui, sans-serif;
+    font-family: 'IBM Plex Sans Arabic', 'Cairo', 'Noto Sans Arabic', 'Segoe UI', 'Tahoma', system-ui, sans-serif;
   }
 
   html[dir="ltr"] body {
-    font-family: 'Plus Jakarta Sans', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Noto Sans', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   }
 
   html[dir="ltr"] h1,
@@ -197,16 +197,16 @@
 }
 
 .font-scripture-ar {
-  font-family: 'Amiri', 'Traditional Arabic', Georgia, 'Times New Roman', serif;
+  font-family: 'Amiri', 'Noto Naskh Arabic', 'Traditional Arabic', Georgia, 'Times New Roman', serif;
   line-height: 1.9;
 }
 
 .font-ui-ar {
-  font-family: 'IBM Plex Sans Arabic', 'Cairo', 'Segoe UI', 'Tahoma', system-ui, sans-serif;
+  font-family: 'IBM Plex Sans Arabic', 'Cairo', 'Noto Sans Arabic', 'Segoe UI', 'Tahoma', system-ui, sans-serif;
 }
 
 .font-mono-tabular {
-  font-family: 'IBM Plex Mono', 'Cascadia Mono', 'SFMono-Regular', ui-monospace, monospace;
+  font-family: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', 'SFMono-Regular', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
 

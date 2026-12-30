@@ -230,6 +230,14 @@ test('analyzeMediaUrl rejects YouTube channels honestly and persists playback me
     assert.equal(restored.last_error_json, '');
 
     // Live HTTP /api/media/:id/playback-status round-trip using a live-uploaded SVG asset
+    const sessRes = await fetch(`${BASE_URL}/api/studio/session`, {
+      headers: { Accept: 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+    });
+    assert.equal(sessRes.status, 200);
+    const cookie = (sessRes.headers.getSetCookie?.() || [])[0]?.split(';')[0] || '';
+    const { csrfToken } = (await sessRes.json()) as { csrfToken: string };
+    const authHeaders = { Cookie: cookie, 'x-studio-csrf': csrfToken };
+
     const form = new FormData();
     form.append(
       'files',
@@ -238,14 +246,14 @@ test('analyzeMediaUrl rejects YouTube channels honestly and persists playback me
       }),
       'playback_status_test.svg'
     );
-    const upRes = await fetch(`${BASE_URL}/api/media/upload`, { method: 'POST', body: form });
+    const upRes = await fetch(`${BASE_URL}/api/media/upload`, { method: 'POST', headers: authHeaders, body: form });
     assert.equal(upRes.status, 201);
     const upJson = (await upRes.json()) as { uploaded: Array<{ id: number }> };
     const liveId = upJson.uploaded[0].id;
     try {
       const statusRes = await fetch(`${BASE_URL}/api/media/${liveId}/playback-status`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           compatibilityStatus: 'RESTRICTED',
           error: { code: 'PROVIDER_RESTRICTED', providerCode: 403 },
@@ -259,7 +267,8 @@ test('analyzeMediaUrl rejects YouTube channels honestly and persists playback me
       assert.equal(fetched.compatibility_status, 'RESTRICTED');
       assert.ok(fetched.last_error_json?.includes('PROVIDER_RESTRICTED'));
     } finally {
-      await fetch(`${BASE_URL}/api/media/${liveId}`, { method: 'DELETE' });
+      await fetch(`${BASE_URL}/api/media/${liveId}`, { method: 'DELETE', headers: authHeaders });
+      await fetch(`${BASE_URL}/api/studio/session/revoke`, { method: 'POST', headers: authHeaders });
     }
   } finally {
     deleteMediaItem(id);

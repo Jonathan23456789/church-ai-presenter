@@ -20,6 +20,7 @@ import { PptxSlideRenderer } from './PptxSlideRenderer';
 import { PdfCanvasPage } from './PdfCanvasPage';
 import { OfficialEmbedPlayer } from './OfficialEmbedPlayer';
 import { formatDurationClock, sanitizeExternalHttpUrlForBrowser } from '../../shared/mediaUtils';
+import { useMixerMediaElement } from '../../context/AudioMixerContext';
 import type { MediaItem, UILanguage } from '../../shared/types';
 
 interface ChurchPresentationModalProps {
@@ -57,6 +58,16 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const { attachNow: attachPresentationVideoToMixer } = useMixerMediaElement(
+    'presentation',
+    videoRef,
+    `${activeItem.id}-${activeItem.media_type}-${fadeKey}`
+  );
+  const { attachNow: attachPresentationAudioToMixer } = useMixerMediaElement(
+    'presentation',
+    audioRef,
+    `${activeItem.id}-${activeItem.media_type}-${fadeKey}`
+  );
   const hideTimerRef = useRef<number | null>(null);
 
   const wakeControls = () => {
@@ -285,7 +296,10 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
             playsInline
             onLoadedMetadata={(e) => setMediaDuration(e.currentTarget.duration || 0)}
             onTimeUpdate={(e) => setMediaTime(e.currentTarget.currentTime)}
-            onPlay={() => setMediaPlaying(true)}
+            onPlay={() => {
+              attachPresentationVideoToMixer();
+              setMediaPlaying(true);
+            }}
             onPause={() => setMediaPlaying(false)}
             className="w-full h-full object-contain"
           >
@@ -303,7 +317,10 @@ export const ChurchPresentationModal: React.FC<ChurchPresentationModalProps> = (
               autoPlay
               onLoadedMetadata={(e) => setMediaDuration(e.currentTarget.duration || 0)}
               onTimeUpdate={(e) => setMediaTime(e.currentTarget.currentTime)}
-              onPlay={() => setMediaPlaying(true)}
+              onPlay={() => {
+                attachPresentationAudioToMixer();
+                setMediaPlaying(true);
+              }}
               onPause={() => setMediaPlaying(false)}
             />
             <div className="w-48 h-48 rounded-2xl overflow-hidden bg-[#14171C] border border-white/15 flex items-center justify-center shadow-2xl">

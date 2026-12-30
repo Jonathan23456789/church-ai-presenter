@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "built_at": "2026-12-28T12:06:19.209789+00:00",
+  "built_at": "2026-12-29T14:24:12.608945+00:00",
   "reference_db_path": "data/reference/churchly_reference.db",
-  "reference_db_sha256": "999bb081d82012c1a233ba903a658af5c106fb54b524a8ea6a33bc249c0f3fbe",
-  "reference_db_bytes": 40148992,
+  "reference_db_sha256": "24e5e335d9b9cb36ed3273c1078ffc2c61fae7af87cd4321efb57c682fc9ec18",
+  "reference_db_bytes": 40144896,
   "journal_mode": "delete",
-  "source_db_sha256": "1aaaaa88de1b6bc93ea3c5caf056530be0070e85b01a46d3739d469495928871",
-  "source_db_bytes": 42610688,
+  "source_db_sha256": "4c63ca79a03ddcd48eda1ee41e1eda83f7cee15ffd79a7b0179bc31b9dc0a9b9",
+  "source_db_bytes": 40833024,
   "counts": {
     "translations": 2,
     "books": 66,

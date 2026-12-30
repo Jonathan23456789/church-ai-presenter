@@ -23,6 +23,7 @@ import { PdfWorkspaceModal } from './PdfWorkspaceModal';
 import { OfficialEmbedPlayer, type OfficialEmbedPlayerHandle } from './OfficialEmbedPlayer';
 import { ChurchlyVideoControls } from './ChurchlyVideoControls';
 import { compatibilityBadgeMeta, getProviderCapabilities } from '../../shared/playbackEngine';
+import { useMixerMediaElement } from '../../context/AudioMixerContext';
 import type { MediaItem, MediaPlaybackTelemetry, ServicePlaylistItem, UILanguage } from '../../shared/types';
 
 interface UniversalMediaViewerProps {
@@ -57,6 +58,9 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
   const compatBadge = compatibilityBadgeMeta(item.compatibility_status, lang);
   const embedRef = useRef<OfficialEmbedPlayerHandle | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const { attachNow: attachViewerVideoToMixer } = useMixerMediaElement('media', videoRef, `${item.id}-${viewerKind}`);
+  const { attachNow: attachViewerAudioToMixer } = useMixerMediaElement('media', audioRef, `${item.id}-${viewerKind}`);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -401,6 +405,7 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
                 }}
                 onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                 onPlay={() => {
+                  attachViewerVideoToMixer();
                   setIsPlaying(true);
                   setIsBuffering(false);
                 }}
@@ -507,7 +512,13 @@ export const UniversalMediaViewer: React.FC<UniversalMediaViewerProps> = ({
               <h3 className="text-lg font-bold text-white">{item.title}</h3>
               {item.artist && <p className="text-xs text-slate-300">{item.artist}</p>}
             </div>
-            <audio src={item.stream_url} controls className="w-full" />
+            <audio
+              ref={audioRef}
+              src={item.stream_url}
+              controls
+              onPlay={attachViewerAudioToMixer}
+              className="w-full"
+            />
           </div>
         )}
 

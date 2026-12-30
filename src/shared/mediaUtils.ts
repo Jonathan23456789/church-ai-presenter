@@ -193,6 +193,190 @@ export function convertSrtToVtt(srtText: string): string {
   return `WEBVTT\n\n${converted}\n`;
 }
 
+export interface ParsedSubtitleCue {
+  id: number;
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+/**
+ * Sanitize subtitle cue text to neutralize HTML/script payloads while preserving
+ * Arabic/English UTF-8 text and safe multiline breaks.
+ */
+export function sanitizeSubtitleText(raw: string): string {
+  const normalized = String(raw || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+
+  const stripped = normalized
+    .replace(/<(script|style|iframe|object|embed|applet)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|applet)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+
+  return stripped
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trim();
+}
+
+/**
+ * Format seconds as HH:MM:SS,mmm (SRT) or HH:MM:SS.mmm (VTT) using totalMs rounding
+ * so fractional milliseconds carry cleanly into seconds/minutes/hours.
+ */
+export function formatSubtitleTimestamp(sec: number, separator: ',' | '.' = ','): string {
+  const safeSec = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const totalMs = Math.round(safeSec * 1000);
+  const h = Math.floor(totalMs / 3_600_000);
+  const m = Math.floor((totalMs % 3_600_000) / 60_000);
+  const s = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}${separator}${String(ms).padStart(3, '0')}`;
+}
+
+export function parseSubtitleTimestamp(raw: string): number | null {
+  const clean = String(raw || '').trim();
+  const match = clean.match(/^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/);
+  if (!match) return null;
+  const h = match[1] !== undefined ? Number(match[1]) : 0;
+  const m = Number(match[2]);
+  const s = Number(match[3]);
+  const msRaw = match[4] ? match[4].padEnd(3, '0') : '0';
+  const ms = Number(msRaw);
+  if (
+    !Number.isFinite(h) ||
+    !Number.isFinite(m) ||
+    !Number.isFinite(s) ||
+    !Number.isFinite(ms) ||
+    h < 0 ||
+    m < 0 ||
+    m >= 60 ||
+    s < 0 ||
+    s >= 60
+  ) {
+    return null;
+  }
+  return Number((h * 3600 + m * 60 + s + ms / 1000).toFixed(3));
+}
+
+export function parseSubtitleCues(rawText: string): ParsedSubtitleCue[] {
+  const normalized = String(rawText || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim();
+  if (!normalized) return [];
+
+  const blocks = normalized.split(/\n{2,}/);
+  const cues: ParsedSubtitleCue[] = [];
+  for (const block of blocks) {
+    const lines = block
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .filter((l) => l.trim().length > 0);
+    if (lines.length === 0) continue;
+    const head = lines[0].trim();
+    if (/^(WEBVTT|NOTE|STYLE|REGION)\b/i.test(head) && !lines.some((l) => l.includes('-->'))) {
+      continue;
+    }
+    const tsIdx = lines.findIndex((l) => l.includes('-->'));
+    if (tsIdx === -1) continue;
+    const arrowParts = lines[tsIdx].split('-->');
+    if (arrowParts.length < 2) continue;
+    const startRaw = arrowParts[0].trim().split(/\s+/)[0];
+    const endRaw = arrowParts[1].trim().split(/\s+/)[0];
+    const startSec = parseSubtitleTimestamp(startRaw);
+    const endSec = parseSubtitleTimestamp(endRaw);
+    if (startSec === null || endSec === null || endSec <= startSec) continue;
+    const text = sanitizeSubtitleText(lines.slice(tsIdx + 1).join('\n'));
+    if (!text) continue;
+    cues.push({
+      id: cues.length + 1,
+      startSec,
+      endSec,
+      text,
+    });
+  }
+  return cues;
+}
+
+export function buildSrtFromCues(cues: ParsedSubtitleCue[]): string {
+  const valid = cues
+    .map((c) => ({
+      startSec: Number.isFinite(c.startSec) ? Math.max(0, c.startSec) : -1,
+      endSec: Number.isFinite(c.endSec) ? Math.max(0, c.endSec) : -1,
+      text: sanitizeSubtitleText(c.text),
+    }))
+    .filter((c) => c.startSec >= 0 && c.endSec > c.startSec && c.text.length > 0);
+  if (valid.length === 0) return '';
+  return valid
+    .map(
+      (c, idx) =>
+        `${idx + 1}\n${formatSubtitleTimestamp(c.startSec, ',')} --> ${formatSubtitleTimestamp(c.endSec, ',')}\n${c.text}\n`
+    )
+    .join('\n');
+}
+
+export function buildVttFromCues(cues: ParsedSubtitleCue[]): string {
+  const valid = cues
+    .map((c) => ({
+      startSec: Number.isFinite(c.startSec) ? Math.max(0, c.startSec) : -1,
+      endSec: Number.isFinite(c.endSec) ? Math.max(0, c.endSec) : -1,
+      text: sanitizeSubtitleText(c.text),
+    }))
+    .filter((c) => c.startSec >= 0 && c.endSec > c.startSec && c.text.length > 0);
+  if (valid.length === 0) return '';
+  const body = valid
+    .map(
+      (c, idx) =>
+        `${idx + 1}\n${formatSubtitleTimestamp(c.startSec, '.')} --> ${formatSubtitleTimestamp(c.endSec, '.')}\n${c.text}\n`
+    )
+    .join('\n');
+  return `WEBVTT\n\n${body}`;
+}
+
+export function validateAndNormalizeVtt(rawText: string): {
+  valid: boolean;
+  cues: ParsedSubtitleCue[];
+  vtt: string;
+  error?: string;
+} {
+  const trimmed = String(rawText || '').replace(/^\uFEFF/, '').trim();
+  if (!trimmed) {
+    return { valid: false, cues: [], vtt: '', error: 'Empty subtitle file' };
+  }
+  const cues = parseSubtitleCues(trimmed);
+  if (cues.length === 0) {
+    return { valid: false, cues: [], vtt: '', error: 'No valid subtitle cues found' };
+  }
+  const vtt = buildVttFromCues(cues);
+  return { valid: true, cues, vtt };
+}
+
+export function buildSubtitleFilename(
+  title: string | null | undefined,
+  mediaId: number,
+  ext: 'srt' | 'vtt'
+): string {
+  const safeId = Number.isFinite(mediaId) && mediaId > 0 ? Math.floor(mediaId) : 0;
+  const fallback = `churchly-media-${safeId}.${ext}`;
+  const raw = String(title || '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\.[^.]{1,6}$/i, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60);
+  if (!raw) return fallback;
+  return `${raw}-${safeId}.${ext}`;
+}
+
+
 export function filterMediaItems(items: MediaItem[], filters: MediaSearchFilters, nowMs = Date.now()): MediaItem[] {
   const q = (filters.q || '').trim().toLowerCase();
   let out = items.filter((item) => {

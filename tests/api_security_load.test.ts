@@ -15,13 +15,37 @@ function percentile(sorted: number[], p: number): number {
   return Number(sorted[idx].toFixed(2));
 }
 
+async function bootstrapSession() {
+  const res = await fetch(`${BASE_URL}/api/studio/session`, {
+    headers: { Accept: 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+  });
+  assert.equal(res.status, 200);
+  const cookie = (res.headers.getSetCookie?.() || [])[0]?.split(';')[0] || '';
+  const { csrfToken } = (await res.json()) as { csrfToken: string };
+  return {
+    cookie,
+    authHeaders: { Cookie: cookie, 'x-studio-csrf': csrfToken },
+    jsonHeaders: { Cookie: cookie, 'x-studio-csrf': csrfToken, 'Content-Type': 'application/json' },
+    revoke: () => fetch(`${BASE_URL}/api/studio/session/revoke`, { method: 'POST', headers: { Cookie: cookie, 'x-studio-csrf': csrfToken } }),
+  };
+}
+
 test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration', async (t) => {
+  const session = await bootstrapSession();
+  t.after(async () => { await session.revoke().catch(() => {}); });
+
   await t.test('1. Global security headers & safe structured JSON errors on invalid inputs', async () => {
     const healthRes = await fetch(`${BASE_URL}/api/health`);
     assert.equal(healthRes.status, 200);
     assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(healthRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
     assert.equal(healthRes.headers.get('cross-origin-opener-policy'), 'same-origin');
+
+    // Sensitive PII & backup snapshot reads must fail closed with 401 without session
+    for (const p of ['/api/members', '/api/attendance', '/api/database/stats', '/api/remote/info', '/api/backup/snapshots', '/api/backup/snapshot/nonexistent/download']) {
+      const r = await fetch(`${BASE_URL}${p}`);
+      assert.equal(r.status, 401, `Expected 401 for unauthenticated ${p}, got ${r.status}`);
+    }
 
     // Malformed JSON payload must return 400 JSON without stack trace
     const badJsonRes = await fetch(`${BASE_URL}/api/settings`, {
@@ -50,7 +74,7 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
       `${BASE_URL}/api/media/pptx-asset/..%2F/..%2F/package.json`,
       `${BASE_URL}/api/backup/snapshot/..%2F..%2Fpackage.json/download`,
     ]) {
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: { Cookie: session.cookie } });
       assert.ok(res.status === 400 || res.status === 404, `Expected 400/404 for ${url}, got ${res.status}`);
     }
   });
@@ -59,7 +83,7 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
     // Spoofed PNG containing HTML/script
     const spoofForm = new FormData();
     spoofForm.append('files', new Blob(['<script>alert(1)</script>'], { type: 'image/png' }), 'spoof.png');
-    const spoofRes = await fetch(`${BASE_URL}/api/media/upload`, { method: 'POST', body: spoofForm });
+    const spoofRes = await fetch(`${BASE_URL}/api/media/upload`, { method: 'POST', headers: session.authHeaders, body: spoofForm });
     assert.equal(spoofRes.status, 400);
 
     // SVG with XSS uploaded to Media Center -> sanitized + served with CSP & nosniff
@@ -71,7 +95,7 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
       }),
       'sec_test.svg'
     );
-    const svgRes = await fetch(`${BASE_URL}/api/media/upload`, { method: 'POST', body: svgForm });
+    const svgRes = await fetch(`${BASE_URL}/api/media/upload`, { method: 'POST', headers: session.authHeaders, body: svgForm });
     assert.equal(svgRes.status, 201);
     const svgData = (await svgRes.json()) as { uploaded: Array<{ id: number; stream_url: string }> };
     assert.equal(svgData.uploaded.length, 1);
@@ -85,12 +109,12 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
       const body = await served.text();
       assert.doesNotMatch(body, /<script|onload=/i);
     } finally {
-      await fetch(`${BASE_URL}/api/media/${item.id}`, { method: 'DELETE' });
+      await fetch(`${BASE_URL}/api/media/${item.id}`, { method: 'DELETE', headers: session.authHeaders });
     }
   });
 
   await t.test('4. Mobile Remote HTTP + WebSocket pairing auth & read-only WS role enforcement', async () => {
-    const infoRes = await fetch(`${BASE_URL}/api/remote/info`);
+    const infoRes = await fetch(`${BASE_URL}/api/remote/info`, { headers: { Cookie: session.cookie } });
     assert.equal(infoRes.status, 200);
     const info = (await infoRes.json()) as { pairingCode: string };
     assert.ok(info.pairingCode && info.pairingCode.length >= 4);
@@ -158,20 +182,20 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
   });
 
   await t.test('6. Members, Attendance, Announcements, Templates, Calendar ICS, Backup Export/Validate & Local AI endpoints work end-to-end', async () => {
-    // Members & Attendance reads
-    const membersRes = await fetch(`${BASE_URL}/api/members`);
+    // Members & Attendance reads (authenticated)
+    const membersRes = await fetch(`${BASE_URL}/api/members`, { headers: { Cookie: session.cookie } });
     assert.equal(membersRes.status, 200);
     const members = (await membersRes.json()) as unknown[];
     assert.ok(Array.isArray(members));
 
-    const attRes = await fetch(`${BASE_URL}/api/attendance`);
+    const attRes = await fetch(`${BASE_URL}/api/attendance`, { headers: { Cookie: session.cookie } });
     assert.equal(attRes.status, 200);
     assert.ok(Array.isArray(await attRes.json()));
 
     // Announcements create -> update -> delete
     const createAnn = await fetch(`${BASE_URL}/api/announcements`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: session.jsonHeaders,
       body: JSON.stringify({ title: '__API_TEST_ANN__', body: 'Test body', subtitle: 'Sub' }),
     });
     assert.equal(createAnn.status, 201);
@@ -179,12 +203,12 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
     try {
       const patchAnn = await fetch(`${BASE_URL}/api/announcements/${ann.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: session.jsonHeaders,
         body: JSON.stringify({ title: '__API_TEST_ANN_UPDATED__' }),
       });
       assert.equal(patchAnn.status, 200);
     } finally {
-      await fetch(`${BASE_URL}/api/announcements/${ann.id}`, { method: 'DELETE' });
+      await fetch(`${BASE_URL}/api/announcements/${ann.id}`, { method: 'DELETE', headers: session.authHeaders });
     }
 
     // Templates & Calendar ICS
@@ -197,24 +221,24 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
     assert.match(await icsRes.text(), /BEGIN:VCALENDAR/);
 
     // Portable Backup Export + Validate round-trip
-    const backupRes = await fetch(`${BASE_URL}/api/backup/export`);
+    const backupRes = await fetch(`${BASE_URL}/api/backup/export`, { headers: { Cookie: session.cookie } });
     assert.equal(backupRes.status, 200);
     const backupText = await backupRes.text();
     const valForm = new FormData();
     valForm.append('backup', new Blob([backupText], { type: 'application/json' }), 'test.churchly.json');
-    const valRes = await fetch(`${BASE_URL}/api/backup/validate`, { method: 'POST', body: valForm });
+    const valRes = await fetch(`${BASE_URL}/api/backup/validate`, { method: 'POST', headers: session.authHeaders, body: valForm });
     assert.equal(valRes.status, 200);
     const valJson = (await valRes.json()) as { valid: boolean };
     assert.equal(valJson.valid, true);
 
     // Local AI Engine status + Offline policy
-    const localAiRes = await fetch(`${BASE_URL}/api/ai/local-engine/status?probeOllama=false`);
+    const localAiRes = await fetch(`${BASE_URL}/api/ai/local-engine/status?probeOllama=false`, { headers: { Cookie: session.cookie } });
     assert.equal(localAiRes.status, 200);
     const localAi = (await localAiRes.json()) as { policy: { strictOfflineActive: boolean } };
     assert.equal(typeof localAi.policy.strictOfflineActive, 'boolean');
 
     // Database verify (Python script)
-    const verifyRes = await fetch(`${BASE_URL}/api/database/verify`, { method: 'POST' });
+    const verifyRes = await fetch(`${BASE_URL}/api/database/verify`, { method: 'POST', headers: session.authHeaders });
     assert.equal(verifyRes.status, 200);
     const verifyJson = (await verifyRes.json()) as { verified?: boolean };
     assert.equal(verifyJson.verified, true);
@@ -222,6 +246,7 @@ test('API Security, Input Fuzzing, Auth/WS Hardening & Multi-Module Integration'
 });
 
 test('Controlled HTTP & WebSocket Performance Load Benchmark', async () => {
+  const loadSession = await bootstrapSession();
   const endpoints = [
     '/api/health',
     '/api/database/stats',
@@ -244,7 +269,7 @@ test('Controlled HTTP & WebSocket Performance Load Benchmark', async () => {
         const ep = endpoints[(workerIdx + i) % endpoints.length];
         const s = performance.now();
         try {
-          const r = await fetch(`${BASE_URL}${ep}`);
+          const r = await fetch(`${BASE_URL}${ep}`, { headers: { Cookie: loadSession.cookie } });
           await r.arrayBuffer();
           if (!r.ok) errors += 1;
         } catch {
@@ -254,6 +279,7 @@ test('Controlled HTTP & WebSocket Performance Load Benchmark', async () => {
       }
     })
   );
+  await loadSession.revoke().catch(() => {});
 
   const totalDurationMs = performance.now() - tStart;
   latencies.sort((a, b) => a - b);

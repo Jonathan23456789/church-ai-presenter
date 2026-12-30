@@ -21,7 +21,8 @@ import {
 import { ChordProRenderer } from '../components/hymns/ChordSheetPanel';
 import { SlideCanvas } from '../components/SlideCanvas';
 import { UnifiedDeviceBar } from '../components/UnifiedDeviceBar';
-import { usePresentationSync } from '../hooks/usePresentationSync';
+import { DEFAULT_PRESENTATION_THEME } from '../shared/presentationThemes';
+import { MAIN_SANCTUARY_SLUG, usePresentationSync } from '../hooks/usePresentationSync';
 import { studioFetch } from '../utils/studioApi';
 import {
   computeLiveTimerDisplaySec,
@@ -39,17 +40,43 @@ const DEFAULT_TIMER: StageTimerState = {
   updatedAt: new Date().toISOString(),
 };
 
+function readRawRoomParam(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const sp = new URLSearchParams(window.location.search);
+  return sp.has('room') ? sp.get('room') ?? '' : undefined;
+}
+
 export const StageDisplayPage: React.FC = () => {
   const [stageQrToken] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('qr') || '';
   });
-  const { state, connected, authError, sendWs, refresh } = usePresentationSync(
+  const [roomParam, setRoomParam] = useState<string | undefined>(() => readRawRoomParam());
+
+  useEffect(() => {
+    const onPopState = () => setRoomParam(readRawRoomParam());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const isSecondaryRoom = roomParam !== undefined && roomParam !== MAIN_SANCTUARY_SLUG;
+
+  const {
+    state,
+    roomState,
+    roomInfo,
+    roomStatus,
+    connected,
+    authError,
+    sendWs,
+    refresh,
+  } = usePresentationSync(
     'stage',
     undefined,
     undefined,
     undefined,
-    stageQrToken || undefined
+    stageQrToken || undefined,
+    roomParam
   );
   const [stageMode, setStageMode] = useState<'speaker' | 'musician'>(() => {
     if (typeof window === 'undefined') return 'speaker';
@@ -115,7 +142,10 @@ export const StageDisplayPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (stageQrToken) return;
+    if (stageQrToken || isSecondaryRoom) {
+      setStageAnnouncements([]);
+      return;
+    }
     let active = true;
     const loadStageAlerts = async () => {
       try {
@@ -135,10 +165,14 @@ export const StageDisplayPage: React.FC = () => {
       active = false;
       window.clearInterval(id);
     };
-  }, [stageQrToken]);
+  }, [stageQrToken, isSecondaryRoom]);
 
-  // Validate scoped Stage QR token when present & load private Stage publications
+  // Validate scoped Stage QR token when present & load private Stage publications (Main Sanctuary only)
   useEffect(() => {
+    if (isSecondaryRoom && !stageQrToken) {
+      setStagePublications([]);
+      return;
+    }
     let active = true;
     const checkAndLoad = async () => {
       if (stageQrToken) {
@@ -163,9 +197,24 @@ export const StageDisplayPage: React.FC = () => {
             );
             return;
           }
+          if (valRes.ok && active && roomParam !== undefined) {
+            const valJson = (await valRes.json().catch(() => ({}))) as { roomSlug?: string };
+            if (valJson.roomSlug && valJson.roomSlug !== roomParam) {
+              setQrAuthError(
+                isAr
+                  ? 'رابط المنصة مخصص لغرفة أخرى ولا يمكن استخدامه هنا.'
+                  : 'This Stage QR link is scoped to a different room.'
+              );
+              return;
+            }
+          }
         } catch {
           // ignore transient offline
         }
+      }
+      if (isSecondaryRoom) {
+        setStagePublications([]);
+        return;
       }
       try {
         const headers: Record<string, string> = {};
@@ -190,7 +239,7 @@ export const StageDisplayPage: React.FC = () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [stageQrToken, isAr]);
+  }, [stageQrToken, isSecondaryRoom, roomParam, isAr]);
 
   useEffect(() => {
     if (!notesDirty && state?.stageDisplay) {
@@ -209,6 +258,9 @@ export const StageDisplayPage: React.FC = () => {
   const upcomingSection = sections[currentSectionIndex + 1];
 
   const stageMutate = async (url: string, body?: unknown) => {
+    if (isSecondaryRoom) {
+      throw new Error('Main Sanctuary stage mutations are disabled in secondary room view');
+    }
     if (stageQrToken) {
       const res = await fetch(url, {
         method: 'POST',
@@ -235,12 +287,14 @@ export const StageDisplayPage: React.FC = () => {
     action: 'start' | 'pause' | 'reset' | 'set_duration' | 'set_mode',
     extra?: { durationSec?: number; mode?: 'countdown' | 'countup' }
   ) => {
+    if (isSecondaryRoom) return;
     sendWs('stage:timer', { action, ...extra });
     await stageMutate('/api/stage/timer', { action, ...extra }).catch(() => {});
     refresh();
   };
 
   const handleSaveNotes = async () => {
+    if (isSecondaryRoom) return;
     setSavingNotes(true);
     try {
       await stageMutate('/api/stage/update', { operatorNotes: notesDraft });
@@ -254,23 +308,27 @@ export const StageDisplayPage: React.FC = () => {
   };
 
   const handleSelectSection = async (idx: number) => {
+    if (isSecondaryRoom) return;
     await stageMutate('/api/stage/update', { currentSectionIndex: idx }).catch(() => {});
     refresh();
   };
 
   const handleAcknowledgeHandoff = async () => {
+    if (isSecondaryRoom) return;
     sendWs('stage:handoff_ack');
     await stageMutate('/api/stage/handoff/ack').catch(() => {});
     refresh();
   };
 
   const handleCuePreviewModeChange = async (cuePreviewMode: 'next3words' | 'nextSection') => {
+    if (isSecondaryRoom) return;
     sendWs('stage:musician_cue_mode', { cuePreviewMode });
     await stageMutate('/api/stage/musician/mode', { cuePreviewMode }).catch(() => {});
     refresh();
   };
 
   const handleStepWorshipSet = async (opts: { delta?: number; index?: number }) => {
+    if (isSecondaryRoom) return;
     sendWs('stage:musician_step', opts);
     await stageMutate('/api/stage/musician/step', { ...opts, present: true }).catch(() => {});
     refresh();
@@ -293,8 +351,50 @@ export const StageDisplayPage: React.FC = () => {
     second: '2-digit',
   });
 
+  if (isSecondaryRoom && (roomStatus === 'invalid' || roomStatus === 'not_found')) {
+    return (
+      <div
+        data-testid={roomStatus === 'invalid' ? 'stage-room-invalid' : 'stage-room-not-found'}
+        className="min-h-screen bg-[#202D3A] text-[#F2F7FB] flex items-center justify-center p-6"
+      >
+        <div className="max-w-md w-full rounded-2xl bg-[#263646] border border-[#65D5CB]/25 p-6 text-center space-y-4 shadow-xl">
+          <EyeOff className="w-10 h-10 text-[#F2A65A] mx-auto" />
+          <h1 className="text-lg font-bold">
+            {roomStatus === 'invalid'
+              ? isAr
+                ? 'معرّف الغرفة غير صالح'
+                : 'Invalid Room Parameter'
+              : isAr
+              ? 'الغرفة غير موجودة'
+              : 'Room Not Found'}
+          </h1>
+          <p className="text-sm text-[#BDD0DF] leading-relaxed">
+            {roomStatus === 'invalid'
+              ? isAr
+                ? 'يرجى التحقق من رابط شاشة المنصة. لن يتم الاتصال بالقاعة الرئيسية تلقائياً لحماية عزل الغرف.'
+                : 'Please check the Stage URL parameter. Stage will not fall back to Main Sanctuary to preserve room isolation.'
+              : isAr
+              ? 'لم يتم العثور على هذه الغرفة. لن يتم عرض محتوى القاعة الرئيسية تلقائياً.'
+              : 'This room could not be found. Main Sanctuary content will not be displayed as a fallback.'}
+          </p>
+          {roomParam && (
+            <div className="text-xs font-mono text-[#65D5CB] bg-[#18232E] rounded-lg px-3 py-1.5 border border-[#65D5CB]/20">
+              {roomParam}
+            </div>
+          )}
+          <a
+            href="/stage"
+            className="inline-flex items-center justify-center px-4 min-h-[42px] rounded-xl bg-[#176B87] hover:bg-[#12536C] text-white text-xs font-semibold transition-colors"
+          >
+            {isAr ? 'الانتقال إلى القاعة الرئيسية' : 'Open Main Sanctuary Stage'}
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   const effectiveAuthError =
-    qrAuthError || (stageQrToken && authError ? authError : !state && authError ? authError : null);
+    qrAuthError || (stageQrToken && authError ? authError : !state && !roomState && authError ? authError : null);
 
   if (effectiveAuthError) {
     return (
@@ -315,6 +415,178 @@ export const StageDisplayPage: React.FC = () => {
             {isAr ? 'الانتقال إلى Churchly Connect' : 'Go to Churchly Connect'}
           </a>
         </div>
+      </div>
+    );
+  }
+
+  if (isSecondaryRoom && roomStatus === 'loading' && !roomState && !state) {
+    return (
+      <div
+        data-testid="stage-room-loading"
+        className="min-h-screen bg-[#202D3A] text-[#F2F7FB] flex items-center justify-center p-6"
+      >
+        <div className="max-w-sm w-full rounded-2xl bg-[#263646] border border-[#65D5CB]/25 p-6 text-center space-y-2">
+          <div className="text-sm font-semibold text-[#65D5CB]">
+            {isAr ? 'جاري تحميل الغرفة...' : 'Loading room...'}
+          </div>
+          <div className="text-xs font-mono text-[#BDD0DF]">{roomParam}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isSecondaryRoom && (roomInfo?.syncMode === 'independent' || (!roomInfo?.syncMode && !state))) {
+    const activeRoomSlide = roomState?.slides?.[0];
+    const nextRoomSlide = roomState?.slides?.[1];
+    const isOffline = roomStatus === 'offline';
+
+    return (
+      <div
+        data-testid="stage-independent-room-view"
+        data-room={roomParam}
+        className="min-h-screen bg-[#202D3A] text-[#F2F7FB] flex flex-col"
+      >
+        <header className="px-4 sm:px-6 py-3 border-b border-[rgba(101,213,203,0.18)] bg-[#263646] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <a
+              href="/"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#F2F7FB] hover:border-[#20B8B0] transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{isAr ? 'وحدة التحكم' : 'Console'}</span>
+            </a>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  data-testid="stage-room-independent-badge"
+                  className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[#20B8B0]/18 text-[#65D5CB] border border-[#20B8B0]/40"
+                >
+                  {isAr ? 'غرفة مستقلة' : 'INDEPENDENT ROOM'}
+                </span>
+                <span
+                  className={`text-[11px] font-medium px-2 py-0.5 rounded ${
+                    !isOffline && connected
+                      ? 'bg-[#20B8B0]/20 text-[#65D5CB]'
+                      : 'bg-[#FF7066]/20 text-[#FF7066]'
+                  }`}
+                >
+                  {!isOffline && connected
+                    ? isAr
+                      ? 'متصل'
+                      : 'Synced'
+                    : isAr
+                    ? 'غير متصل — إعادة الاتصال...'
+                    : 'Offline — Reconnecting'}
+                </span>
+              </div>
+              <h1 className="text-sm sm:text-base font-bold text-[#F2F7FB] truncate mt-0.5">
+                {roomInfo?.name || roomParam}
+              </h1>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <UnifiedDeviceBar active={stageMode} lang={lang} roomSlug={roomParam} />
+            <div className="px-3 py-1.5 rounded-lg bg-[#18232E] border border-[rgba(101,213,203,0.22)] font-mono-tabular text-sm sm:text-base font-bold text-[#65D5CB] flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#F2A65A]" />
+              <span>{clockStr}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+              className="px-2.5 py-1.5 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#BDD0DF] hover:text-[#F2F7FB] cursor-pointer"
+            >
+              {isAr ? 'EN' : 'AR'}
+            </button>
+          </div>
+        </header>
+
+        {isOffline && (
+          <div
+            data-testid="stage-room-offline"
+            className="px-4 sm:px-6 py-2.5 bg-[#FF7066]/15 border-b border-[#FF7066]/45 text-xs text-[#F2F7FB] flex items-center justify-between gap-2"
+          >
+            <span>
+              {isAr
+                ? `انقطع الاتصال بالغرفة (${roomParam}) — آخر شريحة مستلمة ليست اتصالاً نشطاً.`
+                : `Disconnected from room (${roomParam}) — any displayed slide is stale until reconnected.`}
+            </span>
+          </div>
+        )}
+
+        <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto flex flex-col gap-5">
+          <section className="bg-[#263646] border border-[rgba(101,213,203,0.18)] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded text-xs font-bold bg-[#20B8B0]/18 text-[#65D5CB] border border-[#20B8B0]/40">
+                  {roomState?.isBlackScreen
+                    ? isAr
+                      ? 'شاشة سوداء'
+                      : 'BLACK SCREEN'
+                    : roomState?.isPresenting
+                    ? isOffline
+                      ? isAr
+                        ? 'آخر شريحة (غير متصل)'
+                        : 'LAST SLIDE (OFFLINE)'
+                      : isAr
+                      ? 'معروض في هذه الغرفة'
+                      : 'LIVE IN ROOM'
+                    : isAr
+                    ? 'وضع الاستعداد'
+                    : 'STANDBY'}
+                </span>
+                <span className="text-xs font-mono text-[#BDD0DF]">{roomParam}</span>
+              </div>
+              <span className="text-[11px] text-[#8CA4B8]">
+                {isAr
+                  ? 'التحكم بالقاعة الرئيسية معطل لضمان العزل التام'
+                  : 'Main Sanctuary controls disabled for room isolation'}
+              </span>
+            </div>
+
+            {activeRoomSlide ? (
+              <div className={`grid grid-cols-1 md:grid-cols-12 gap-4 ${isOffline ? 'opacity-40' : ''}`}>
+                <div className="md:col-span-6">
+                  <SlideCanvas
+                    slide={activeRoomSlide}
+                    theme={DEFAULT_PRESENTATION_THEME}
+                    isPresenting={Boolean(roomState?.isPresenting)}
+                    isBlackScreen={Boolean(roomState?.isBlackScreen)}
+                    isBlankScreen={false}
+                    compact
+                  />
+                </div>
+                <div className="md:col-span-6 bg-[#18232E] border border-[rgba(101,213,203,0.20)] rounded-xl p-4 space-y-2">
+                  <div className="text-xs font-semibold text-[#65D5CB]">
+                    {roomState?.activeTitle || activeRoomSlide.title}
+                  </div>
+                  <div
+                    dir={activeRoomSlide.direction === 'auto' ? undefined : activeRoomSlide.direction}
+                    className="text-lg font-medium text-[#F2F7FB] whitespace-pre-wrap leading-relaxed"
+                  >
+                    {activeRoomSlide.body || activeRoomSlide.title}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-[#18232E] border border-[rgba(101,213,203,0.18)] rounded-xl p-8 text-center text-sm text-[#8CA4B8]">
+                {isAr
+                  ? 'لا يوجد عرض نشط مرسل إلى هذه الغرفة المستقلة حالياً.'
+                  : 'No content has been pushed to this independent room yet.'}
+              </div>
+            )}
+          </section>
+
+          {nextRoomSlide && (
+            <section className="bg-[#263646] border border-[rgba(101,213,203,0.18)] rounded-2xl p-5 space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#65D5CB]">
+                {isAr ? 'الشريحة التالية في الغرفة' : 'NEXT ROOM SLIDE'}
+              </div>
+              <div className="bg-[#18232E] border border-[rgba(101,213,203,0.18)] rounded-xl p-4 text-sm text-[#F2F7FB] whitespace-pre-wrap">
+                {nextRoomSlide.body || nextRoomSlide.title}
+              </div>
+            </section>
+          )}
+        </main>
       </div>
     );
   }
@@ -349,6 +621,14 @@ export const StageDisplayPage: React.FC = () => {
               >
                 {connected ? (isAr ? 'متصل' : 'Synced') : isAr ? 'إعادة الاتصال...' : 'Reconnecting'}
               </span>
+              {isSecondaryRoom && roomInfo?.syncMode === 'mirror_primary' && (
+                <span
+                  data-testid="stage-room-mirror-badge"
+                  className="text-[11px] font-medium px-2 py-0.5 rounded bg-[#F2A65A]/20 text-[#F2A65A] border border-[#F2A65A]/40"
+                >
+                  {isAr ? 'مرآة للقاعة الرئيسية (عرض فقط)' : 'Mirroring Primary (Read-Only)'}
+                </span>
+              )}
             </div>
             <h1 className="text-sm sm:text-base font-bold text-[#F2F7FB] truncate mt-0.5">
               {stageMode === 'musician'
@@ -364,7 +644,7 @@ export const StageDisplayPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <UnifiedDeviceBar active={stageMode} lang={lang} />
+          <UnifiedDeviceBar active={stageMode} lang={lang} roomSlug={isSecondaryRoom ? roomParam : undefined} />
           {/* Speaker | Musician Switcher */}
           <div className="inline-flex items-center p-0.5 rounded-lg bg-[#18232E] border border-[rgba(101,213,203,0.22)]">
             <button
@@ -415,6 +695,17 @@ export const StageDisplayPage: React.FC = () => {
           </button>
         </div>
       </header>
+
+      {isSecondaryRoom && roomStatus === 'offline' && (
+        <div
+          data-testid="stage-room-offline"
+          className="px-4 sm:px-6 py-2.5 bg-[#FF7066]/15 border-b border-[#FF7066]/45 text-xs text-[#F2F7FB]"
+        >
+          {isAr
+            ? `انقطع الاتصال بالغرفة (${roomParam}) — جاري إعادة الاتصال... المحتوى المعروض قد يكون قديماً.`
+            : `Disconnected from room (${roomParam}) — reconnecting... displayed content may be stale.`}
+        </div>
+      )}
 
       {/* Stage-Only Announcements Banner (STRICTLY hidden from /present) */}
       {stageAnnouncements.length > 0 && (
@@ -487,8 +778,9 @@ export const StageDisplayPage: React.FC = () => {
             <button
               type="button"
               data-testid="stage-ack-handoff-btn"
+              disabled={isSecondaryRoom}
               onClick={handleAcknowledgeHandoff}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#20B8B0] text-[#122330] font-bold text-xs hover:brightness-105 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#20B8B0] text-[#122330] font-bold text-xs hover:brightness-105 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               <UserCheck className="w-3.5 h-3.5" />
               <span>{isAr ? 'تأكيد استلام الدور' : 'Acknowledge Handoff'}</span>
@@ -590,9 +882,9 @@ export const StageDisplayPage: React.FC = () => {
                   <button
                     type="button"
                     data-testid="musician-set-prev-btn"
-                    disabled={musicianStage.currentItemIndex <= 0}
+                    disabled={isSecondaryRoom || musicianStage.currentItemIndex <= 0}
                     onClick={() => handleStepWorshipSet({ delta: -1 })}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#2E4154] border border-[rgba(101,213,203,0.2)] text-xs text-[#F2F7FB] disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#2E4154] border border-[rgba(101,213,203,0.2)] text-xs text-[#F2F7FB] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <SkipBack className="w-3.5 h-3.5" />
                     <span>{isAr ? 'الترنيمة السابقة' : 'Prev Song'}</span>
@@ -600,9 +892,9 @@ export const StageDisplayPage: React.FC = () => {
                   <button
                     type="button"
                     data-testid="musician-set-next-btn"
-                    disabled={musicianStage.currentItemIndex >= musicianStage.items.length - 1}
+                    disabled={isSecondaryRoom || musicianStage.currentItemIndex >= musicianStage.items.length - 1}
                     onClick={() => handleStepWorshipSet({ delta: 1 })}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#20B8B0] text-[#122330] font-semibold text-xs disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#20B8B0] text-[#122330] font-semibold text-xs disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <span>{isAr ? 'الترنيمة التالية' : 'Next Song'}</span>
                     <SkipForward className="w-3.5 h-3.5" />
@@ -632,8 +924,9 @@ export const StageDisplayPage: React.FC = () => {
                     <button
                       type="button"
                       data-testid="stage-prev-slide"
+                      disabled={isSecondaryRoom}
                       onClick={() => sendWs('slide:prev')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#F2F7FB] hover:border-[#20B8B0] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#F2F7FB] hover:border-[#20B8B0] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <SkipBack className="w-3.5 h-3.5" />
                       <span>{isAr ? 'شريحة سابقة' : 'Prev Slide'}</span>
@@ -641,8 +934,9 @@ export const StageDisplayPage: React.FC = () => {
                     <button
                       type="button"
                       data-testid="stage-next-slide"
+                      disabled={isSecondaryRoom}
                       onClick={() => sendWs('slide:next')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#20B8B0] text-[#122330] font-semibold text-xs hover:brightness-105 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#20B8B0] text-[#122330] font-semibold text-xs hover:brightness-105 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <span>{isAr ? 'شريحة تالية' : 'Next Slide'}</span>
                       <SkipForward className="w-3.5 h-3.5" />
@@ -732,8 +1026,9 @@ export const StageDisplayPage: React.FC = () => {
                     <button
                       type="button"
                       data-testid="cue-mode-3words"
+                      disabled={isSecondaryRoom}
                       onClick={() => handleCuePreviewModeChange('next3words')}
-                      className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                      className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                         (musicianStage?.cuePreviewMode || 'next3words') === 'next3words'
                           ? 'bg-[#20B8B0] text-[#122330]'
                           : 'text-[#BDD0DF] hover:text-[#F2F7FB]'
@@ -744,8 +1039,9 @@ export const StageDisplayPage: React.FC = () => {
                     <button
                       type="button"
                       data-testid="cue-mode-section"
+                      disabled={isSecondaryRoom}
                       onClick={() => handleCuePreviewModeChange('nextSection')}
-                      className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                      className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                         musicianStage?.cuePreviewMode === 'nextSection'
                           ? 'bg-[#20B8B0] text-[#122330]'
                           : 'text-[#BDD0DF] hover:text-[#F2F7FB]'
@@ -821,8 +1117,9 @@ export const StageDisplayPage: React.FC = () => {
                         <button
                           key={`${item.id}-${idx}`}
                           type="button"
+                          disabled={isSecondaryRoom}
                           onClick={() => handleStepWorshipSet({ index: idx })}
-                          className={`w-full text-start px-3.5 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                          className={`w-full text-start px-3.5 py-2.5 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                             isCur
                               ? 'bg-[#20B8B0]/18 border-[#20B8B0] text-[#F2F7FB]'
                               : isNext
@@ -911,8 +1208,9 @@ export const StageDisplayPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid="stage-prev-slide"
+                  disabled={isSecondaryRoom}
                   onClick={() => sendWs('slide:prev')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#F2F7FB] hover:border-[#20B8B0]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#F2F7FB] hover:border-[#20B8B0] disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <SkipBack className="w-3.5 h-3.5" />
                   <span>{isAr ? 'السابق' : 'Prev'}</span>
@@ -920,8 +1218,9 @@ export const StageDisplayPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid="stage-next-slide"
+                  disabled={isSecondaryRoom}
                   onClick={() => sendWs('slide:next')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#20B8B0] text-[#122330] font-semibold text-xs hover:brightness-105"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#20B8B0] text-[#122330] font-semibold text-xs hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span>{isAr ? 'التالي' : 'Next'}</span>
                   <SkipForward className="w-3.5 h-3.5" />
@@ -1039,12 +1338,13 @@ export const StageDisplayPage: React.FC = () => {
                 )}
                 <button
                   type="button"
+                  disabled={isSecondaryRoom}
                   onClick={() =>
                     sendTimerAction('set_mode', {
                       mode: timer.mode === 'countdown' ? 'countup' : 'countdown',
                     })
                   }
-                  className="px-2.5 py-1 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-[11px] text-[#BDD0DF] hover:text-[#F2F7FB]"
+                  className="px-2.5 py-1 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-[11px] text-[#BDD0DF] hover:text-[#F2F7FB] disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {timer.mode === 'countdown'
                     ? isAr
@@ -1076,8 +1376,9 @@ export const StageDisplayPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid="stage-timer-start"
+                  disabled={isSecondaryRoom}
                   onClick={() => sendTimerAction('start')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#20B8B0] text-[#122330] font-semibold text-xs hover:brightness-105"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#20B8B0] text-[#122330] font-semibold text-xs hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Play className="w-3.5 h-3.5" />
                   <span>{isAr ? 'بدء' : 'Start'}</span>
@@ -1086,8 +1387,9 @@ export const StageDisplayPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid="stage-timer-pause"
+                  disabled={isSecondaryRoom}
                   onClick={() => sendTimerAction('pause')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F2A65A] text-[#122330] font-semibold text-xs hover:brightness-105"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F2A65A] text-[#122330] font-semibold text-xs hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Pause className="w-3.5 h-3.5" />
                   <span>{isAr ? 'إيقاف مؤقت' : 'Pause'}</span>
@@ -1097,8 +1399,9 @@ export const StageDisplayPage: React.FC = () => {
               <button
                 type="button"
                 data-testid="stage-timer-reset"
+                disabled={isSecondaryRoom}
                 onClick={() => sendTimerAction('reset')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#F2F7FB] hover:border-[#20B8B0]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#2E4154] border border-[rgba(101,213,203,0.22)] text-xs text-[#F2F7FB] hover:border-[#20B8B0] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
@@ -1110,8 +1413,9 @@ export const StageDisplayPage: React.FC = () => {
                 <button
                   key={mins}
                   type="button"
+                  disabled={isSecondaryRoom}
                   onClick={() => sendTimerAction('set_duration', { durationSec: mins * 60 })}
-                  className={`px-2.5 py-1 rounded text-[11px] font-mono-tabular border ${
+                  className={`px-2.5 py-1 rounded text-[11px] font-mono-tabular border disabled:opacity-40 disabled:cursor-not-allowed ${
                     timer.durationSec === mins * 60
                       ? 'bg-[#20B8B0]/20 border-[#20B8B0] text-[#65D5CB]'
                       : 'bg-[#18232E] border-[rgba(101,213,203,0.18)] text-[#BDD0DF] hover:text-[#F2F7FB]'
@@ -1140,6 +1444,7 @@ export const StageDisplayPage: React.FC = () => {
 
             <textarea
               data-testid="stage-private-notes-input"
+              disabled={isSecondaryRoom}
               value={notesDraft}
               onChange={(e) => {
                 setNotesDraft(e.target.value);
@@ -1158,7 +1463,7 @@ export const StageDisplayPage: React.FC = () => {
               <button
                 type="button"
                 data-testid="stage-save-notes"
-                disabled={savingNotes || !notesDirty}
+                disabled={isSecondaryRoom || savingNotes || !notesDirty}
                 onClick={handleSaveNotes}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#176B87] text-white font-semibold text-xs hover:bg-[#1D82A4] disabled:opacity-50"
               >
@@ -1219,8 +1524,9 @@ export const StageDisplayPage: React.FC = () => {
                     <button
                       key={`${sec.id}-${idx}`}
                       type="button"
+                      disabled={isSecondaryRoom}
                       onClick={() => handleSelectSection(idx)}
-                      className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl border text-start transition-colors ${
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl border text-start transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                         active
                           ? 'bg-[#20B8B0]/18 border-[#20B8B0] text-[#F2F7FB]'
                           : 'bg-[#18232E] border-[rgba(101,213,203,0.16)] text-[#BDD0DF] hover:border-[#20B8B0]/50'

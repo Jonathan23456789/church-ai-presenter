@@ -138,31 +138,42 @@ test('Boot Protection: detects incomplete stub DB, preserves user data safely, a
   await t.test('4. restoreValidatedBackupBuffer preserves an existing pre-restore.bak on JSON bundle restore', () => {
     const jsonTargetDb = path.join(tmpDir, 'json_target.db');
     const immutablePreBak = `${jsonTargetDb}.pre-restore.bak`;
+    const prevBackupsDir = process.env.CHURCHLY_BACKUPS_DIR;
+    const isolatedBackupsDir = path.join(tmpDir, 'json_backups');
     closeDb();
     delete process.env.CHURCHLY_ENFORCE_BOOT_PROTECTION;
     process.env.CHURCHLY_DB_PATH = jsonTargetDb;
-    getDb();
-    const bundle = exportFullBackupBundle();
-    const bundleBuf = Buffer.from(JSON.stringify(bundle), 'utf8');
+    process.env.CHURCHLY_BACKUPS_DIR = isolatedBackupsDir;
+    try {
+      getDb();
+      const bundle = exportFullBackupBundle();
+      const bundleBuf = Buffer.from(JSON.stringify(bundle), 'utf8');
 
-    const sentinelBakContent = Buffer.from('IMMUTABLE_PRE_RESTORE_SENTINEL_BYTES');
-    fs.writeFileSync(immutablePreBak, sentinelBakContent);
-    const sentinelHash = sha256(immutablePreBak);
+      const sentinelBakContent = Buffer.from('IMMUTABLE_PRE_RESTORE_SENTINEL_BYTES');
+      fs.writeFileSync(immutablePreBak, sentinelBakContent);
+      const sentinelHash = sha256(immutablePreBak);
 
-    const res = restoreValidatedBackupBuffer({
-      buffer: bundleBuf,
-      filename: 'test.churchly.json',
-      confirmOverwrite: true,
-    });
-    assert.equal(res.ok, true);
-    assert.equal(res.kind, 'json_bundle');
-    assert.equal(sha256(immutablePreBak), sentinelHash, 'Existing pre-restore.bak must NEVER be overwritten on JSON restore');
-    const siblings = fs.readdirSync(tmpDir);
-    assert.ok(
-      siblings.some((f) => f.startsWith('json_target.db.pre-restore-') && f.endsWith('.bak')),
-      'JSON restore should write new pre-restore safety snapshot to a separate timestamped file'
-    );
-    closeDb();
+      const res = restoreValidatedBackupBuffer({
+        buffer: bundleBuf,
+        filename: 'test.churchly.json',
+        confirmOverwrite: true,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.kind, 'json_bundle');
+      assert.equal(sha256(immutablePreBak), sentinelHash, 'Existing pre-restore.bak must NEVER be overwritten on JSON restore');
+      const siblings = fs.readdirSync(tmpDir);
+      assert.ok(
+        siblings.some((f) => f.startsWith('json_target.db.pre-restore-') && f.endsWith('.bak')),
+        'JSON restore should write new pre-restore safety snapshot to a separate timestamped file'
+      );
+      closeDb();
+    } finally {
+      if (prevBackupsDir === undefined) {
+        delete process.env.CHURCHLY_BACKUPS_DIR;
+      } else {
+        process.env.CHURCHLY_BACKUPS_DIR = prevBackupsDir;
+      }
+    }
   });
 
   await t.test('5. Repeated boot against identical corrupt DB bytes does not create duplicate .corrupt-*.bak copies', () => {

@@ -51,7 +51,7 @@ import {
 } from '../agent/localMemoryManager';
 import { analyzeIntentInWorker } from '../agent/nluWorkerClient';
 import { inspectDeviceAiCapabilities } from '../agent/offlineModelManager';
-import { translateTextLocally } from '../agent/offlineTranslationEngine';
+import { OfflineTranslationUnavailableError, translateTextLocally } from '../agent/offlineTranslationEngine';
 import type {
   AgentAction,
   AgentContextSnapshot,
@@ -212,6 +212,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
   const [editingActionId, setEditingActionId] = useState<string | null>(null);
   const [confirmDestructiveChecked, setConfirmDestructiveChecked] = useState(false);
   const [lastUndoId, setLastUndoId] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const inFlightActionIdsRef = useRef<Set<string>>(new Set());
   const [planError, setPlanError] = useState<string | null>(null);
   const [serverOfflineNotice, setServerOfflineNotice] = useState(false);
   const [showMoreStarters, setShowMoreStarters] = useState(false);
@@ -604,6 +606,10 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
         }
       }
 
+      if (inFlightActionIdsRef.current.has(action.id)) {
+        return null;
+      }
+      inFlightActionIdsRef.current.add(action.id);
       setExecuting(true);
       try {
         const res = await fetch('/api/agent/v2/execute', {
@@ -646,6 +652,14 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     resultSummary: result.resultSummary,
                     error: result.error,
                     undoId: result.undoId,
+                    reversible: result.reversible,
+                    undoStatus: result.undoStatus,
+                    undoReversibility: result.undoReversibility,
+                    undoExpiresAt: result.undoExpiresAt,
+                    undoScopeLabelAr: result.undoScopeLabelAr,
+                    undoScopeLabelEn: result.undoScopeLabelEn,
+                    undoUnavailableReasonAr: result.undoUnavailableReasonAr,
+                    undoUnavailableReasonEn: result.undoUnavailableReasonEn,
                     executedAt: result.executedAt,
                     durationMs: result.durationMs,
                     payload:
@@ -709,8 +723,16 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   ])
                 );
               }
-            } catch {
+            } catch (trErr) {
               setStreamingTranslation(null);
+              if (trErr instanceof OfflineTranslationUnavailableError) {
+                const msg = isAr ? trErr.messageAr : trErr.messageEn;
+                result.resultSummary = msg;
+                pushToast(msg, 'warning');
+                refreshAgentServerData();
+                refreshSqliteMemories();
+                return result;
+              }
             }
           }
           pushToast(result.resultSummary, 'success');
@@ -724,6 +746,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
         pushToast(err?.message || (isAr ? 'تعذر التنفيذ الآن' : 'Execution failed'), 'error');
         return null;
       } finally {
+        inFlightActionIdsRef.current.delete(action.id);
         setExecuting(false);
       }
     },
@@ -1000,8 +1023,41 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                 ])
               );
             }
-          } catch {
+          } catch (trErr) {
             setStreamingTranslation(null);
+            if (trErr instanceof OfflineTranslationUnavailableError) {
+              const msg = isAr ? trErr.messageAr : trErr.messageEn;
+              setActivePlan((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      summaryAr: trErr.messageAr,
+                      summaryEn: trErr.messageEn,
+                      responseAr: trErr.messageAr,
+                      responseEn: trErr.messageEn,
+                      actions: prev.actions.map((a) =>
+                        a.id === translateAct.id
+                          ? { ...a, status: 'failed', resultSummary: msg }
+                          : a
+                      ),
+                    }
+                  : prev
+              );
+              await appendMemoryUpdate((prev) =>
+                appendMessagesToActiveThread(prev, [
+                  {
+                    id: `tr_err_${Date.now()}`,
+                    role: 'agent',
+                    text: msg,
+                    taskId: plan.taskId,
+                    intent: 'translation_request',
+                    confidence: 1,
+                    timestamp: new Date().toISOString(),
+                  },
+                ])
+              );
+              pushToast(msg, 'warning');
+            }
           }
         }
 
@@ -1078,10 +1134,15 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     );
     if (selected.length === 0) return;
 
-    const needsDestructiveConfirm = selected.some((a) => a.category === 'delete_files');
+    const needsDestructiveConfirm = selected.some(
+      (a) =>
+        a.category === 'delete_files' ||
+        (a.tool === 'edit_service_plan' &&
+          (a.payload?.operation === 'clear' || a.payload?.operation === 'load'))
+    );
     if (needsDestructiveConfirm && !confirmDestructiveChecked) {
       pushToast(
-        isAr ? 'يرجى تأكيد الموافقة على الحذف الدائم أولاً' : 'Please confirm permanent deletion first',
+        isAr ? 'يرجى تأكيد الموافقة على هذا الإجراء الحساس أو الحذف أولاً' : 'Please confirm the sensitive/destructive action first',
         'error'
       );
       return;
@@ -1121,6 +1182,14 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   resultSummary: r.resultSummary,
                   error: r.error,
                   undoId: r.undoId,
+                  reversible: r.reversible,
+                  undoStatus: r.undoStatus,
+                  undoReversibility: r.undoReversibility,
+                  undoExpiresAt: r.undoExpiresAt,
+                  undoScopeLabelAr: r.undoScopeLabelAr,
+                  undoScopeLabelEn: r.undoScopeLabelEn,
+                  undoUnavailableReasonAr: r.undoUnavailableReasonAr,
+                  undoUnavailableReasonEn: r.undoUnavailableReasonEn,
                   executedAt: r.executedAt,
                   durationMs: r.durationMs,
                   payload:
@@ -1147,24 +1216,87 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     }
   };
 
+  const syncUndoStackTip = async () => {
+    try {
+      const hRes = await fetch('/api/agent/v2/undo-history');
+      if (hRes.ok) {
+        const hData = (await hRes.json()) as { latestUndoId?: string | null };
+        setLastUndoId(hData.latestUndoId || null);
+      }
+    } catch {
+      // keep existing UI state if offline
+    }
+  };
+
   const handleUndo = async () => {
-    if (!lastUndoId) return;
+    if (!lastUndoId || undoing) return;
+    const requestedUndoId = lastUndoId;
+    setUndoing(true);
     try {
       const res = await fetch('/api/agent/v2/undo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ undoId: lastUndoId }),
+        body: JSON.stringify({ undoId: requestedUndoId }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        pushToast(data.summary || (isAr ? 'تم الرجوع عن آخر خطوة' : 'Undid last action'), 'success');
-        setLastUndoId(null);
+        const msg = isAr
+          ? data.summaryAr || 'تم التراجع عن العملية بنجاح واستعادة الحالة السابقة.'
+          : data.summaryEn || 'Undo completed successfully.';
+        pushToast(msg, data.partialReversal ? 'info' : 'success');
+        setActivePlan((prev) =>
+          prev
+            ? {
+                ...prev,
+                actions: prev.actions.map((a) =>
+                  a.undoId === requestedUndoId ? { ...a, undoStatus: 'undone' } : a
+                ),
+              }
+            : prev
+        );
+        setLastUndoId(data.nextUndoId ?? null);
         refreshAgentServerData();
       } else {
-        pushToast(data.error || (isAr ? 'تعذر التراجع' : 'Undo failed'), 'error');
+        const errStatus = data.status as
+          | 'expired'
+          | 'conflict'
+          | 'forbidden'
+          | 'not_found'
+          | 'failed'
+          | undefined;
+        const msg = isAr
+          ? data.summaryAr || data.error || 'تعذر تنفيذ التراجع أو انتهت صلاحيته.'
+          : data.summaryEn || data.error || 'Undo failed or is no longer available.';
+        pushToast(msg, 'error');
+        if (errStatus === 'expired' || errStatus === 'not_found' || res.status === 410 || res.status === 404) {
+          setActivePlan((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  actions: prev.actions.map((a) =>
+                    a.undoId === requestedUndoId ? { ...a, undoStatus: 'expired' } : a
+                  ),
+                }
+              : prev
+          );
+          await syncUndoStackTip();
+        } else if (errStatus === 'conflict' || res.status === 409) {
+          setActivePlan((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  actions: prev.actions.map((a) =>
+                    a.undoId === requestedUndoId ? { ...a, undoStatus: 'conflict' } : a
+                  ),
+                }
+              : prev
+          );
+        }
       }
     } catch {
-      pushToast(isAr ? 'التراجع غير متاح حالياً' : 'Undo unavailable', 'error');
+      pushToast(isAr ? 'تعذر الاتصال بالخادم لتنفيذ التراجع.' : 'Could not reach server to perform undo.', 'error');
+    } finally {
+      setUndoing(false);
     }
   };
 
@@ -1408,10 +1540,11 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                 type="button"
                 data-testid="agent-undo-btn"
                 onClick={handleUndo}
-                className="studio-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-xl cursor-pointer min-h-[38px]"
+                disabled={undoing}
+                className="studio-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-xl cursor-pointer min-h-[38px] disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Undo2 className="w-4 h-4 text-[var(--accent-ink)]" />
-                <span>{isAr ? 'تراجع' : 'Undo'}</span>
+                <span>{undoing ? (isAr ? 'جارٍ التراجع...' : 'Undoing...') : (isAr ? 'تراجع' : 'Undo')}</span>
               </button>
             )}
 
@@ -2060,6 +2193,39 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                           <span>{act.resultSummary}</span>
                                         </p>
                                       )}
+                                      {act.undoStatus === 'available' && act.reversible && (
+                                        <p className="text-[11px] text-[var(--accent-ink)] pt-0.5">
+                                          {isAr
+                                            ? act.undoReversibility === 'conditional'
+                                              ? `تراجع جزئي متاح (${act.undoScopeLabelAr || 'حالة العرض'}).`
+                                              : `التراجع متاح (${act.undoScopeLabelAr || 'الحالة السابقة'}).`
+                                            : act.undoReversibility === 'conditional'
+                                            ? `Partial undo available (${act.undoScopeLabelEn || 'display state'}).`
+                                            : `Undo available (${act.undoScopeLabelEn || 'previous state'}).`}
+                                        </p>
+                                      )}
+                                      {act.undoStatus === 'undone' && (
+                                        <p className="text-[11px] text-[var(--semantic-success)] pt-0.5">
+                                          {isAr ? 'تم التراجع عن هذه العملية بنجاح.' : 'Operation undone successfully.'}
+                                        </p>
+                                      )}
+                                      {act.undoStatus === 'conflict' && (
+                                        <p className="text-[11px] text-[var(--semantic-warning)] pt-0.5">
+                                          {isAr
+                                            ? 'تعذر التراجع لأن تغييرات أحدث طرأت على نفس البيانات.'
+                                            : 'Undo blocked because newer changes modified the same data.'}
+                                        </p>
+                                      )}
+                                      {act.undoStatus === 'expired' && (
+                                        <p className="text-[11px] text-[var(--text-muted)] pt-0.5">
+                                          {isAr ? 'انتهت صلاحية سجل التراجع أو تم استخدامه.' : 'Undo record expired or already used.'}
+                                        </p>
+                                      )}
+                                      {act.reversible === false && (act.undoUnavailableReasonAr || act.undoUnavailableReasonEn) && (
+                                        <p className="text-[11px] text-[var(--text-muted)] pt-0.5">
+                                          {isAr ? act.undoUnavailableReasonAr : act.undoUnavailableReasonEn}
+                                        </p>
+                                      )}
                                       {act.error && (
                                         <p className="text-xs text-[var(--semantic-danger)] pt-1">
                                           {act.error}
@@ -2231,7 +2397,11 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                           })}
 
                           {activePlan.actions.some(
-                            (a) => a.category === 'delete_files' && a.selected
+                            (a) =>
+                              (a.category === 'delete_files' ||
+                                (a.tool === 'edit_service_plan' &&
+                                  (a.payload?.operation === 'clear' || a.payload?.operation === 'load'))) &&
+                              a.selected
                           ) && (
                             <label className="flex items-center gap-2.5 text-xs text-[var(--semantic-danger)] pt-1 cursor-pointer">
                               <input
@@ -2242,8 +2412,8 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                               />
                               <span>
                                 {isAr
-                                  ? 'أؤكد رغبتي في الحذف الدائم لهذا العنصر'
-                                  : 'I confirm permanent deletion of the selected item'}
+                                  ? 'أؤكد رغبتي في تنفيذ هذا الإجراء الحساس / الحذف أو الاستبدال'
+                                  : 'I confirm permanent deletion or bulk list replacement for the selected action'}
                               </span>
                             </label>
                           )}

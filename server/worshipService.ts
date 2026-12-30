@@ -90,18 +90,27 @@ function loadWorshipSetItems(setId: number): WorshipSetItem[] {
         CASE WHEN cs.id IS NOT NULL AND TRIM(cs.content_chordpro) != '' THEN 1 ELSE 0 END AS has_chord_sheet,
         COALESCE(cs.bpm, 0) AS chord_bpm
       FROM worship_set_items wsi
-      JOIN hymns h ON h.id = wsi.hymn_id
+      LEFT JOIN hymns h ON h.id = wsi.hymn_id
       LEFT JOIN hymn_chord_sheets cs ON cs.hymn_id = wsi.hymn_id
       WHERE wsi.set_id = ?
       ORDER BY wsi.sort_order ASC, wsi.id ASC`
     )
-    .all(setId) as Array<
-    Omit<WorshipSetItem, 'has_chord_sheet'> & { has_chord_sheet: number }
+    .all(setId) as unknown as Array<
+    Omit<WorshipSetItem, 'has_chord_sheet' | 'hymn_title' | 'hymn_language' | 'hymn_category'> & {
+      has_chord_sheet: number;
+      hymn_title: string | null;
+      hymn_language: WorshipSetItem['hymn_language'] | null;
+      hymn_category: string | null;
+    }
   >;
 
   return rows.map((r) => ({
     ...r,
+    hymn_title: r.hymn_title || `Missing Hymn #${r.hymn_id}`,
+    hymn_language: r.hymn_language || 'ar',
+    hymn_category: r.hymn_category || '',
     has_chord_sheet: Boolean(r.has_chord_sheet),
+    is_available: Boolean(r.hymn_title),
   }));
 }
 

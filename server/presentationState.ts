@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type { WebSocket } from 'ws';
 import { getDb } from './db';
 import {
@@ -9,7 +10,7 @@ import {
   searchBible,
 } from './bibleService';
 import { getHymnById, listHymns, recordHymnUse } from './hymnService';
-import { getMediaById } from './mediaService';
+import { getMediaById, getMediaFilePaths } from './mediaService';
 import {
   buildAnnouncementSlide,
   getAnnouncementById,
@@ -213,10 +214,21 @@ export interface SocketMeta {
   ws: WebSocket;
   role: 'operator' | 'projector' | 'remote' | 'stage' | 'audience';
   subRole?: 'operator' | 'worship_leader' | 'speaker' | 'audience';
+  roomSlug: string;
+  roomSyncMode: 'mirror_primary' | 'independent';
   qrTokenId?: string;
   studioSessionToken?: string;
   remoteId?: string;
   deviceName?: string;
+}
+
+const MAIN_SANCTUARY_ROOM_SLUG = 'main-sanctuary';
+
+function isPrimaryBroadcastRecipient(client: SocketMeta, targetRoomSlug?: string): boolean {
+  if (targetRoomSlug) {
+    return client.roomSlug === targetRoomSlug;
+  }
+  return client.roomSlug === MAIN_SANCTUARY_ROOM_SLUG || client.roomSyncMode === 'mirror_primary';
 }
 
 const sockets = new Set<SocketMeta>();
@@ -444,10 +456,10 @@ export function broadcastState() {
     },
   });
   for (const client of sockets) {
-    if (client.ws.readyState === 1) {
+    if (client.ws.readyState === 1 && isPrimaryBroadcastRecipient(client)) {
       if (client.role === 'projector' || client.role === 'audience') {
         client.ws.send(projectorPayload);
-      } else if (client.role === 'stage' && client.subRole !== 'operator') {
+      } else if (client.role === 'stage' && (client.subRole !== 'operator' || client.roomSlug !== MAIN_SANCTUARY_ROOM_SLUG)) {
         client.ws.send(stagePayload);
       } else {
         client.ws.send(fullPayload);
@@ -458,11 +470,12 @@ export function broadcastState() {
 
 export function broadcastProjectorCommand(
   command: 'fullscreen' | 'exit_fullscreen' | 'close',
-  payload?: unknown
+  payload?: unknown,
+  options?: { roomSlug?: string }
 ) {
   const msg = JSON.stringify({ type: 'projector:command', command, payload });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'projector') {
+    if (client.ws.readyState === 1 && client.role === 'projector' && isPrimaryBroadcastRecipient(client, options?.roomSlug)) {
       client.ws.send(msg);
     }
   }
@@ -486,12 +499,17 @@ export function clearProjectorQrOverlay(): PresentationState {
 export function broadcastScopedEvent(
   eventType: string,
   payload: unknown,
-  allowedRoles: Array<'operator' | 'projector' | 'remote' | 'stage' | 'audience'>
+  allowedRoles: Array<'operator' | 'projector' | 'remote' | 'stage' | 'audience'>,
+  options?: { roomSlug?: string }
 ) {
   const msg = JSON.stringify({ type: eventType, payload, timestamp: new Date().toISOString() });
   const roleSet = new Set(allowedRoles);
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && roleSet.has(client.role as 'operator' | 'projector' | 'remote' | 'stage' | 'audience')) {
+    if (
+      client.ws.readyState === 1 &&
+      roleSet.has(client.role as 'operator' | 'projector' | 'remote' | 'stage' | 'audience') &&
+      isPrimaryBroadcastRecipient(client, options?.roomSlug)
+    ) {
       try {
         client.ws.send(msg);
       } catch {
@@ -504,7 +522,7 @@ export function broadcastScopedEvent(
 export function broadcastSearchProviderStatus(provider: ProviderStatusInfo) {
   const payload = JSON.stringify({ type: 'search:status', provider });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'operator') {
+    if (client.ws.readyState === 1 && client.role === 'operator' && isPrimaryBroadcastRecipient(client)) {
       client.ws.send(payload);
     }
   }
@@ -513,7 +531,7 @@ export function broadcastSearchProviderStatus(provider: ProviderStatusInfo) {
 export function broadcastSearchComplete(response: UniversalSearchResponse) {
   const payload = JSON.stringify({ type: 'search:complete', response });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'operator') {
+    if (client.ws.readyState === 1 && client.role === 'operator' && isPrimaryBroadcastRecipient(client)) {
       client.ws.send(payload);
     }
   }
@@ -522,19 +540,111 @@ export function broadcastSearchComplete(response: UniversalSearchResponse) {
 export function broadcastAiStatus(aiStatus: AiRequestStatus) {
   const payload = JSON.stringify({ type: 'ai:status', aiStatus });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'operator') {
+    if (client.ws.readyState === 1 && client.role === 'operator' && isPrimaryBroadcastRecipient(client)) {
       client.ws.send(payload);
     }
   }
 }
 
-export function broadcastVisualSync(data: { ambientBackground?: unknown; calibration?: unknown; subtitleSettings?: unknown }) {
+export function broadcastVisualSync(
+  data: { ambientBackground?: unknown; calibration?: unknown; subtitleSettings?: unknown },
+  options?: { roomSlug?: string }
+) {
   const payload = JSON.stringify({ type: 'visual:sync', ...data });
   for (const client of sockets) {
-    if (client.ws.readyState === 1) {
+    if (client.ws.readyState === 1 && isPrimaryBroadcastRecipient(client, options?.roomSlug)) {
       client.ws.send(payload);
     }
   }
+}
+
+export function broadcastRoomIsolatedEvent(roomSlug: string, eventType: string, payload: unknown): number {
+  const msg = JSON.stringify({ type: eventType, room: roomSlug, state: payload });
+  let sent = 0;
+  for (const client of sockets) {
+    if (client.ws.readyState === 1 && client.roomSlug === roomSlug) {
+      try {
+        client.ws.send(msg);
+        sent += 1;
+      } catch {
+        // ignore transient closed socket
+      }
+    }
+  }
+  return sent;
+}
+
+export function getConnectedSocketsSummary(): {
+  total: number;
+  byRole: Record<string, number>;
+  byRoom: Record<string, number>;
+} {
+  const byRole: Record<string, number> = {};
+  const byRoom: Record<string, number> = {};
+  for (const client of sockets) {
+    byRole[client.role] = (byRole[client.role] || 0) + 1;
+    byRoom[client.roomSlug] = (byRoom[client.roomSlug] || 0) + 1;
+  }
+  return { total: sockets.size, byRole, byRoom };
+}
+
+export function updateSocketRoomSyncMode(
+  roomSlug: string,
+  syncMode: 'mirror_primary' | 'independent',
+  independentRoomState?: unknown
+): number {
+  let updated = 0;
+  for (const client of sockets) {
+    if (client.roomSlug === roomSlug && client.roomSlug !== MAIN_SANCTUARY_ROOM_SLUG) {
+      const prevMode = client.roomSyncMode;
+      client.roomSyncMode = syncMode;
+      updated += 1;
+      if (client.ws.readyState === 1) {
+        try {
+          const modePayload: Record<string, unknown> = {
+            type: 'room:sync_mode',
+            room: roomSlug,
+            syncMode,
+          };
+          if (syncMode === 'independent' && independentRoomState !== undefined) {
+            modePayload.state = independentRoomState;
+          }
+          client.ws.send(JSON.stringify(modePayload));
+          if (prevMode !== 'mirror_primary' && syncMode === 'mirror_primary') {
+            const syncPayload =
+              client.role === 'projector' || client.role === 'audience'
+                ? getProjectorSafeState()
+                : client.role === 'stage'
+                ? { ...getState(), pairingCode: '', connectedRemotes: [] }
+                : getState();
+            client.ws.send(JSON.stringify({ type: 'state:sync', state: syncPayload }));
+          }
+        } catch {
+          // ignore transient closed socket
+        }
+      }
+    }
+  }
+  return updated;
+}
+
+export function evictSocketsByRoomSlug(roomSlug: string, reason = 'Room deleted'): number {
+  if (!roomSlug || roomSlug === MAIN_SANCTUARY_ROOM_SLUG) return 0;
+  let closed = 0;
+  for (const client of sockets) {
+    if (client.roomSlug === roomSlug) {
+      closed += 1;
+      try {
+        if (client.ws.readyState === 1) {
+          client.ws.send(JSON.stringify({ type: 'error', code: 'ROOM_NOT_FOUND', message: reason }));
+        }
+        client.ws.close(4004, reason);
+      } catch {
+        // ignore closed socket error
+      }
+    }
+  }
+  return closed;
 }
 
 export function setLastUniversalSearch(response: UniversalSearchResponse) {
@@ -560,14 +670,25 @@ export function registerSocket(
   deviceName?: string,
   authMeta?: {
     subRole?: 'operator' | 'worship_leader' | 'speaker' | 'audience';
+    roomSlug?: string;
+    roomSyncMode?: 'mirror_primary' | 'independent';
     qrTokenId?: string;
     studioSessionToken?: string;
   }
 ): SocketMeta {
+  const roomSlug = authMeta?.roomSlug || MAIN_SANCTUARY_ROOM_SLUG;
+  const roomSyncMode =
+    roomSlug === MAIN_SANCTUARY_ROOM_SLUG
+      ? 'mirror_primary'
+      : authMeta?.roomSyncMode === 'mirror_primary'
+      ? 'mirror_primary'
+      : 'independent';
   const meta: SocketMeta = {
     ws,
     role,
     subRole: authMeta?.subRole,
+    roomSlug,
+    roomSyncMode,
     qrTokenId: authMeta?.qrTokenId,
     studioSessionToken: authMeta?.studioSessionToken,
     remoteId: role === 'remote' ? crypto.randomUUID().slice(0, 8) : undefined,
@@ -576,20 +697,24 @@ export function registerSocket(
       (role === 'stage' ? 'Stage Display' : role === 'audience' ? 'Connect Audience' : 'Mobile Remote'),
   };
   sockets.add(meta);
-  const initialState =
-    role === 'projector' || role === 'audience'
-      ? getProjectorSafeState()
-      : role === 'stage' && authMeta?.subRole !== 'operator'
-      ? { ...getState(), pairingCode: '', connectedRemotes: [] }
-      : getState();
-  ws.send(JSON.stringify({ type: 'state:sync', state: initialState }));
-  broadcastState();
+  if (isPrimaryBroadcastRecipient(meta)) {
+    const initialState =
+      role === 'projector' || role === 'audience'
+        ? getProjectorSafeState()
+        : role === 'stage' && (authMeta?.subRole !== 'operator' || roomSlug !== MAIN_SANCTUARY_ROOM_SLUG)
+        ? { ...getState(), pairingCode: '', connectedRemotes: [] }
+        : getState();
+    ws.send(JSON.stringify({ type: 'state:sync', state: initialState }));
+    broadcastState();
+  }
   return meta;
 }
 
 export function unregisterSocket(meta: SocketMeta) {
   sockets.delete(meta);
-  broadcastState();
+  if (isPrimaryBroadcastRecipient(meta)) {
+    broadcastState();
+  }
 }
 
 export function evictSocketsByQrTokenId(tokenId: string, reason = 'QR token revoked or rotated'): number {
@@ -2130,7 +2255,34 @@ function syncServiceFlowState(
   state.serviceCues = existingCues.slice(0, 12);
 }
 
-export function addPlaylistCue(input: Omit<ServicePlaylistItem, 'id' | 'addedAt'>) {
+function cuesMatchTarget(a: ServicePlaylistItem, b: Omit<ServicePlaylistItem, 'id' | 'addedAt'>): boolean {
+  if (a.itemType !== b.itemType) return false;
+  if (a.itemType === 'hymn' && a.hymnId && b.hymnId) return a.hymnId === b.hymnId;
+  if ((a.itemType === 'image' || a.itemType === 'video' || a.itemType === 'audio' || a.itemType === 'pptx' || a.itemType === 'pdf') && a.mediaId && b.mediaId) {
+    return a.mediaId === b.mediaId && (a.pdfPageStart || 0) === (b.pdfPageStart || 0);
+  }
+  if (a.itemType === 'announcement' && a.announcementId && b.announcementId) {
+    return a.announcementId === b.announcementId;
+  }
+  if (a.itemType === 'bible' && a.bibleRef && b.bibleRef) {
+    return (
+      a.bibleRef.translation === b.bibleRef.translation &&
+      a.bibleRef.bookCode === b.bibleRef.bookCode &&
+      a.bibleRef.chapter === b.bibleRef.chapter &&
+      a.bibleRef.verseStart === b.bibleRef.verseStart &&
+      a.bibleRef.verseEnd === b.bibleRef.verseEnd
+    );
+  }
+  return a.title.trim() === b.title.trim() && (a.customSlide?.body || '') === (b.customSlide?.body || '');
+}
+
+export function addPlaylistCue(
+  input: Omit<ServicePlaylistItem, 'id' | 'addedAt'>,
+  options?: { preventDuplicate?: boolean }
+) {
+  if (options?.preventDuplicate && state.servicePlaylist.some((existing) => cuesMatchTarget(existing, input))) {
+    return getState();
+  }
   const cue: ServicePlaylistItem = {
     ...input,
     id: `cue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2141,6 +2293,143 @@ export function addPlaylistCue(input: Omit<ServicePlaylistItem, 'id' | 'addedAt'
   syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
   broadcastState();
   return getState();
+}
+
+export interface PlaylistCueValidationResult {
+  cueId: string;
+  title: string;
+  itemType: ServicePlaylistItem['itemType'];
+  available: boolean;
+  reason?: string;
+  actionAr?: string;
+  actionEn?: string;
+}
+
+export interface PlaylistReadinessSummary {
+  totalCues: number;
+  activeCues: number;
+  readyCount: number;
+  unavailableCount: number;
+  ready: boolean;
+  items: PlaylistCueValidationResult[];
+  summaryAr: string;
+  summaryEn: string;
+}
+
+export function validateServicePlaylistReadiness(): PlaylistReadinessSummary {
+  const results: PlaylistCueValidationResult[] = [];
+  let activeCues = 0;
+  let readyCount = 0;
+  let unavailableCount = 0;
+
+  for (const cue of state.servicePlaylist) {
+    if (cue.skipped) continue;
+    activeCues += 1;
+    let available = true;
+    let reason: string | undefined;
+    let actionAr: string | undefined;
+    let actionEn: string | undefined;
+
+    if (cue.itemType === 'hymn') {
+      const hymn = cue.hymnId ? getHymnById(cue.hymnId) : null;
+      if (!hymn) {
+        available = false;
+        reason = 'HYMN_NOT_FOUND';
+        actionAr = 'هذه الترنيمة محذوفة أو غير متوفرة في المكتبة.';
+        actionEn = 'This hymn was deleted or is missing from the library.';
+      } else if (!Array.isArray(hymn.slides) || hymn.slides.length === 0) {
+        available = false;
+        reason = 'HYMN_EMPTY_SLIDES';
+        actionAr = 'لا تحتوي هذه الترنيمة على شرائح كلمات.';
+        actionEn = 'This hymn has no lyric slides.';
+      }
+    } else if (
+      cue.itemType === 'image' ||
+      cue.itemType === 'video' ||
+      cue.itemType === 'audio' ||
+      cue.itemType === 'pptx' ||
+      cue.itemType === 'pdf'
+    ) {
+      const media = cue.mediaId ? getMediaById(cue.mediaId) : null;
+      if (!media) {
+        if (!cue.customSlide?.body && !cue.customDeck?.slides?.length) {
+          available = false;
+          reason = 'MEDIA_NOT_FOUND';
+          actionAr = 'ملف الوسائط المرتبط غير موجود في المكتبة.';
+          actionEn = 'Linked media item no longer exists in Media Center.';
+        }
+      } else if (media.storage_status === 'local') {
+        const paths = getMediaFilePaths(media.id);
+        const abs = paths?.absPlayablePath || paths?.absOriginalPath || '';
+        if (!abs || !fs.existsSync(abs)) {
+          available = false;
+          reason = 'LOCAL_FILE_MISSING';
+          actionAr = 'ملف الوسائط المحلي غير موجود على القرص.';
+          actionEn = 'Local media file is missing on disk.';
+        }
+      }
+    } else if (cue.itemType === 'bible' && cue.bibleRef) {
+      const verses = getVersesRange(
+        cue.bibleRef.translation,
+        cue.bibleRef.bookCode,
+        cue.bibleRef.chapter,
+        cue.bibleRef.verseStart,
+        cue.bibleRef.verseEnd
+      );
+      if (verses.length === 0) {
+        available = false;
+        reason = 'BIBLE_VERSES_NOT_FOUND';
+        actionAr = 'الآيات المرتبطة غير موجودة في الترجمة المحددة.';
+        actionEn = 'Linked Bible verses were not found.';
+      }
+    } else if (cue.itemType === 'announcement' && cue.announcementId) {
+      const ann = getAnnouncementById(cue.announcementId);
+      if (!ann && !cue.customSlide?.body) {
+        available = false;
+        reason = 'ANNOUNCEMENT_NOT_FOUND';
+        actionAr = 'الإعلان المرتبط لم يعد متوفراً.';
+        actionEn = 'Linked announcement was deleted.';
+      }
+    }
+
+    if (available) readyCount += 1;
+    else unavailableCount += 1;
+
+    results.push({
+      cueId: cue.id,
+      title: cue.title,
+      itemType: cue.itemType,
+      available,
+      reason,
+      actionAr,
+      actionEn,
+    });
+  }
+
+  const ready = activeCues > 0 && unavailableCount === 0;
+  const summaryAr =
+    activeCues === 0
+      ? 'قائمة الخدمة فارغة حالياً.'
+      : unavailableCount > 0
+      ? `تم العثور على ${unavailableCount} عنصر غير متاح في قائمة الخدمة (${readyCount}/${activeCues} جاهز).`
+      : `جميع العناصر النشطة جاهزة للعرض (${readyCount}/${activeCues}).`;
+  const summaryEn =
+    activeCues === 0
+      ? 'Service queue is currently empty.'
+      : unavailableCount > 0
+      ? `${unavailableCount} unavailable item(s) detected in playlist (${readyCount}/${activeCues} ready).`
+      : `All active cues verified and ready (${readyCount}/${activeCues}).`;
+
+  return {
+    totalCues: state.servicePlaylist.length,
+    activeCues,
+    readyCount,
+    unavailableCount,
+    ready,
+    items: results,
+    summaryAr,
+    summaryEn,
+  };
 }
 
 export function duplicatePlaylistCue(cueId: string) {
@@ -2802,6 +3091,204 @@ export function getLocalUILang(): UILanguage {
   return getSetting('ui_language', 'ar') === 'en' ? 'en' : 'ar';
 }
 
+export interface PresentationSnapshotFields {
+  slides: PresentationState['slides'];
+  currentSlideIndex: number;
+  activeTitle: string;
+  activeItemType: PresentationState['activeItemType'];
+  activeHymnId?: number;
+  activeMediaId?: number;
+  activeBibleContext?: PresentationState['activeBibleContext'];
+  isPresenting: boolean;
+  isBlackScreen: boolean;
+  isBlankScreen: boolean;
+  isFrozen: boolean;
+  preview: PresentationState['preview'];
+  servicePlaylist: PresentationState['servicePlaylist'];
+  theme: PresentationState['theme'];
+  videoControl: PresentationState['videoControl'];
+  stageDisplay?: PresentationState['stageDisplay'];
+}
+
+export type PresentationSnapshotKey = keyof PresentationSnapshotFields;
+
+function canonicalizeSnapshotValue(value: unknown): string {
+  if (value === undefined) return 'undefined';
+  if (value === null) return 'null';
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalizeSnapshotValue(item)).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalizeSnapshotValue(v)}`).join(',')}}`;
+}
+
+function cloneSnapshotField<K extends PresentationSnapshotKey>(
+  key: K,
+  source: PresentationState | PresentationSnapshotFields
+): PresentationSnapshotFields[K] {
+  const raw = source[key];
+  if (raw === undefined) return undefined as PresentationSnapshotFields[K];
+  if (raw === null) return null as PresentationSnapshotFields[K];
+  if (typeof raw === 'object') {
+    return JSON.parse(JSON.stringify(raw)) as PresentationSnapshotFields[K];
+  }
+  return raw as PresentationSnapshotFields[K];
+}
+
+export function capturePresentationSnapshot(
+  keys?: PresentationSnapshotKey[]
+): Partial<PresentationSnapshotFields> {
+  const targetKeys: PresentationSnapshotKey[] =
+    keys && keys.length > 0
+      ? keys
+      : [
+          'slides',
+          'currentSlideIndex',
+          'activeTitle',
+          'activeItemType',
+          'activeHymnId',
+          'activeMediaId',
+          'activeBibleContext',
+          'isPresenting',
+          'isBlackScreen',
+          'isBlankScreen',
+          'isFrozen',
+          'preview',
+          'servicePlaylist',
+          'theme',
+          'videoControl',
+          'stageDisplay',
+        ];
+  const out: Partial<PresentationSnapshotFields> = {};
+  for (const key of targetKeys) {
+    (out as Record<string, unknown>)[key] = cloneSnapshotField(key, state);
+  }
+  return out;
+}
+
+export function findPresentationSnapshotConflicts(
+  keys: PresentationSnapshotKey[],
+  expectedAfter: Partial<PresentationSnapshotFields>
+): PresentationSnapshotKey[] {
+  const conflicts: PresentationSnapshotKey[] = [];
+  for (const key of keys) {
+    if (!(key in expectedAfter)) continue;
+    const expectedFp = canonicalizeSnapshotValue(expectedAfter[key]);
+    const currentFp = canonicalizeSnapshotValue(state[key]);
+    if (expectedFp !== currentFp) {
+      conflicts.push(key);
+    }
+  }
+  return conflicts;
+}
+
+function applyPresentationSnapshotField<K extends PresentationSnapshotKey>(
+  key: K,
+  value: PresentationSnapshotFields[K]
+): void {
+  switch (key) {
+    case 'slides':
+      state.slides = Array.isArray(value) ? JSON.parse(JSON.stringify(value)) : [];
+      break;
+    case 'currentSlideIndex': {
+      const idx = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+      state.currentSlideIndex = Math.max(0, Math.min(Math.max(0, state.slides.length - 1), idx));
+      break;
+    }
+    case 'activeTitle':
+      state.activeTitle = typeof value === 'string' && value ? value : 'Churchly';
+      break;
+    case 'activeItemType':
+      state.activeItemType = (value as PresentationState['activeItemType']) || 'custom';
+      break;
+    case 'activeHymnId':
+      state.activeHymnId = typeof value === 'number' ? value : undefined;
+      break;
+    case 'activeMediaId':
+      state.activeMediaId = typeof value === 'number' ? value : undefined;
+      break;
+    case 'activeBibleContext':
+      state.activeBibleContext = value ? JSON.parse(JSON.stringify(value)) : undefined;
+      break;
+    case 'isPresenting':
+      state.isPresenting = Boolean(value);
+      break;
+    case 'isBlackScreen':
+      state.isBlackScreen = Boolean(value);
+      break;
+    case 'isBlankScreen':
+      state.isBlankScreen = Boolean(value);
+      break;
+    case 'isFrozen':
+      state.isFrozen = Boolean(value);
+      break;
+    case 'preview':
+      state.preview = value ? JSON.parse(JSON.stringify(value)) : null;
+      break;
+    case 'servicePlaylist':
+      state.servicePlaylist = Array.isArray(value) ? JSON.parse(JSON.stringify(value)) : [];
+      persistPlaylistCues(state.servicePlaylist);
+      break;
+    case 'theme':
+      if (value && typeof value === 'object') {
+        state.theme = { ...state.theme, ...(value as PresentationState['theme']) };
+        persistTheme(state.theme);
+      }
+      break;
+    case 'videoControl':
+      if (value && typeof value === 'object') {
+        state.videoControl = { ...(value as PresentationState['videoControl']) };
+      }
+      break;
+    case 'stageDisplay':
+      state.stageDisplay = value ? JSON.parse(JSON.stringify(value)) : undefined;
+      break;
+  }
+}
+
+export function restoreScopedPresentationSnapshot(params: {
+  keys: PresentationSnapshotKey[];
+  before: Partial<PresentationSnapshotFields>;
+  expectedAfter?: Partial<PresentationSnapshotFields>;
+}):
+  | { ok: true; state: PresentationState; restoredKeys: PresentationSnapshotKey[] }
+  | { ok: false; conflictFields: PresentationSnapshotKey[]; verificationFailed?: boolean } {
+  const keys = Array.from(new Set(params.keys));
+  if (params.expectedAfter) {
+    const conflictFields = findPresentationSnapshotConflicts(keys, params.expectedAfter);
+    if (conflictFields.length > 0) {
+      return { ok: false, conflictFields };
+    }
+  }
+
+  for (const key of keys) {
+    if (key in params.before) {
+      applyPresentationSnapshotField(
+        key,
+        params.before[key] as PresentationSnapshotFields[typeof key]
+      );
+    }
+  }
+
+  // Clamp index after both slides and currentSlideIndex are applied
+  if (keys.includes('slides') && !keys.includes('currentSlideIndex')) {
+    state.currentSlideIndex = Math.max(
+      0,
+      Math.min(Math.max(0, state.slides.length - 1), state.currentSlideIndex)
+    );
+  }
+
+  const mismatchFields = findPresentationSnapshotConflicts(keys, params.before);
+  broadcastState();
+  if (mismatchFields.length > 0) {
+    return { ok: false, conflictFields: mismatchFields, verificationFailed: true };
+  }
+  return { ok: true, state: getState(), restoredKeys: keys };
+}
+
 export function restoreFullSnapshot(snapshot: {
   slides: PresentationState['slides'];
   currentSlideIndex: number;
@@ -2818,6 +3305,7 @@ export function restoreFullSnapshot(snapshot: {
   servicePlaylist: PresentationState['servicePlaylist'];
   theme: PresentationState['theme'];
   videoControl: PresentationState['videoControl'];
+  stageDisplay?: PresentationState['stageDisplay'];
 }): PresentationState {
   state.slides = [...(snapshot.slides || [])];
   state.currentSlideIndex = Math.max(0, Math.min(Math.max(0, state.slides.length - 1), snapshot.currentSlideIndex || 0));
@@ -2840,6 +3328,11 @@ export function restoreFullSnapshot(snapshot: {
   }
   if (snapshot.videoControl) {
     state.videoControl = { ...snapshot.videoControl };
+  }
+  if ('stageDisplay' in snapshot) {
+    state.stageDisplay = snapshot.stageDisplay
+      ? JSON.parse(JSON.stringify(snapshot.stageDisplay))
+      : undefined;
   }
   persistPlaylistCues(state.servicePlaylist);
   broadcastState();
@@ -3729,8 +4222,13 @@ export function stepWorshipSet(options: {
 
 export function queueWorshipSetToService(
   setId: number,
-  options: { confirm?: boolean }
-): { addedCount: number; state: PresentationState } {
+  options: { confirm?: boolean; replaceIfQueued?: boolean; allowDuplicates?: boolean }
+): {
+  addedCount: number;
+  skippedMissingCount: number;
+  duplicatePrevented: boolean;
+  state: PresentationState;
+} {
   if (!options?.confirm) {
     throw new Error('Explicit operator confirmation is required to queue a worship set to the service playlist');
   }
@@ -3738,26 +4236,67 @@ export function queueWorshipSetToService(
   if (!worshipSet) {
     throw new Error('Worship set not found');
   }
-  if (worshipSet.items.length === 0) {
-    throw new Error('Worship set has no hymns to queue');
+  const availableItems = worshipSet.items.filter((item) => item.is_available !== false && Boolean(getHymnById(item.hymn_id)));
+  const skippedMissingCount = worshipSet.items.length - availableItems.length;
+  if (availableItems.length === 0) {
+    throw new Error('Worship set has no available hymns to queue');
+  }
+
+  const matchesSetCue = (cue: ServicePlaylistItem) =>
+    cue.worshipSetId === worshipSet.id || cue.id.startsWith(`cue-ws-${worshipSet.id}-`);
+
+  const existingSetCues = state.servicePlaylist.filter(matchesSetCue);
+  const incomingIds = availableItems.map((i) => i.hymn_id);
+  const existingIds = existingSetCues.map((c) => c.hymnId);
+  const exactSameOrderAlreadyQueued =
+    existingSetCues.length === incomingIds.length &&
+    incomingIds.every((id, idx) => existingIds[idx] === id);
+
+  if (exactSameOrderAlreadyQueued && !options.allowDuplicates && !options.replaceIfQueued) {
+    return {
+      addedCount: 0,
+      skippedMissingCount,
+      duplicatePrevented: true,
+      state: getState(),
+    };
   }
 
   const nowIso = new Date().toISOString();
-  const additions: ServicePlaylistItem[] = worshipSet.items.map((item, idx) => ({
-    id: `cue-ws-${worshipSet.id}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+  const baseTs = Date.now();
+  const additions: ServicePlaylistItem[] = availableItems.map((item, idx) => ({
+    id: `cue-ws-${worshipSet.id}-${baseTs}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
     itemType: 'hymn',
     title: item.hymn_title,
     subtitle: `${worshipSet.name} · #${idx + 1}${item.target_bpm > 0 ? ` · ${item.target_bpm} BPM` : ''}`,
     hymnId: item.hymn_id,
+    worshipSetId: worshipSet.id,
+    worshipSetName: worshipSet.name,
     sectionType: 'hymns',
     cueKind: 'stage',
     cueNote: item.notes || undefined,
     addedAt: nowIso,
   }));
 
-  state.servicePlaylist = [...state.servicePlaylist, ...additions];
+  if (options.replaceIfQueued && existingSetCues.length > 0) {
+    const firstIdx = state.servicePlaylist.findIndex(matchesSetCue);
+    const cleaned = state.servicePlaylist.filter((c) => !matchesSetCue(c));
+    const insertAt = firstIdx >= 0 ? Math.min(firstIdx, cleaned.length) : cleaned.length;
+    state.servicePlaylist = [
+      ...cleaned.slice(0, insertAt),
+      ...additions,
+      ...cleaned.slice(insertAt),
+    ];
+  } else {
+    state.servicePlaylist = [...state.servicePlaylist, ...additions];
+  }
+
   persistPlaylistCues(state.servicePlaylist);
   syncServiceFlowState(state.activeCueId ?? null, { preserveSegmentStart: true });
   broadcastState();
-  return { addedCount: additions.length, state: getState() };
+  return {
+    addedCount: additions.length,
+    skippedMissingCount,
+    duplicatePrevented: false,
+    state: getState(),
+  };
 }

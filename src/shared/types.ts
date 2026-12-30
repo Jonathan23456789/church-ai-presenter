@@ -382,6 +382,8 @@ export interface ServicePlaylistItem {
   hymnId?: number;
   mediaId?: number;
   announcementId?: number;
+  worshipSetId?: number;
+  worshipSetName?: string;
   sectionType?: ServiceSectionType;
   durationSec?: number;
   speakerName?: string;
@@ -1186,6 +1188,8 @@ export interface ServicePlanSection {
   cueNote?: string;
   cueKind?: ServiceCueKind;
   skipped?: boolean;
+  worshipSetId?: number;
+  worshipSetName?: string;
   cue?: Omit<ServicePlaylistItem, 'id' | 'addedAt'>;
 }
 
@@ -1855,6 +1859,7 @@ export interface WorshipSetItem {
   hymn_category: string;
   has_chord_sheet: boolean;
   chord_bpm: number;
+  is_available?: boolean;
 }
 
 export interface WorshipSet {

@@ -39,6 +39,7 @@ import {
   buildChurchlyOpenApiSpec,
   deletePlugin,
   getSystemHealthDiagnostics,
+  getSystemPreflightReport,
   listPlugins,
   listSchemaMigrations,
   listStructuredErrors,
@@ -81,6 +82,25 @@ function requireRole(
   }
   const pin = req.headers['x-studio-pin'] ? String(req.headers['x-studio-pin']) : undefined;
   const check = checkBroadcastPermission(session.role, action, pin);
+  if (!check.allowed) {
+    res.status(403).json({ error: check.reason || 'Permission denied', role: session.role, requiredPermission: action });
+    return null;
+  }
+  return { role: session.role, actorName: session.actorName };
+}
+
+function requireSystemReadRole(
+  req: express.Request,
+  res: express.Response,
+  action: BroadcastPermissionAction
+): { role: BroadcastRoleKey; actorName: string } | null {
+  // SECURITY: Never trust client-supplied x-studio-role header or default missing role to director.
+  const session = getStudioSessionFromRequest(req);
+  if (!session) {
+    res.status(401).json({ error: 'Valid server-issued studio session required', requiredPermission: action });
+    return null;
+  }
+  const check = checkBroadcastPermission(session.role, action);
   if (!check.allowed) {
     res.status(403).json({ error: check.reason || 'Permission denied', role: session.role, requiredPermission: action });
     return null;
@@ -385,25 +405,47 @@ export function registerProductionOsRoutes(app: express.Application): void {
   });
 
   // --- Stage 10: System Diagnostics, Error Logs, Migrations, Plugins & OpenAPI ---
-  app.get('/api/system/health', async (_req, res) => {
+  app.get('/api/system/health', async (req, res) => {
+    const actor = requireSystemReadRole(req, res, 'switch_scenes');
+    if (!actor) return;
     try {
       const diag = await getSystemHealthDiagnostics(studioBroadcastEngine.getClientCount());
       res.json(diag);
     } catch (err) {
       logStructuredError({ module: 'system', code: 'HEALTH_ERR', message: (err as Error).message });
-      res.status(500).json({ error: (err as Error).message });
+      res.status(500).json({ error: 'System health check failed' });
+    }
+  });
+
+  app.get('/api/system/preflight', async (req, res) => {
+    const actor = requireSystemReadRole(req, res, 'switch_scenes');
+    if (!actor) return;
+    try {
+      const existingHealth = await getSystemHealthDiagnostics(studioBroadcastEngine.getClientCount());
+      res.json(await getSystemPreflightReport({ existingHealth }));
+    } catch (err) {
+      logStructuredError({ module: 'system', code: 'PREFLIGHT_ERR', message: (err as Error).message });
+      res.status(500).json({ error: 'System preflight check failed' });
     }
   });
 
   app.get('/api/system/errors', (req, res) => {
-    res.json(listStructuredErrors(Number(req.query.limit || 50)));
+    const actor = requireSystemReadRole(req, res, 'manage_permissions');
+    if (!actor) return;
+    const rawLimit = Number(req.query.limit || 50);
+    const safeLimit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.round(rawLimit))) : 50;
+    res.json(listStructuredErrors(safeLimit));
   });
 
-  app.get('/api/system/migrations', (_req, res) => {
+  app.get('/api/system/migrations', (req, res) => {
+    const actor = requireSystemReadRole(req, res, 'manage_permissions');
+    if (!actor) return;
     res.json(listSchemaMigrations());
   });
 
-  app.get('/api/plugins', (_req, res) => {
+  app.get('/api/plugins', (req, res) => {
+    const actor = requireSystemReadRole(req, res, 'switch_scenes');
+    if (!actor) return;
     res.json(listPlugins());
   });
 

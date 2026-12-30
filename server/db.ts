@@ -9,8 +9,9 @@ import AdmZip from 'adm-zip';
 const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db');
 const PACKAGE_ZIP_PATH = path.resolve(process.cwd(), 'dist-package', 'church-ai-presenter.zip');
 
+// Verified WAL-consolidated reconstruction from active DB (d1d506dc...); historical pre-reconstruction hash was 1aaaaa88...
 const PREFERRED_VERIFIED_BACKUP_SHA256 =
-  '1aaaaa88de1b6bc93ea3c5caf056530be0070e85b01a46d3739d469495928871';
+  '4c63ca79a03ddcd48eda1ee41e1eda83f7cee15ffd79a7b0179bc31b9dc0a9b9';
 
 export interface DatabaseBootProtectionState {
   status: 'HEALTHY' | 'SAFE_RECOVERY_INCOMPLETE_DB';

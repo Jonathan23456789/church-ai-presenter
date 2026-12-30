@@ -307,7 +307,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         className="relative w-full h-full bg-black flex items-center justify-center overflow-hidden select-none"
       >
         {compact && (
-          <span className="text-xs font-medium text-slate-500">
+          <span className="text-xs font-medium text-slate-300">
             {isBlackScreen ? 'Black Screen Active' : 'Presentation Hidden'}
           </span>
         )}

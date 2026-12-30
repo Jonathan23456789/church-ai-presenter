@@ -21,6 +21,7 @@ import {
   triggerSpeakerHandoff,
 } from './presentationState';
 import { deleteLiveServiceNote } from './serviceFlowService';
+import { MAIN_SANCTUARY_SLUG, validateRoomSocketParam } from './ecosystemService';
 import {
   QR_ACCESS_META,
   QR_ACCESS_TYPES,
@@ -62,6 +63,10 @@ function requireStudioRead(req: express.Request, res: express.Response): boolean
     res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
     return false;
   }
+  if (session.role === 'viewer') {
+    res.status(403).json({ error: 'Read-only viewer session cannot access private studio controls', code: 'STUDIO_FORBIDDEN' });
+    return false;
+  }
   return true;
 }
 
@@ -76,6 +81,10 @@ function requireStudioMutation(req: express.Request, res: express.Response): boo
     res.status(403).json({ error: csrf.reason || 'Invalid CSRF token', code: 'CSRF_INVALID' });
     return false;
   }
+  if (session.role === 'viewer') {
+    res.status(403).json({ error: 'Read-only viewer session cannot perform mutations', code: 'STUDIO_FORBIDDEN' });
+    return false;
+  }
   return true;
 }
 
@@ -88,14 +97,34 @@ function extractStageQrToken(req: express.Request): string | undefined {
   return undefined;
 }
 
-/** Allows either valid Studio session (with CSRF on mutations) OR valid non-expired non-revoked Stage QR token (never Connect audience tokens!). */
+/** Allows either valid non-viewer Studio session (with CSRF on mutations) OR valid non-expired non-revoked Stage QR token (never Connect audience tokens!). */
 function authorizeStageReader(
   req: express.Request,
   res: express.Response,
   options?: { allowedQrTypes?: readonly ('stage_worship' | 'stage_speaker')[]; requireCsrfForStudioMutation?: boolean }
-): { roleScope: 'operator' | 'worship_leader' | 'speaker'; tokenId?: string } | null {
+): { roleScope: 'operator' | 'worship_leader' | 'speaker'; tokenId?: string; roomSlug: string } | null {
+  const rawRoomHeader = typeof req.headers['x-room-slug'] === 'string' ? req.headers['x-room-slug'] : undefined;
+  const rawRoomQuery = req.query.room !== undefined ? String(req.query.room) : undefined;
+  const rawRoom = rawRoomQuery !== undefined ? rawRoomQuery : rawRoomHeader;
+  const requestedRoomCheck = rawRoom !== undefined ? validateRoomSocketParam(rawRoom) : null;
+  if (requestedRoomCheck && !requestedRoomCheck.ok) {
+    res.status(requestedRoomCheck.code === 'ROOM_NOT_FOUND' ? 404 : 400).json({
+      error: requestedRoomCheck.reason,
+      code: requestedRoomCheck.code,
+    });
+    return null;
+  }
+  const requestedRoomSlug = requestedRoomCheck?.ok ? requestedRoomCheck.slug : undefined;
+
   const studioSession = getStudioSessionFromRequest(req);
   if (studioSession) {
+    if (studioSession.role === 'viewer') {
+      res.status(403).json({
+        error: 'Read-only viewer session cannot access private Stage controls',
+        code: 'STAGE_FORBIDDEN',
+      });
+      return null;
+    }
     if (options?.requireCsrfForStudioMutation && req.method !== 'GET' && req.method !== 'HEAD') {
       const csrf = verifyCsrfForMutation(req, studioSession);
       if (!csrf.ok) {
@@ -103,7 +132,7 @@ function authorizeStageReader(
         return null;
       }
     }
-    return { roleScope: 'operator' };
+    return { roleScope: 'operator', roomSlug: requestedRoomSlug || MAIN_SANCTUARY_SLUG };
   }
   const rawQr = extractStageQrToken(req);
   if (!rawQr) {
@@ -130,9 +159,18 @@ function authorizeStageReader(
     });
     return null;
   }
+  const tokenRoom = check.token.room_slug || MAIN_SANCTUARY_SLUG;
+  if (requestedRoomSlug && tokenRoom !== requestedRoomSlug) {
+    res.status(403).json({
+      error: 'Stage QR token is scoped to a different room.',
+      code: 'STAGE_QR_ROOM_MISMATCH',
+    });
+    return null;
+  }
   return {
     roleScope: check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker',
     tokenId: check.token.id,
+    roomSlug: tokenRoom,
   };
 }
 
@@ -324,6 +362,16 @@ export function registerPhase2Routes(app: express.Application, ctx?: Phase2Route
   app.get('/api/phase2/stage/publications', (req, res) => {
     const auth = authorizeStageReader(req, res);
     if (!auth) return;
+    if (auth.roomSlug !== MAIN_SANCTUARY_SLUG) {
+      res.json({
+        roleScope: auth.roleScope,
+        visibility: 'private_stage',
+        roomSlug: auth.roomSlug,
+        roomIsolated: true,
+        publications: [],
+      });
+      return;
+    }
     const status = req.query.status ? String(req.query.status) : auth.roleScope === 'operator' ? undefined : 'published';
     const roleScope =
       auth.roleScope === 'operator'
@@ -334,6 +382,8 @@ export function registerPhase2Routes(app: express.Application, ctx?: Phase2Route
     res.json({
       roleScope: auth.roleScope,
       visibility: 'private_stage',
+      roomSlug: MAIN_SANCTUARY_SLUG,
+      roomIsolated: false,
       publications: listStagePublications({ status, roleScope }),
     });
   });
@@ -457,7 +507,18 @@ export function registerPhase2Routes(app: express.Application, ctx?: Phase2Route
   app.get('/api/phase2/stage/handoff/status', (req, res) => {
     const auth = authorizeStageReader(req, res);
     if (!auth) return;
+    if (auth.roomSlug !== MAIN_SANCTUARY_SLUG) {
+      res.json({
+        roomSlug: auth.roomSlug,
+        roomIsolated: true,
+        handoff: null,
+        history: [],
+      });
+      return;
+    }
     res.json({
+      roomSlug: MAIN_SANCTUARY_SLUG,
+      roomIsolated: false,
       handoff: getState().speakerHandoff || null,
       history: listSpeakerHandoffMessages(25),
     });
@@ -499,6 +560,14 @@ export function registerPhase2Routes(app: express.Application, ctx?: Phase2Route
       requireCsrfForStudioMutation: true,
     });
     if (!auth) return;
+    const bodyRoom = req.body?.roomSlug !== undefined ? String(req.body.roomSlug) : undefined;
+    if (auth.roomSlug !== MAIN_SANCTUARY_SLUG || (bodyRoom !== undefined && bodyRoom !== MAIN_SANCTUARY_SLUG)) {
+      res.status(403).json({
+        error: 'Secondary room clients cannot acknowledge Main Sanctuary speaker handoffs.',
+        code: 'STAGE_ROOM_ISOLATED',
+      });
+      return;
+    }
     const nextState = acknowledgeSpeakerHandoff();
     const updatedRecord = markLatestHandoffReceived();
     broadcastScopedEvent('stage:handoff_updated', { record: updatedRecord, handoff: nextState.speakerHandoff }, ['operator', 'remote', 'stage']);

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
+  CalendarCheck,
   CheckCircle2,
   ExternalLink,
   ListMusic,
@@ -14,7 +16,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { openStageWindow } from '../../hooks/usePresentationSync';
-import type { Hymn, PresentationState, UILanguage, WorshipSet } from '../../shared/types';
+import type { Hymn, PresentationState, ServicePlanV2, UILanguage, WorshipSet } from '../../shared/types';
 import { useToast } from '../ui/ToastProvider';
 
 interface WorshipSetBuilderPanelProps {
@@ -30,6 +32,7 @@ interface DraftSetItem {
   targetBpm: number;
   notes: string;
   hasChordSheet?: boolean;
+  isAvailable?: boolean;
 }
 
 export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
@@ -42,6 +45,7 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
   const { pushToast } = useToast();
 
   const [sets, setSets] = useState<WorshipSet[]>([]);
+  const [servicePlans, setServicePlans] = useState<ServicePlanV2[]>([]);
   const [selectedSetId, setSelectedSetId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -52,9 +56,11 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
   // Editable draft for selected set
   const [draftName, setDraftName] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
+  const [draftServicePlanId, setDraftServicePlanId] = useState<string>('');
   const [draftItems, setDraftItems] = useState<DraftSetItem[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [syncingToPlan, setSyncingToPlan] = useState(false);
 
   // Add item form
   const [addHymnId, setAddHymnId] = useState<string>('');
@@ -100,6 +106,12 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
 
   useEffect(() => {
     loadSets();
+    fetch('/api/service-plans')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list) => {
+        if (Array.isArray(list)) setServicePlans(list);
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -112,12 +124,14 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
     if (!selectedSet) {
       setDraftName('');
       setDraftNotes('');
+      setDraftServicePlanId('');
       setDraftItems([]);
       setDirty(false);
       return;
     }
     setDraftName(selectedSet.name);
     setDraftNotes(selectedSet.notes || '');
+    setDraftServicePlanId(selectedSet.service_plan_id ? String(selectedSet.service_plan_id) : '');
     setDraftItems(
       selectedSet.items.map((it) => ({
         hymnId: it.hymn_id,
@@ -125,6 +139,7 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
         targetBpm: it.target_bpm || it.chord_bpm || 0,
         notes: it.notes || '',
         hasChordSheet: it.has_chord_sheet,
+        isAvailable: it.is_available !== false,
       }))
     );
     setDirty(false);
@@ -195,6 +210,7 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
         body: JSON.stringify({
           name: draftName.trim() || selectedSet.name,
           notes: draftNotes.trim(),
+          servicePlanId: draftServicePlanId ? Number(draftServicePlanId) : null,
           items: draftItems.map((it) => ({
             hymnId: it.hymnId,
             targetBpm: it.targetBpm,
@@ -250,8 +266,8 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
     }
   };
 
-  const handleConfirmedQueueToService = async () => {
-    if (!selectedSet) return;
+  const handleConfirmedQueueToService = async (replaceIfQueued = false) => {
+    if (!selectedSet || queuing) return;
     if (dirty) {
       await persistCurrentSet();
     }
@@ -260,7 +276,7 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
       const res = await fetch(`/api/worship-sets/${selectedSet.id}/queue`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: true }),
+        body: JSON.stringify({ confirm: true, replaceIfQueued }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -269,14 +285,52 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
       }
       setConfirmQueueOpen(false);
       onRefreshPresentation?.();
+      if (data.duplicatePrevented) {
+        pushToast(
+          isAr
+            ? 'قائمة الترانيم هذه مضافة بالفعل في قائمة الخدمة دون تكرار.'
+            : 'Worship set is already queued in Service Playlist (duplicate prevented).',
+          'info'
+        );
+      } else {
+        pushToast(
+          isAr
+            ? `تمت إضافة ${data.addedCount} ترنيمة إلى قائمة الاجتماع المباشرة.`
+            : `Queued ${data.addedCount} hymns into Service Playlist.`,
+          'success'
+        );
+      }
+    } finally {
+      setQueuing(false);
+    }
+  };
+
+  const handleSyncToServicePlan = async () => {
+    if (!selectedSet || !draftServicePlanId || syncingToPlan) return;
+    if (dirty) {
+      await persistCurrentSet();
+    }
+    setSyncingToPlan(true);
+    try {
+      const res = await fetch(`/api/worship-sets/${selectedSet.id}/attach-to-plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ servicePlanId: Number(draftServicePlanId), mode: 'replace_worship' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        pushToast(data.error || 'Failed to attach worship set to plan', 'error');
+        return;
+      }
+      await loadSets(selectedSet.id);
       pushToast(
         isAr
-          ? `تمت إضافة ${data.addedCount} ترنيمة إلى قائمة الاجتماع المباشرة.`
-          : `Queued ${data.addedCount} hymns into Service Playlist.`,
+          ? `تم ربط ومزامنة ${data.addedSections} ترنيمة مع خطة "${data.plan?.name || ''}".`
+          : `Synced ${data.addedSections} hymns into plan "${data.plan?.name || ''}".`,
         'success'
       );
     } finally {
-      setQueuing(false);
+      setSyncingToPlan(false);
     }
   };
 
@@ -413,6 +467,41 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
                   placeholder={isAr ? 'ملاحظات للموسيقيين...' : 'Musician cues / flow notes...'}
                   className={inputClass}
                 />
+                {servicePlans.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label={isAr ? 'ربط بخطة الخدمة' : 'Link to Service Plan'}
+                      value={draftServicePlanId}
+                      onChange={(e) => {
+                        setDraftServicePlanId(e.target.value);
+                        setDirty(true);
+                      }}
+                      data-testid="worship-set-service-plan-select"
+                      className="flex-1 min-w-[180px] bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-xl px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                    >
+                      <option value="">
+                        {isAr ? '— غير مربوطة بخطة خدمة —' : '— Not linked to a Service Plan —'}
+                      </option>
+                      {servicePlans.map((pl) => (
+                        <option key={pl.id} value={pl.id}>
+                          {pl.name} {pl.scheduled_date ? `(${pl.scheduled_date})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {draftServicePlanId && draftItems.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={syncingToPlan}
+                        onClick={handleSyncToServicePlan}
+                        data-testid="worship-set-sync-plan-btn"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold studio-btn-secondary rounded-xl whitespace-nowrap cursor-pointer disabled:opacity-45"
+                      >
+                        <CalendarCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                        <span>{syncingToPlan ? '...' : isAr ? 'مزامنة مع الخطة' : 'Sync to Plan'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -478,7 +567,15 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
                   <button
                     type="button"
                     disabled={queuing}
-                    onClick={handleConfirmedQueueToService}
+                    onClick={() => handleConfirmedQueueToService(true)}
+                    className="px-3 py-1.5 text-xs font-medium studio-btn-secondary rounded-lg cursor-pointer disabled:opacity-45"
+                  >
+                    {isAr ? 'تحديث إن وُجدت' : 'Replace if Queued'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={queuing}
+                    onClick={() => handleConfirmedQueueToService(false)}
                     data-testid="confirm-queue-worship-set-submit"
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold studio-btn-primary rounded-lg cursor-pointer"
                   >
@@ -583,6 +680,12 @@ export const WorshipSetBuilderPanel: React.FC<WorshipSetBuilderPanelProps> = ({
                               <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--accent-ink)]">
                                 <Music2 className="w-2.5 h-2.5" />
                                 <span>Chords</span>
+                              </span>
+                            )}
+                            {it.isAvailable === false && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--semantic-danger)]/15 text-[var(--semantic-danger)]">
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                <span>{isAr ? 'غير متوفرة' : 'Unavailable'}</span>
                               </span>
                             )}
                           </div>

@@ -7,21 +7,24 @@ import { Monitor, Music, Smartphone, Users } from 'lucide-react';
 interface UnifiedDeviceBarProps {
   active: 'speaker' | 'musician' | 'remote';
   lang?: 'ar' | 'en';
+  roomSlug?: string;
 }
 
-export const UnifiedDeviceBar: React.FC<UnifiedDeviceBarProps> = ({ active, lang = 'ar' }) => {
+export const UnifiedDeviceBar: React.FC<UnifiedDeviceBarProps> = ({ active, lang = 'ar', roomSlug }) => {
   const isAr = lang === 'ar';
+  const roomQuery =
+    roomSlug && roomSlug !== 'main-sanctuary' ? `room=${encodeURIComponent(roomSlug)}` : '';
   const items: Array<{ id: string; href: string; label: string; icon: typeof Monitor; isActive: boolean }> = [
     {
       id: 'speaker',
-      href: '/stage',
+      href: roomQuery ? `/stage?${roomQuery}` : '/stage',
       label: isAr ? 'شاشة المنصة' : 'Stage & Timer',
       icon: Monitor,
       isActive: active === 'speaker',
     },
     {
       id: 'musician',
-      href: '/stage?mode=musician',
+      href: roomQuery ? `/stage?mode=musician&${roomQuery}` : '/stage?mode=musician',
       label: isAr ? 'الموسيقيين' : 'Musician',
       icon: Music,
       isActive: active === 'musician',

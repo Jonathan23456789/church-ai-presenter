@@ -326,6 +326,50 @@ export type AgentToolName =
   | 'generate_scripture_slides'
   | 'undo_last_action';
 
+export type AgentToolReversibility = 'read_only' | 'reversible' | 'conditional' | 'irreversible';
+
+export type AgentUndoStatus =
+  | 'available'
+  | 'undone'
+  | 'expired'
+  | 'conflict'
+  | 'forbidden'
+  | 'not_found'
+  | 'unavailable'
+  | 'failed';
+
+export interface AgentUndoStackItem {
+  id: string;
+  actionId: string;
+  tool: AgentToolName;
+  label: string;
+  reversibility: 'reversible' | 'conditional';
+  scopeLabelAr: string;
+  scopeLabelEn: string;
+  residualNoteAr?: string;
+  residualNoteEn?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface AgentUndoResult {
+  success: boolean;
+  undoId: string;
+  actionId?: string;
+  tool?: AgentToolName;
+  label: string;
+  status: AgentUndoStatus;
+  code: string;
+  summaryAr: string;
+  summaryEn: string;
+  partialReversal?: boolean;
+  residualNoteAr?: string;
+  residualNoteEn?: string;
+  nextUndoId?: string | null;
+  verifiedPostState: boolean;
+  state: PresentationState;
+}
+
 export interface AgentActionRegistryEntry {
   tool: AgentToolName;
   category: AgentPermissionCategory;
@@ -335,8 +379,10 @@ export interface AgentActionRegistryEntry {
   descriptionEn: string;
   riskLevel: 'safe' | 'moderate' | 'high';
   supportsUndo: boolean;
+  reversibility?: AgentToolReversibility;
   offline: boolean;
   payloadFields: string[];
+  operatorCatalogVisible?: boolean;
 }
 
 export interface AgentSessionContextPayload {
@@ -381,6 +427,18 @@ export interface AgentAction {
   resultSummary?: string;
   error?: string;
   undoId?: string;
+  reversible?: boolean;
+  undoStatus?: AgentUndoStatus;
+  undoReversibility?: 'reversible' | 'conditional' | 'irreversible';
+  undoExpiresAt?: string;
+  undoScopeLabelAr?: string;
+  undoScopeLabelEn?: string;
+  undoUnavailableReasonAr?: string;
+  undoUnavailableReasonEn?: string;
+  verifiedPostState?: boolean;
+  verificationNoteAr?: string;
+  verificationNoteEn?: string;
+  deduplicated?: boolean;
   executedAt?: string;
   durationMs?: number;
   candidates?: AgentCandidate[];
@@ -451,6 +509,18 @@ export interface AgentExecutionResult {
   resultSummary: string;
   error?: string;
   undoId?: string;
+  reversible?: boolean;
+  undoStatus?: AgentUndoStatus;
+  undoReversibility?: 'reversible' | 'conditional' | 'irreversible';
+  undoExpiresAt?: string;
+  undoScopeLabelAr?: string;
+  undoScopeLabelEn?: string;
+  undoUnavailableReasonAr?: string;
+  undoUnavailableReasonEn?: string;
+  verifiedPostState?: boolean;
+  verificationNoteAr?: string;
+  verificationNoteEn?: string;
+  deduplicated?: boolean;
   data?: Record<string, unknown>;
   state?: PresentationState;
   permissions?: AgentPermissionConfig;
@@ -541,6 +611,38 @@ export type TranslationDirection = 'ar-en' | 'en-ar';
 export type MarianModelId = 'Xenova/opus-mt-ar-en' | 'Xenova/opus-mt-en-ar';
 
 export type TranslationEngineStatus = 'idle' | 'loading' | 'translating' | 'ready' | 'error';
+
+export type OfflineTranslationReadinessState =
+  | 'GROUNDED_READY'
+  | 'NEURAL_READY'
+  | 'NEURAL_ASSETS_MISSING'
+  | 'MODEL_LOAD_FAILED'
+  | 'NOT_VERIFIED';
+
+export interface MarianAssetVerificationResult {
+  modelId: MarianModelId;
+  state: 'NEURAL_READY' | 'NEURAL_ASSETS_MISSING' | 'MODEL_LOAD_FAILED' | 'NOT_VERIFIED';
+  manifestFound: boolean;
+  presentFiles: string[];
+  missingFiles: string[];
+  missingWeightFiles: string[];
+  expectedTotalBytes: number;
+  missingBytes: number;
+  checkedAt: string;
+  messageAr: string;
+  messageEn: string;
+}
+
+export interface OfflineTranslationReadinessSnapshot {
+  state: OfflineTranslationReadinessState;
+  groundedAvailable: boolean;
+  models: Record<MarianModelId, MarianAssetVerificationResult>;
+  missingSummaryFiles: string[];
+  messageAr: string;
+  messageEn: string;
+  cloudOptInRequired: true;
+  checkedAt: string;
+}
 
 export interface LocalTranslationResult {
   sourceText: string;

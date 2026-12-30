@@ -59,7 +59,7 @@ test('Audit Regression 1: DELETE /api/backup/snapshot/:filename enforces CSRF to
     assert.equal(wrongCsrf.status, 403);
 
     // 4. Snapshot must still exist after blocked deletes
-    const dl = await fetch(`${target}/download`);
+    const dl = await fetch(`${target}/download`, { headers: { Cookie: session.cookiePair } });
     assert.equal(dl.status, 200);
     await dl.arrayBuffer();
 
@@ -121,12 +121,15 @@ test('Audit Regression 2: POST /api/database/restore & POST /api/backup/restore 
 
 test('Audit Regression 3: Portable .churchly.json backup round-trip preserves ecosystem tables and legacy v1 compatibility', async () => {
   const prevDbPath = process.env.CHURCHLY_DB_PATH;
+  const prevBackupsDir = process.env.CHURCHLY_BACKUPS_DIR;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'churchly-eco-backup-'));
   const tmpDb = path.join(tmpDir, 'test.db');
+  const tmpBackups = path.join(tmpDir, 'backups');
 
   try {
     closeDb();
     process.env.CHURCHLY_DB_PATH = tmpDb;
+    process.env.CHURCHLY_BACKUPS_DIR = tmpBackups;
     const db = getDb();
     ensureEcosystemSchema();
 
@@ -247,6 +250,11 @@ test('Audit Regression 3: Portable .churchly.json backup round-trip preserves ec
     } else {
       process.env.CHURCHLY_DB_PATH = prevDbPath;
     }
+    if (prevBackupsDir === undefined) {
+      delete process.env.CHURCHLY_BACKUPS_DIR;
+    } else {
+      process.env.CHURCHLY_BACKUPS_DIR = prevBackupsDir;
+    }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -293,7 +301,7 @@ test('Audit Regression 5: Host & X-Forwarded-Host injection attempts are sanitiz
   try {
     const evilHost = 'evil.example/phish@127.0.0.1';
     const remoteRes = await fetch(`${BASE_URL}/api/remote/info`, {
-      headers: { 'X-Forwarded-Host': evilHost },
+      headers: { Cookie: session.cookiePair, 'X-Forwarded-Host': evilHost },
     });
     assert.equal(remoteRes.status, 200);
     const remoteData = (await remoteRes.json()) as { activeRemoteUrl: string };

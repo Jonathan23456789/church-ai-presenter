@@ -11,7 +11,19 @@ import { checkBroadcastPermission, saveUploadedLogoFile, updateBroadcastRolePerm
 import { parsePptxOrPptFile } from '../server/pptxParser';
 import { parseUploadedBuffer } from '../server/verseviewImporter';
 import { assertSafePublicHttpUrl } from '../server/universalHymnFinder';
+import express from 'express';
 import { getState, updateStageDisplayState } from '../server/presentationState';
+import { registerProductionOsRoutes } from '../server/productionOsRoutes';
+import {
+  SESSION_COOKIE_NAME,
+  CSRF_HEADER_NAME,
+  createStudioSession,
+  expireStudioSessionForTest,
+  isTrustedBootstrapRequest,
+  resolveAutoBootstrapPolicy,
+  revokeStudioSessionToken,
+} from '../server/studioSessionService';
+import { registerStudioRoutes } from '../server/studioRoutes';
 
 test('Churchly Security & Contract Regression Suite', async (t) => {
   const prevEnvPath = process.env.CHURCHLY_DB_PATH;
@@ -183,5 +195,229 @@ test('Churchly Security & Contract Regression Suite', async (t) => {
     assert.strictEqual(checkBroadcastPermission('operator', 'control_broadcast', '0000').allowed, false);
     assert.strictEqual(checkBroadcastPermission('operator', 'control_broadcast', '4321').allowed, true);
     closeDb();
+  });
+
+  await t.test('8. P1-C System diagnostic routes enforce session auth, role separation, and ignore spoofed headers', async () => {
+    const authDb = path.join(tmpRoot, 'sys_auth.db');
+    closeDb();
+    process.env.CHURCHLY_DB_PATH = authDb;
+    getDb();
+
+    const app = express();
+    app.use(express.json());
+    registerProductionOsRoutes(app);
+
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address() as { port: number };
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    const viewer = createStudioSession({ role: 'viewer', actorName: 'Read Only Viewer' });
+    const operator = createStudioSession({ role: 'operator', actorName: 'Service Operator' });
+    const director = createStudioSession({ role: 'director', actorName: 'Service Director' });
+    const revoked = createStudioSession({ role: 'director', actorName: 'Revoked Director' });
+    revokeStudioSessionToken(revoked.rawToken);
+
+    try {
+      const protectedRoutes = [
+        '/api/system/health',
+        '/api/system/preflight',
+        '/api/system/errors',
+        '/api/system/migrations',
+        '/api/plugins',
+      ];
+
+      // 1. Unauthenticated requests & spoofed x-studio-role header must return 401.
+      for (const route of protectedRoutes) {
+        const resNoAuth = await fetch(`${base}${route}`);
+        assert.strictEqual(resNoAuth.status, 401, `Expected 401 unauthenticated for ${route}`);
+
+        const resSpoof = await fetch(`${base}${route}`, {
+          headers: { 'x-studio-role': 'director' },
+        });
+        assert.strictEqual(resSpoof.status, 401, `Expected 401 with spoofed header for ${route}`);
+
+        const resInvalid = await fetch(`${base}${route}`, {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=invalid-forged-token` },
+        });
+        assert.strictEqual(resInvalid.status, 401, `Expected 401 for invalid cookie on ${route}`);
+
+        const resRevoked = await fetch(`${base}${route}`, {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${revoked.rawToken}` },
+        });
+        assert.strictEqual(resRevoked.status, 401, `Expected 401 for revoked session on ${route}`);
+      }
+
+      // 2. Viewer role is denied on all diagnostic & plugin routes (403).
+      for (const route of protectedRoutes) {
+        const res = await fetch(`${base}${route}`, {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${viewer.rawToken}`, 'x-studio-role': 'director' },
+        });
+        assert.strictEqual(res.status, 403, `Expected 403 for viewer on ${route}`);
+      }
+
+      // 3. Operator can access health, preflight, and plugins list, but NOT director-only errors/migrations.
+      for (const route of ['/api/system/health', '/api/system/preflight', '/api/plugins']) {
+        const res = await fetch(`${base}${route}`, {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${operator.rawToken}` },
+        });
+        assert.strictEqual(res.status, 200, `Expected 200 for operator on ${route}`);
+      }
+      for (const route of ['/api/system/errors', '/api/system/migrations']) {
+        const res = await fetch(`${base}${route}`, {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${operator.rawToken}` },
+        });
+        assert.strictEqual(res.status, 403, `Expected 403 for operator on director-only ${route}`);
+      }
+
+      // 4. Director can access all diagnostic endpoints, and preflight embeds diagnostics in one pass.
+      for (const route of protectedRoutes) {
+        const res = await fetch(`${base}${route}`, {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${director.rawToken}` },
+        });
+        assert.strictEqual(res.status, 200, `Expected 200 for director on ${route}`);
+        if (route === '/api/system/preflight') {
+          const body = (await res.json()) as { overallStatus?: string; diagnostics?: unknown };
+          assert.ok(body.overallStatus);
+          assert.ok(body.diagnostics);
+        }
+      }
+    } finally {
+      revokeStudioSessionToken(viewer.rawToken);
+      revokeStudioSessionToken(operator.rawToken);
+      revokeStudioSessionToken(director.rawToken);
+      server.close();
+      closeDb();
+    }
+  });
+
+  await t.test('9. P1 Security Remediation: expired sessions, plugin CSRF, proxy-trust boundary, and external bootstrap denial', async () => {
+    const authDb = path.join(tmpRoot, 'p1_rem_auth.db');
+    closeDb();
+    process.env.CHURCHLY_DB_PATH = authDb;
+    getDb();
+
+    const prevTrustProxy = process.env.CHURCHLY_TRUST_PROXY;
+    const prevSingleBooth = process.env.CHURCHLY_SINGLE_BOOTH_MODE;
+    const prevTrustLan = process.env.CHURCHLY_TRUST_PRIVATE_LAN;
+    delete process.env.CHURCHLY_TRUST_PROXY;
+    delete process.env.CHURCHLY_SINGLE_BOOTH_MODE;
+    delete process.env.CHURCHLY_TRUST_PRIVATE_LAN;
+
+    const app = express();
+    app.use(express.json());
+    registerStudioRoutes(app);
+    registerProductionOsRoutes(app);
+
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address() as { port: number };
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    const expired = createStudioSession({ role: 'director', actorName: 'Expired Director' });
+    expireStudioSessionForTest(expired.rawToken);
+    const director = createStudioSession({ role: 'director', actorName: 'Active Director' });
+    const operator = createStudioSession({ role: 'operator', actorName: 'Active Operator' });
+
+    try {
+      // 1. Expired Director session is strictly rejected with 401.
+      const resExp = await fetch(`${base}/api/system/health`, {
+        headers: { Cookie: `${SESSION_COOKIE_NAME}=${expired.rawToken}` },
+      });
+      assert.strictEqual(resExp.status, 401, 'Expired session must be rejected with 401');
+
+      // 2. Plugin mutation rejects missing/invalid CSRF (403) and operator role (403), allows Director with valid CSRF (201).
+      const noCsrf = await fetch(`${base}/api/plugins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: `${SESSION_COOKIE_NAME}=${director.rawToken}` },
+        body: JSON.stringify({ id: 'csrf-test-plugin', name: 'Test', version: '1.0.0' }),
+      });
+      assert.strictEqual(noCsrf.status, 403, 'POST /api/plugins without CSRF must fail with 403');
+
+      const opCreate = await fetch(`${base}/api/plugins`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `${SESSION_COOKIE_NAME}=${operator.rawToken}`,
+          [CSRF_HEADER_NAME]: operator.session.csrfToken,
+        },
+        body: JSON.stringify({ id: 'op-test-plugin', name: 'Test', version: '1.0.0' }),
+      });
+      assert.strictEqual(opCreate.status, 403, 'Operator must not register plugins');
+
+      const dirCreate = await fetch(`${base}/api/plugins`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `${SESSION_COOKIE_NAME}=${director.rawToken}`,
+          [CSRF_HEADER_NAME]: director.session.csrfToken,
+        },
+        body: JSON.stringify({ id: 'dir-test-plugin', name: 'Verified Plugin', version: '1.0.0' }),
+      });
+      assert.strictEqual(dirCreate.status, 201, 'Director with valid CSRF may register plugin');
+
+      // 3. Zero-login local direct loopback session bootstrap STILL grants Director.
+      const localBoot = await fetch(`${base}/api/studio/session`);
+      assert.strictEqual(localBoot.status, 200);
+      const localBody = (await localBoot.json()) as { role?: string; csrfToken?: string };
+      assert.strictEqual(localBody.role, 'director');
+      assert.ok(localBody.csrfToken);
+
+      // 4. Proxied / external request with browser-style headers NEVER receives Director!
+      const extBoot = await fetch(`${base}/api/studio/session`, {
+        headers: {
+          'x-forwarded-for': '203.0.113.55',
+          'sec-fetch-site': 'same-origin',
+          origin: base,
+        },
+      });
+      assert.strictEqual(extBoot.status, 200);
+      const extBody = (await extBoot.json()) as { role?: string };
+      assert.strictEqual(extBody.role, 'viewer', 'External proxied browser must receive read-only viewer, NEVER director');
+      const extCookie = extBoot.headers.get('set-cookie')?.split(';')[0] || '';
+      const extDiag = await fetch(`${base}/api/system/preflight`, { headers: { Cookie: extCookie } });
+      assert.strictEqual(extDiag.status, 403, 'External viewer session must be blocked from /api/system/preflight');
+
+      // 5. Spoofed X-Forwarded-Host is ignored when CHURCHLY_TRUST_PROXY is unset.
+      const spoofFwdHostReq = {
+        headers: {
+          host: 'public.churchly.app',
+          'x-forwarded-host': 'evil.example',
+          origin: 'https://evil.example',
+          'sec-fetch-site': 'same-origin',
+          'x-forwarded-for': '203.0.113.77',
+        },
+        socket: { remoteAddress: '203.0.113.77' },
+      } as any;
+      assert.strictEqual(resolveAutoBootstrapPolicy(spoofFwdHostReq, 'api').allow, false);
+      assert.strictEqual(isTrustedBootstrapRequest(spoofFwdHostReq, 'api'), false);
+
+      // 6. Document navigation from untrusted external visitor NEVER mints Director.
+      const extDocReq = {
+        headers: {
+          host: 'public.churchly.app',
+          'sec-fetch-dest': 'document',
+          'sec-fetch-site': 'none',
+          'x-forwarded-for': '203.0.113.88',
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as any;
+      const extDocPolicy = resolveAutoBootstrapPolicy(extDocReq, 'document');
+      assert.strictEqual(extDocPolicy.role, 'viewer');
+      assert.strictEqual(isTrustedBootstrapRequest(extDocReq, 'document'), false);
+    } finally {
+      if (prevTrustProxy === undefined) delete process.env.CHURCHLY_TRUST_PROXY;
+      else process.env.CHURCHLY_TRUST_PROXY = prevTrustProxy;
+      if (prevSingleBooth === undefined) delete process.env.CHURCHLY_SINGLE_BOOTH_MODE;
+      else process.env.CHURCHLY_SINGLE_BOOTH_MODE = prevSingleBooth;
+      if (prevTrustLan === undefined) delete process.env.CHURCHLY_TRUST_PRIVATE_LAN;
+      else process.env.CHURCHLY_TRUST_PRIVATE_LAN = prevTrustLan;
+      revokeStudioSessionToken(director.rawToken);
+      revokeStudioSessionToken(operator.rawToken);
+      server.close();
+      closeDb();
+    }
   });
 });

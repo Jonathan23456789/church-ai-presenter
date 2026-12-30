@@ -263,133 +263,146 @@ test('DOCX upload validation, ingestion, text preview, and cleanup work end-to-e
 });
 
 test('Live HTTP API: providers, SSRF blocking, YouTube & Google Slides embed import, duplicate check, projection, clean delete', async () => {
-  // 1. Capabilities endpoint
-  const provRes = await fetch(`${BASE_URL}/api/media/providers`);
-  assert.equal(provRes.status, 200);
-  const providers = await provRes.json();
-  assert.equal(Array.isArray(providers), true);
-  assert.equal(providers.length, 8);
-
-  // 2. SSRF block over HTTP
-  const ssrfRes = await fetch(`${BASE_URL}/api/media/import/analyze`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: 'http://169.254.169.254/latest/meta-data/' }),
+  const sessRes = await fetch(`${BASE_URL}/api/studio/session`, {
+    headers: { Accept: 'application/json', 'Sec-Fetch-Site': 'same-origin' },
   });
-  assert.equal(ssrfRes.status, 400);
-  const ssrfData = await ssrfRes.json();
-  assert.equal(ssrfData.ok, false);
-  assert.equal(ssrfData.errorCode, 'SSRF_BLOCKED');
-
-  // 3. Invalid URL block
-  const badRes = await fetch(`${BASE_URL}/api/media/import/analyze`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: 'javascript:alert(1)' }),
-  });
-  assert.equal(badRes.status, 400);
-
-  // 4. Import YouTube authorized embed (works even offline without oEmbed response)
-  const ytUrl = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
-  const gsUrl = 'https://docs.google.com/presentation/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit';
-
-  const createdMediaIds: number[] = [];
-  const createdJobIds: string[] = [];
+  assert.equal(sessRes.status, 200);
+  const cookie = (sessRes.headers.getSetCookie?.() || [])[0]?.split(';')[0] || '';
+  const { csrfToken } = (await sessRes.json()) as { csrfToken: string };
+  const authHeaders = { Cookie: cookie, 'x-studio-csrf': csrfToken };
+  const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
 
   try {
-    const execYt = await fetch(`${BASE_URL}/api/media/import/execute`, {
+    // 1. Capabilities endpoint
+    const provRes = await fetch(`${BASE_URL}/api/media/providers`);
+    assert.equal(provRes.status, 200);
+    const providers = await provRes.json();
+    assert.equal(Array.isArray(providers), true);
+    assert.equal(providers.length, 8);
+
+    // 2. SSRF block over HTTP
+    const ssrfRes = await fetch(`${BASE_URL}/api/media/import/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url: ytUrl,
-        customTitle: '__TEST_YT_EMBED__',
-        category: 'TestImport',
-        tags: ['test-embed'],
-      }),
+      headers: jsonHeaders,
+      body: JSON.stringify({ url: 'http://169.254.169.254/latest/meta-data/' }),
     });
-    const ytPayload = await execYt.json();
-    assert.ok(execYt.status === 200 || execYt.status === 201, `Unexpected YT status ${execYt.status}: ${JSON.stringify(ytPayload)}`);
-    assert.ok(ytPayload.item?.id);
-    assert.ok(ytPayload.job?.id);
-    createdMediaIds.push(ytPayload.item.id);
-    createdJobIds.push(ytPayload.job.id);
-    assert.equal(ytPayload.item.provider, 'youtube');
-    assert.equal(ytPayload.item.storage_status, 'external_embed');
-    assert.ok(ytPayload.item.embed_url?.includes('youtube-nocookie.com/embed/aqz-KE-bpKQ'));
-    assert.equal(ytPayload.item.stream_url, '');
-    assert.equal(ytPayload.item.download_url, '');
+    assert.equal(ssrfRes.status, 400);
+    const ssrfData = await ssrfRes.json();
+    assert.equal(ssrfData.ok, false);
+    assert.equal(ssrfData.errorCode, 'SSRF_BLOCKED');
 
-    // 5. Duplicate detection
-    const dupRes = await fetch(`${BASE_URL}/api/media/import/execute`, {
+    // 3. Invalid URL block
+    const badRes = await fetch(`${BASE_URL}/api/media/import/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: ytUrl, customTitle: '__TEST_YT_DUP__' }),
+      headers: jsonHeaders,
+      body: JSON.stringify({ url: 'javascript:alert(1)' }),
     });
-    const dupPayload = await dupRes.json();
-    assert.equal(dupRes.status, 200);
-    assert.equal(dupPayload.duplicate, true);
-    assert.equal(dupPayload.item.id, ytPayload.item.id);
-    if (dupPayload.job?.id) createdJobIds.push(dupPayload.job.id);
+    assert.equal(badRes.status, 400);
 
-    // 6. Stream / download return clean 400 for external embeds
-    const streamRes = await fetch(`${BASE_URL}/api/media/${ytPayload.item.id}/stream`);
-    assert.equal(streamRes.status, 400);
-    const dlRes = await fetch(`${BASE_URL}/api/media/${ytPayload.item.id}/download`);
-    assert.equal(dlRes.status, 400);
+    // 4. Import YouTube authorized embed (works even offline without oEmbed response)
+    const ytUrl = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+    const gsUrl = 'https://docs.google.com/presentation/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit';
 
-    // 7. Filter by storageStatus=external_embed
-    const filterRes = await fetch(`${BASE_URL}/api/media?storageStatus=external_embed&provider=youtube`);
-    assert.equal(filterRes.status, 200);
-    const filteredList = await filterRes.json();
-    const listArr = Array.isArray(filteredList) ? filteredList : filteredList.items || [];
-    assert.ok(listArr.some((i: MediaItem) => i.id === ytPayload.item.id));
+    const createdMediaIds: number[] = [];
+    const createdJobIds: string[] = [];
 
-    // 8. Present to projector emits embedUrl
-    const presentRes = await fetch(`${BASE_URL}/api/media/${ytPayload.item.id}/present`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slideIndex: 0 }),
-    });
-    assert.equal(presentRes.status, 200);
-    const presState = await presentRes.json();
-    const activeSlide = presState.slides?.[0];
-    assert.equal(activeSlide?.storageStatus, 'external_embed');
-    assert.ok(activeSlide?.embedUrl?.includes('youtube-nocookie.com/embed/aqz-KE-bpKQ'));
+    try {
+      const execYt = await fetch(`${BASE_URL}/api/media/import/execute`, {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          url: ytUrl,
+          customTitle: '__TEST_YT_EMBED__',
+          category: 'TestImport',
+          tags: ['test-embed'],
+        }),
+      });
+      const ytPayload = await execYt.json();
+      assert.ok(execYt.status === 200 || execYt.status === 201, `Unexpected YT status ${execYt.status}: ${JSON.stringify(ytPayload)}`);
+      assert.ok(ytPayload.item?.id);
+      assert.ok(ytPayload.job?.id);
+      createdMediaIds.push(ytPayload.item.id);
+      createdJobIds.push(ytPayload.job.id);
+      assert.equal(ytPayload.item.provider, 'youtube');
+      assert.equal(ytPayload.item.storage_status, 'external_embed');
+      assert.ok(ytPayload.item.embed_url?.includes('youtube-nocookie.com/embed/aqz-KE-bpKQ'));
+      assert.equal(ytPayload.item.stream_url, '');
+      assert.equal(ytPayload.item.download_url, '');
 
-    // 9. Import Google Slides authorized embed
-    const execGs = await fetch(`${BASE_URL}/api/media/import/execute`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url: gsUrl,
-        customTitle: '__TEST_GSLIDES_EMBED__',
-        category: 'TestImport',
-      }),
-    });
-    const gsPayload = await execGs.json();
-    assert.ok(execGs.status === 200 || execGs.status === 201, `Unexpected GS status ${execGs.status}: ${JSON.stringify(gsPayload)}`);
-    assert.ok(gsPayload.item?.id);
-    createdMediaIds.push(gsPayload.item.id);
-    if (gsPayload.job?.id) createdJobIds.push(gsPayload.job.id);
-    assert.equal(gsPayload.item.provider, 'google_slides');
-    assert.equal(gsPayload.item.media_type, 'presentation');
-    assert.ok(gsPayload.item.embed_url?.includes('docs.google.com/presentation/d/'));
-    assert.ok(gsPayload.item.embed_url?.includes('/embed'));
+      // 5. Duplicate detection
+      const dupRes = await fetch(`${BASE_URL}/api/media/import/execute`, {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ url: ytUrl, customTitle: '__TEST_YT_DUP__' }),
+      });
+      const dupPayload = await dupRes.json();
+      assert.equal(dupRes.status, 200);
+      assert.equal(dupPayload.duplicate, true);
+      assert.equal(dupPayload.item.id, ytPayload.item.id);
+      if (dupPayload.job?.id) createdJobIds.push(dupPayload.job.id);
 
-    // 10. Jobs listing contains our completed jobs
-    const jobsRes = await fetch(`${BASE_URL}/api/media/import/jobs?limit=20`);
-    assert.equal(jobsRes.status, 200);
-    const jobsList = await jobsRes.json();
-    assert.ok(jobsList.some((j: { id: string }) => j.id === ytPayload.job.id));
+      // 6. Stream / download return clean 400 for external embeds
+      const streamRes = await fetch(`${BASE_URL}/api/media/${ytPayload.item.id}/stream`);
+      assert.equal(streamRes.status, 400);
+      const dlRes = await fetch(`${BASE_URL}/api/media/${ytPayload.item.id}/download`);
+      assert.equal(dlRes.status, 400);
+
+      // 7. Filter by storageStatus=external_embed
+      const filterRes = await fetch(`${BASE_URL}/api/media?storageStatus=external_embed&provider=youtube`);
+      assert.equal(filterRes.status, 200);
+      const filteredList = await filterRes.json();
+      const listArr = Array.isArray(filteredList) ? filteredList : filteredList.items || [];
+      assert.ok(listArr.some((i: MediaItem) => i.id === ytPayload.item.id));
+
+      // 8. Present to projector emits embedUrl
+      const presentRes = await fetch(`${BASE_URL}/api/media/${ytPayload.item.id}/present`, {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ slideIndex: 0 }),
+      });
+      assert.equal(presentRes.status, 200);
+      const presState = await presentRes.json();
+      const activeSlide = presState.slides?.[0];
+      assert.equal(activeSlide?.storageStatus, 'external_embed');
+      assert.ok(activeSlide?.embedUrl?.includes('youtube-nocookie.com/embed/aqz-KE-bpKQ'));
+
+      // 9. Import Google Slides authorized embed
+      const execGs = await fetch(`${BASE_URL}/api/media/import/execute`, {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          url: gsUrl,
+          customTitle: '__TEST_GSLIDES_EMBED__',
+          category: 'TestImport',
+        }),
+      });
+      const gsPayload = await execGs.json();
+      assert.ok(execGs.status === 200 || execGs.status === 201, `Unexpected GS status ${execGs.status}: ${JSON.stringify(gsPayload)}`);
+      assert.ok(gsPayload.item?.id);
+      createdMediaIds.push(gsPayload.item.id);
+      if (gsPayload.job?.id) createdJobIds.push(gsPayload.job.id);
+      assert.equal(gsPayload.item.provider, 'google_slides');
+      assert.equal(gsPayload.item.media_type, 'presentation');
+      assert.ok(gsPayload.item.embed_url?.includes('docs.google.com/presentation/d/'));
+      assert.ok(gsPayload.item.embed_url?.includes('/embed'));
+
+      // 10. Jobs listing contains our completed jobs
+      const jobsRes = await fetch(`${BASE_URL}/api/media/import/jobs?limit=20`);
+      assert.equal(jobsRes.status, 200);
+      const jobsList = await jobsRes.json();
+      assert.ok(jobsList.some((j: { id: string }) => j.id === ytPayload.job.id));
+    } finally {
+      // Cleanup DB rows safely
+      for (const id of createdMediaIds) {
+        await fetch(`${BASE_URL}/api/media/${id}`, { method: 'DELETE', headers: authHeaders });
+      }
+      for (const jid of createdJobIds) {
+        await fetch(`${BASE_URL}/api/media/import/jobs/${encodeURIComponent(jid)}`, { method: 'DELETE', headers: authHeaders });
+      }
+      // Reset projector live state back to clean hidden/empty
+      await fetch(`${BASE_URL}/api/presentation/hide`, { method: 'POST', headers: authHeaders }).catch(() => {});
+    }
   } finally {
-    // Cleanup DB rows safely
-    for (const id of createdMediaIds) {
-      await fetch(`${BASE_URL}/api/media/${id}`, { method: 'DELETE' });
-    }
-    for (const jid of createdJobIds) {
-      await fetch(`${BASE_URL}/api/media/import/jobs/${encodeURIComponent(jid)}`, { method: 'DELETE' });
-    }
-    // Reset projector live state back to clean hidden/empty
-    await fetch(`${BASE_URL}/api/presentation/hide`, { method: 'POST' }).catch(() => {});
+    await fetch(`${BASE_URL}/api/studio/session/revoke`, { method: 'POST', headers: authHeaders });
   }
 });

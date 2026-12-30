@@ -14,6 +14,9 @@ import fs from 'node:fs';
 import { getDb } from './db';
 import { getSetting, updateSettings } from './presentationState';
 import { getMediaById, getMediaFilePaths, listMediaItems } from './mediaService';
+import { getHymnById } from './hymnService';
+import { getVersesRange } from './bibleService';
+import { getWorshipSetById } from './worshipService';
 import {
   getAnnouncementById,
   getServicePlanV2,
@@ -22,7 +25,7 @@ import {
   listServicePlansV2,
 } from './expansionService';
 import { getMediaSubtitles, parseWebVttCues } from './contentToolsService';
-import type { PresentationSlide } from '../src/shared/types';
+import type { BibleTranslationCode, PresentationSlide } from '../src/shared/types';
 
 // ============================================================================
 // SCHEMA MIGRATIONS (strictly additive & backward-compatible)
@@ -172,17 +175,34 @@ export function ensureEcosystemSchema(): void {
 // FEATURE #1 — SERVICE PLAN READINESS & MISSING MEDIA CHECK
 // ============================================================================
 
+export interface ServicePlanUnavailableItem {
+  sectionId: string;
+  sectionTitle: string;
+  itemType: 'media' | 'hymn' | 'bible' | 'announcement' | 'worship_set';
+  targetId?: number;
+  title: string;
+  reason: string;
+  actionAr: string;
+  actionEn: string;
+}
+
 export interface ServicePlanReadinessReport {
   planId: number;
   planName: string;
+  status: 'READY' | 'READY_WITH_WARNINGS' | 'NEEDS_REVIEW';
   totalSections: number;
   sectionsWithContent: number;
+  preparedItems: number;
   emptySections: Array<{ id: string; title: string; sectionType: string }>;
   linkedMediaCount: number;
   missingMedia: Array<{ sectionTitle: string; mediaId?: number; title: string; reason: string }>;
+  unavailableItems: ServicePlanUnavailableItem[];
+  worshipSetsSummary: Array<{ setId: number; name: string; totalHymns: number; missingHymns: number }>;
   totalDurationSec: number;
   readinessPct: number;
   readyForLive: boolean;
+  nextActionAr: string;
+  nextActionEn: string;
 }
 
 export function computeServicePlanReadiness(planId: number): ServicePlanReadinessReport | null {
@@ -193,8 +213,11 @@ export function computeServicePlanReadiness(planId: number): ServicePlanReadines
   const sections = Array.isArray(plan.sections) ? plan.sections : [];
   const emptySections: ServicePlanReadinessReport['emptySections'] = [];
   const missingMedia: ServicePlanReadinessReport['missingMedia'] = [];
+  const unavailableItems: ServicePlanUnavailableItem[] = [];
+  const seenWorshipSets = new Map<number, { setId: number; name: string; totalHymns: number; missingHymns: number }>();
   let linkedMediaCount = 0;
   let sectionsWithContent = 0;
+  let preparedItems = 0;
   let totalDurationSec = 0;
 
   for (const sec of sections) {
@@ -204,34 +227,72 @@ export function computeServicePlanReadiness(planId: number): ServicePlanReadines
       mediaId?: number;
       hymnId?: number;
       announcementId?: number;
-      bibleRef?: { bookCode?: string };
+      worshipSetId?: number;
+      worshipSetName?: string;
+      bibleRef?: {
+        translation?: BibleTranslationCode;
+        bookCode?: string;
+        chapter?: number;
+        verseStart?: number;
+        verseEnd?: number;
+      };
       customSlide?: { body?: string };
       title?: string;
     } | undefined;
-    const ref = (sec as unknown as { linkedRef?: { mediaId?: number; hymnId?: number; announcementId?: number; bookCode?: string; customBody?: string; label?: string } }).linkedRef;
+    const ref = (sec as unknown as {
+      linkedRef?: { mediaId?: number; hymnId?: number; announcementId?: number; bookCode?: string; customBody?: string; label?: string };
+    }).linkedRef;
+
     const mediaId = cue?.mediaId ?? ref?.mediaId;
+    const hymnId = cue?.hymnId ?? ref?.hymnId;
+    const announcementId = cue?.announcementId ?? ref?.announcementId;
+    const worshipSetId = sec.worshipSetId ?? cue?.worshipSetId;
+
     const hasLinkedRef = Boolean(
       mediaId ||
-        cue?.hymnId ||
-        ref?.hymnId ||
-        cue?.announcementId ||
-        ref?.announcementId ||
+        hymnId ||
+        announcementId ||
+        worshipSetId ||
         cue?.bibleRef?.bookCode ||
         ref?.bookCode ||
         (cue?.customSlide?.body && cue.customSlide.body.trim()) ||
         (ref?.customBody && ref.customBody.trim()) ||
         (sec.notes && sec.notes.trim())
     );
-    if (hasLinkedRef) {
-      sectionsWithContent += 1;
-    } else if (!['prayer', 'opening', 'closing', 'benediction', 'welcome'].includes(String(sec.sectionType))) {
-      emptySections.push({
-        id: sec.id,
-        title: sec.title,
-        sectionType: sec.sectionType,
-      });
-    } else {
-      sectionsWithContent += 1;
+
+    let sectionUnavailable = false;
+
+    if (worshipSetId) {
+      if (!seenWorshipSets.has(worshipSetId)) {
+        const ws = getWorshipSetById(Number(worshipSetId));
+        if (!ws) {
+          seenWorshipSets.set(Number(worshipSetId), {
+            setId: Number(worshipSetId),
+            name: sec.worshipSetName || cue?.worshipSetName || `Worship Set #${worshipSetId}`,
+            totalHymns: 0,
+            missingHymns: 1,
+          });
+          unavailableItems.push({
+            sectionId: sec.id,
+            sectionTitle: sec.title,
+            itemType: 'worship_set',
+            targetId: Number(worshipSetId),
+            title: sec.worshipSetName || `Worship Set #${worshipSetId}`,
+            reason: 'WORSHIP_SET_DELETED',
+            actionAr: 'أعد ربط قائمة تسبيح صالحة من مخطط الخدمة أو مكتبة الترانيم.',
+            actionEn: 'Re-attach an existing worship set from Service Planner or Hymns.',
+          });
+          sectionUnavailable = true;
+        } else {
+          const missingInSet = ws.items.filter((i) => i.is_available === false).length;
+          seenWorshipSets.set(ws.id, {
+            setId: ws.id,
+            name: ws.name,
+            totalHymns: ws.items.length,
+            missingHymns: missingInSet,
+          });
+        }
+      }
     }
 
     if (mediaId) {
@@ -244,6 +305,17 @@ export function computeServicePlanReadiness(planId: number): ServicePlanReadines
           title: ref?.label || cue?.title || `Media #${mediaId}`,
           reason: 'MEDIA_RECORD_DELETED',
         });
+        unavailableItems.push({
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          itemType: 'media',
+          targetId: Number(mediaId),
+          title: ref?.label || cue?.title || sec.title,
+          reason: 'MEDIA_RECORD_DELETED',
+          actionAr: 'اربط ملف وسائط آخر من مركز الوسائط لهذه الفقرة.',
+          actionEn: 'Link an existing media item from Media Center to this section.',
+        });
+        sectionUnavailable = true;
       } else if (item.storage_status === 'local') {
         const paths = getMediaFilePaths(item.id);
         const abs = paths?.absPlayablePath || paths?.absOriginalPath || '';
@@ -254,27 +326,146 @@ export function computeServicePlanReadiness(planId: number): ServicePlanReadines
             title: item.title,
             reason: 'LOCAL_FILE_MISSING',
           });
+          unavailableItems.push({
+            sectionId: sec.id,
+            sectionTitle: sec.title,
+            itemType: 'media',
+            targetId: item.id,
+            title: item.title,
+            reason: 'LOCAL_FILE_MISSING',
+            actionAr: 'أعد رفع أو استيراد ملف الوسائط المفقود على القرص المحلي.',
+            actionEn: 'Re-upload or restore the missing local media file on disk.',
+          });
+          sectionUnavailable = true;
         }
       }
+    }
+
+    if (hymnId) {
+      const hymn = getHymnById(Number(hymnId));
+      if (!hymn) {
+        unavailableItems.push({
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          itemType: 'hymn',
+          targetId: Number(hymnId),
+          title: cue?.title || sec.title,
+          reason: 'HYMN_RECORD_DELETED',
+          actionAr: 'الترنيمة حُذفت؛ اختر ترنيمة أخرى أو فك الربط.',
+          actionEn: 'Hymn was deleted; select a replacement hymn or unlink.',
+        });
+        sectionUnavailable = true;
+      } else if (!Array.isArray(hymn.slides) || hymn.slides.length === 0) {
+        unavailableItems.push({
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          itemType: 'hymn',
+          targetId: hymn.id,
+          title: hymn.title,
+          reason: 'HYMN_EMPTY_SLIDES',
+          actionAr: 'أضف شرائح كلمات لهذه الترنيمة في مكتبة الترانيم.',
+          actionEn: 'Add lyric slides to this hymn inside Hymn Library.',
+        });
+        sectionUnavailable = true;
+      }
+    }
+
+    if (announcementId) {
+      const ann = getAnnouncementById(Number(announcementId));
+      if (!ann) {
+        unavailableItems.push({
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          itemType: 'announcement',
+          targetId: Number(announcementId),
+          title: cue?.title || sec.title,
+          reason: 'ANNOUNCEMENT_RECORD_DELETED',
+          actionAr: 'الإعلان لم يعد موجوداً؛ اختر إعلاناً آخر.',
+          actionEn: 'Announcement record no longer exists; pick another announcement.',
+        });
+        sectionUnavailable = true;
+      }
+    }
+
+    if (cue?.bibleRef?.bookCode && cue.bibleRef.chapter) {
+      const verses = getVersesRange(
+        cue.bibleRef.translation || 'SVD',
+        cue.bibleRef.bookCode,
+        Number(cue.bibleRef.chapter),
+        Number(cue.bibleRef.verseStart || 1),
+        Number(cue.bibleRef.verseEnd || cue.bibleRef.verseStart || 1)
+      );
+      if (verses.length === 0) {
+        unavailableItems.push({
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          itemType: 'bible',
+          title: cue.title || `${cue.bibleRef.bookCode} ${cue.bibleRef.chapter}`,
+          reason: 'BIBLE_PASSAGE_NOT_FOUND',
+          actionAr: 'تحقق من رقم الإصحاح والآيات المرتبطة بالفقرة.',
+          actionEn: 'Verify the linked Bible chapter and verse range.',
+        });
+        sectionUnavailable = true;
+      }
+    }
+
+    if (hasLinkedRef) {
+      sectionsWithContent += 1;
+      if (!sectionUnavailable) preparedItems += 1;
+    } else if (!['prayer', 'opening', 'closing', 'benediction', 'welcome'].includes(String(sec.sectionType))) {
+      emptySections.push({
+        id: sec.id,
+        title: sec.title,
+        sectionType: sec.sectionType,
+      });
+    } else {
+      sectionsWithContent += 1;
+      preparedItems += 1;
     }
   }
 
   const totalSections = sections.length;
-  const mediaScorePenalty = missingMedia.length > 0 ? Math.min(40, missingMedia.length * 20) : 0;
+  const issuePenalty = unavailableItems.length > 0 ? Math.min(60, unavailableItems.length * 20) : 0;
   const basePct = totalSections === 0 ? 0 : Math.round((sectionsWithContent / totalSections) * 100);
-  const readinessPct = Math.max(0, Math.min(100, basePct - mediaScorePenalty));
+  const readinessPct = Math.max(0, Math.min(100, basePct - issuePenalty));
+  const readyForLive = totalSections > 0 && missingMedia.length === 0 && unavailableItems.length === 0;
+  const status: ServicePlanReadinessReport['status'] =
+    totalSections === 0 || unavailableItems.length > 0
+      ? 'NEEDS_REVIEW'
+      : emptySections.length > 0
+      ? 'READY_WITH_WARNINGS'
+      : 'READY';
+
+  let nextActionAr = 'الخطة مكتملة وجاهزة للتحميل إلى قائمة العرض أو إطلاق الخدمة.';
+  let nextActionEn = 'Plan is verified and ready to Load to Playlist or Launch Service Live.';
+  if (totalSections === 0) {
+    nextActionAr = 'أضف فقرة واحدة على الأقل (افتتاح، ترانيم، قراءة، أو عظة).';
+    nextActionEn = 'Add at least one service section to prepare the service.';
+  } else if (unavailableItems.length > 0) {
+    nextActionAr = `عالج ${unavailableItems.length} عنصر غير متاح قبل العرض (أعد الربط أو استبدل المفقود).`;
+    nextActionEn = `Resolve ${unavailableItems.length} unavailable item(s) before presenting (re-link or replace).`;
+  } else if (emptySections.length > 0) {
+    nextActionAr = `اربط محتوى للفقرات غير المرتبطة (${emptySections.length}) أو اتركها كفقرات قيادية.`;
+    nextActionEn = `Attach hymns, scripture, or media to ${emptySections.length} unlinked section(s) if slides are needed.`;
+  }
 
   return {
     planId: plan.id,
     planName: plan.name,
+    status,
     totalSections,
     sectionsWithContent,
+    preparedItems,
     emptySections,
     linkedMediaCount,
     missingMedia,
+    unavailableItems,
+    worshipSetsSummary: Array.from(seenWorshipSets.values()),
     totalDurationSec,
     readinessPct,
-    readyForLive: totalSections > 0 && missingMedia.length === 0,
+    readyForLive,
+    nextActionAr,
+    nextActionEn,
   };
 }
 
@@ -776,17 +967,20 @@ export function deleteStudyCollectionItem(itemId: number): boolean {
 
 function formatSrtTimestamp(sec: number): string {
   const clamped = Math.max(0, Number.isFinite(sec) ? sec : 0);
-  const h = Math.floor(clamped / 3600);
-  const m = Math.floor((clamped % 3600) / 60);
-  const s = Math.floor(clamped % 60);
-  const ms = Math.round((clamped - Math.floor(clamped)) * 1000);
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
+  const totalMs = Math.round(clamped * 1000);
+  const h = Math.floor(totalMs / 3_600_000);
+  const m = Math.floor((totalMs % 3_600_000) / 60_000);
+  const s = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
 }
 
 export function convertVttToSrt(vttText: string): string {
-  const cues = parseWebVttCues(vttText || '');
+  const cues = parseWebVttCues(vttText || '').filter(
+    (c) => Number.isFinite(c.startSec) && Number.isFinite(c.endSec) && c.endSec > c.startSec && c.text.trim().length > 0
+  );
   return cues
-    .map((c, idx) => `${idx + 1}\n${formatSrtTimestamp(c.startSec)} --> ${formatSrtTimestamp(c.endSec)}\n${c.text}\n`)
+    .map((c, idx) => `${idx + 1}\n${formatSrtTimestamp(c.startSec)} --> ${formatSrtTimestamp(c.endSec)}\n${c.text.trim()}\n`)
     .join('\n');
 }
 
@@ -931,6 +1125,9 @@ export interface ChurchRoomRecord {
   updated_at: string;
 }
 
+export const MAIN_SANCTUARY_SLUG = 'main-sanctuary';
+export const ROOM_SLUG_REGEX = /^[a-z0-9\u0600-\u06ff](?:[a-z0-9\u0600-\u06ff-]{0,46}[a-z0-9\u0600-\u06ff])?$/;
+
 function normalizeRoomSlug(raw: string): string {
   return String(raw || '')
     .trim()
@@ -938,6 +1135,69 @@ function normalizeRoomSlug(raw: string): string {
     .replace(/[^a-z0-9\u0600-\u06ff-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
+}
+
+export function getChurchRoomByExactSlug(rawSlug: string): ChurchRoomRecord | null {
+  ensureEcosystemSchema();
+  if (typeof rawSlug !== 'string' || rawSlug.length === 0 || rawSlug.length > 48) return null;
+  if (rawSlug !== rawSlug.trim() || rawSlug !== rawSlug.toLowerCase()) return null;
+  if (!ROOM_SLUG_REGEX.test(rawSlug)) return null;
+  const row = getDb().prepare('SELECT * FROM church_rooms WHERE slug = ?').get(rawSlug) as Record<string, unknown> | undefined;
+  return row ? parseRoomRow(row) : null;
+}
+
+export type RoomSocketValidationResult =
+  | {
+      ok: true;
+      slug: string;
+      syncMode: 'mirror_primary' | 'independent';
+      isPrimary: boolean;
+      state?: ChurchRoomState;
+    }
+  | {
+      ok: false;
+      code: 'INVALID_ROOM_SLUG' | 'ROOM_NOT_FOUND';
+      reason: string;
+    };
+
+export function validateRoomSocketParam(rawRoomParam: string | null): RoomSocketValidationResult {
+  if (rawRoomParam === null) {
+    return {
+      ok: true,
+      slug: MAIN_SANCTUARY_SLUG,
+      syncMode: 'mirror_primary',
+      isPrimary: true,
+    };
+  }
+  if (rawRoomParam.length === 0 || rawRoomParam.length > 48 || rawRoomParam !== rawRoomParam.trim() || rawRoomParam !== rawRoomParam.toLowerCase()) {
+    return {
+      ok: false,
+      code: 'INVALID_ROOM_SLUG',
+      reason: 'Malformed room parameter',
+    };
+  }
+  if (!ROOM_SLUG_REGEX.test(rawRoomParam)) {
+    return {
+      ok: false,
+      code: 'INVALID_ROOM_SLUG',
+      reason: 'Invalid room slug format',
+    };
+  }
+  const room = getChurchRoomByExactSlug(rawRoomParam);
+  if (!room) {
+    return {
+      ok: false,
+      code: 'ROOM_NOT_FOUND',
+      reason: 'Room not found',
+    };
+  }
+  return {
+    ok: true,
+    slug: room.slug,
+    syncMode: room.sync_mode,
+    isPrimary: room.is_primary === 1,
+    state: room.state,
+  };
 }
 
 function parseRoomRow(row: Record<string, unknown>): ChurchRoomRecord {
@@ -1123,8 +1383,9 @@ export function checkIdempotencyKey(key: string): { statusCode: number; body: un
     .prepare('SELECT status_code, response_json, created_at FROM ecosystem_idempotency_keys WHERE idem_key = ?')
     .get(clean) as { status_code: number; response_json: string; created_at: number } | undefined;
   if (!row) return null;
-  // Expire after 10 minutes
-  if (Date.now() - row.created_at > 10 * 60 * 1000) {
+  // Expire after 10 minutes (supports both Unix seconds and legacy millisecond values)
+  const createdMs = row.created_at > 1e11 ? row.created_at : row.created_at * 1000;
+  if (Date.now() - createdMs > 10 * 60 * 1000) {
     getDb().prepare('DELETE FROM ecosystem_idempotency_keys WHERE idem_key = ?').run(clean);
     return null;
   }
@@ -1144,7 +1405,7 @@ export function recordIdempotencyKey(key: string, endpoint: string, statusCode: 
     db.prepare(
       `INSERT OR REPLACE INTO ecosystem_idempotency_keys (idem_key, endpoint, status_code, response_json, created_at)
        VALUES (?, ?, ?, ?, ?)`
-    ).run(clean, endpoint.slice(0, 160), statusCode, JSON.stringify(body ?? {}), Date.now());
+    ).run(clean, endpoint.slice(0, 160), statusCode, JSON.stringify(body ?? {}), Math.floor(Date.now() / 1000));
   } catch {
     // non-fatal
   }

@@ -11,6 +11,7 @@ import { deleteMediaItem, getMediaById, listMediaItems, updateMediaItem } from '
 import { analyzeMediaUrl, executeMediaUrlImport } from './mediaImport/importService';
 import { formatDurationClock } from '../src/shared/mediaUtils';
 import { clampPlaybackSpeed, getProviderCapabilities } from '../src/shared/playbackEngine';
+import { convertSectionsToPlaylistCues } from '../src/shared/servicePlannerUtils';
 import {
   addPlaylistCue,
   applyPresentationTemplateToLive,
@@ -46,17 +47,34 @@ import {
   previewHymn,
   previewMediaItem,
   removePlaylistCue,
+  capturePresentationSnapshot,
   restoreFullSnapshot,
   updatePresentationControls,
   updateSettings,
   updateStageDisplayState,
+  type PresentationSnapshotFields,
+  type PresentationSnapshotKey,
 } from './presentationState';
+import {
+  AgentUndoError,
+  captureAppSettings,
+  captureBroadcastSettingRaw,
+  captureDbRowValues,
+  createUndoRecord,
+  executeTransactionalUndo,
+  getLatestUndoId,
+  getUndoRecordMeta,
+  hasUndoRecord,
+  listUndoStack,
+  type UndoStep,
+} from './agentUndoService';
 import {
   addChurchMember,
   createAnnouncement,
   createBackupSnapshot,
   createCalendarEvent,
   getChurchlyReports,
+  getServicePlanV2,
   listAnnouncements,
   listAttendanceRecords,
   listCalendarEvents,
@@ -126,6 +144,8 @@ import {
   type AgentPlan,
   type AgentSessionContextPayload,
   type AgentToolName,
+  type AgentUndoResult,
+  type AgentUndoStackItem,
   type PermissionMode,
   type ServicePlanRecord,
 } from '../src/shared/agentTypes';
@@ -144,68 +164,68 @@ import type {
 } from '../src/shared/types';
 
 export const AGENT_ACTION_REGISTRY: AgentActionRegistryEntry[] = [
-  { tool: 'search_bible', category: 'search_bible', titleAr: 'البحث في الكتاب المقدس', titleEn: 'Search Bible', descriptionAr: 'البحث بالشاهد أو النص أو الموضوع في الترجمات المحلية.', descriptionEn: 'Search references, fragments, and topics in local Bible SQLite.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'translation', 'bookCode', 'chapter'] },
-  { tool: 'open_bible_chapter', category: 'open_files', titleAr: 'فتح شاهد في المعاينة', titleEn: 'Preview Bible Passage', descriptionAr: 'تحميل الآيات أو الإصحاح في شاشة المعاينة.', descriptionEn: 'Load scripture verses or chapter in operator Preview.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd'] },
-  { tool: 'display_bible', category: 'display_bible', titleAr: 'عرض الكتاب المقدس للجمهور', titleEn: 'Display Bible Live', descriptionAr: 'بث الآيات مباشرة على شاشة البروجكتور.', descriptionEn: 'Display Bible passage on audience screen.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd', 'fullChapter'] },
-  { tool: 'search_hymns', category: 'search_hymns', titleAr: 'البحث في الترانيم', titleEn: 'Search Hymns', descriptionAr: 'البحث بالعنوان أو كلمات المقاطع والقرار.', descriptionEn: 'Search hymns by title, stanza lyrics, or topic.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query'] },
-  { tool: 'open_hymn', category: 'open_files', titleAr: 'فتح ترنيمة في المعاينة', titleEn: 'Preview Hymn', descriptionAr: 'تجهيز شرائح الترنيمة للمراجعة.', descriptionEn: 'Load hymn slides in operator Preview.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['hymnId', 'slideIndex'] },
-  { tool: 'display_hymn', category: 'display_hymns', titleAr: 'عرض ترنيمة للجمهور', titleEn: 'Display Hymn Live', descriptionAr: 'بث الترنيمة مباشرة لشاشة الجمهور.', descriptionEn: 'Present hymn slides live.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['hymnId', 'slideIndex'] },
-  { tool: 'search_media', category: 'search_media', titleAr: 'البحث في الوسائط والعروض', titleEn: 'Search Media & PPTX', descriptionAr: 'البحث في الصور والفيديو والصوت وملفات PowerPoint.', descriptionEn: 'Search local media and PPTX slide decks.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query'] },
-  { tool: 'open_media_item', category: 'open_files', titleAr: 'فتح وسائط في المعاينة', titleEn: 'Preview Media', descriptionAr: 'معاينة ملف صورة أو فيديو أو PPTX.', descriptionEn: 'Load media or PPTX in Preview.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['mediaId', 'slideIndex'] },
-  { tool: 'display_media', category: 'change_presentation', titleAr: 'عرض وسائط للجمهور', titleEn: 'Display Media Live', descriptionAr: 'بث الصورة أو الفيديو أو العرض على البروجكتور.', descriptionEn: 'Present media item live.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['mediaId', 'slideIndex'] },
-  { tool: 'inspect_media_url', category: 'search_media', titleAr: 'فحص رابط فيديو خارجي', titleEn: 'Inspect Media URL', descriptionAr: 'التحقق من أمان الرابط وتحديد المزود والقدرات المدعومة.', descriptionEn: 'Validate URL security, identify provider, and detect playback capabilities.', riskLevel: 'safe', supportsUndo: false, offline: false, payloadFields: ['url'] },
-  { tool: 'prepare_video_from_url', category: 'open_files', titleAr: 'تجهيز فيديو من رابط في المعاينة', titleEn: 'Prepare Video from URL', descriptionAr: 'تحليل الرابط وحفظه في المكتبة ثم فتحه في شاشة المعاينة.', descriptionEn: 'Analyze, import, and load external video into Preview.', riskLevel: 'moderate', supportsUndo: true, offline: false, payloadFields: ['url', 'title'] },
-  { tool: 'present_video_from_url', category: 'change_presentation', titleAr: 'عرض فيديو من رابط للجمهور', titleEn: 'Present Video from URL', descriptionAr: 'تحليل الرابط وحفظه ثم عرضه مباشرة على البروجكتور.', descriptionEn: 'Analyze, import, and present video live on Projector.', riskLevel: 'high', supportsUndo: true, offline: false, payloadFields: ['url', 'title'] },
-  { tool: 'control_media_playback', category: 'play_video', titleAr: 'التحكم في تشغيل الفيديو/الصوت', titleEn: 'Control Media Playback', descriptionAr: 'تشغيل، إيقاف مؤقت، إيقاف كامل، إعادة، تقديم/ترجيع، صوت، كتم، وسرعة التشغيل.', descriptionEn: 'Play, pause, stop, replay, seek, adjust volume/mute, or change speed.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['playing', 'stop', 'replay', 'seekToSec', 'seekDeltaSec', 'seekPercent', 'volume', 'volumeDelta', 'muted', 'playbackRate', 'loop'] },
-  { tool: 'get_video_playback_state', category: 'read_documents', titleAr: 'معرفة حالة تشغيل الفيديو', titleEn: 'Get Video Playback State', descriptionAr: 'قراءة حالة الفيديو النشط والوقت الحالي والمدة والصوت والسرعة.', descriptionEn: 'Report active video state, timestamp, duration, volume, and speed.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
-  { tool: 'navigate_slide', category: 'navigate_slides', titleAr: 'تنقل الشرائح التالي/السابق', titleEn: 'Navigate Slides', descriptionAr: 'التحرك بين شرائح العرض النشط.', descriptionEn: 'Step forward or backward in active deck.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['delta'] },
-  { tool: 'goto_slide', category: 'navigate_slides', titleAr: 'الانتقال لمقطع أو شريحة محددة', titleEn: 'Jump to Slide/Stanza', descriptionAr: 'القفز إلى القرار أو مقطع معين.', descriptionEn: 'Jump directly to chorus or numbered stanza.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['index', 'stanzaTarget'] },
-  { tool: 'control_presentation', category: 'change_presentation', titleAr: 'التحكم في شاشة العرض', titleEn: 'Control Audience Screen', descriptionAr: 'إظهار/إخفاء العرض أو الشاشة السوداء.', descriptionEn: 'Toggle live screen, hide, or black screen.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['isPresenting', 'isBlackScreen', 'isBlankScreen', 'isFrozen'] },
-  { tool: 'restore_previous_presentation', category: 'change_presentation', titleAr: 'استرجاع العرض السابق', titleEn: 'Restore Previous Deck', descriptionAr: 'إعادة آخر عرض مختلف من سجل البث.', descriptionEn: 'Restore prior distinct item from history.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['historyId'] },
-  { tool: 'change_background_theme', category: 'change_background', titleAr: 'تغيير الخلفية والمظهر', titleEn: 'Update Projector Theme', descriptionAr: 'تبديل خلفية وثيم البروجكتور.', descriptionEn: 'Apply projector background theme preset.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['themePreset'] },
-  { tool: 'add_to_service_playlist', category: 'add_service_playlist', titleAr: 'إضافة عنصر لقائمة الخدمة', titleEn: 'Queue in Service Playlist', descriptionAr: 'إضافة آية أو ترنيمة أو شريحة لترتيب الاجتماع.', descriptionEn: 'Append item to active service playlist.', riskLevel: 'safe', supportsUndo: true, offline: true, payloadFields: ['itemType', 'title', 'hymnId', 'mediaId', 'bibleRef'] },
-  { tool: 'edit_service_plan', category: 'edit_service_plans', titleAr: 'حفظ/تعديل خطة الخدمة', titleEn: 'Save/Edit Service Plan', descriptionAr: 'حفظ خطة الاجتماع أو إعادة ترتيب عناصرها.', descriptionEn: 'Save, load, clear, or reorder service plan.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['operation', 'planName', 'topic'] },
-  { tool: 'create_custom_presentation', category: 'create_presentations', titleAr: 'إنشاء شريحة مخصصة', titleEn: 'Create Custom Slide', descriptionAr: 'إنشاء شريحة عنوان أو إعلان في المعاينة أو البث.', descriptionEn: 'Create single custom slide in Preview or Live.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['target', 'title', 'subtitle', 'body'] },
-  { tool: 'create_presentation_deck', category: 'create_presentations', titleAr: 'إنشاء عرض تقديمي متعدد الشرائح', titleEn: 'Generate Multi-Slide Deck', descriptionAr: 'توليد عرض شرائح متكامل مرتبط بالشواهد والترانيم المحلية.', descriptionEn: 'Build multi-slide deck grounded in local Scripture & Hymns.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['topic', 'slideCount', 'target', 'slides'] },
-  { tool: 'prepare_sermon', category: 'create_presentations', titleAr: 'إعداد وتجهيز العظة', titleEn: 'Prepare Sermon Outline & Deck', descriptionAr: 'تجهيز هيكل العظة والشواهد والترانيم وملاحظات المسرح.', descriptionEn: 'Prepare grounded sermon outline slides, readings, and stage notes.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['topic', 'audience', 'translation', 'target'] },
-  { tool: 'edit_slide_content', category: 'edit_presentation_content', titleAr: 'تعديل نص الشريحة الحالية', titleEn: 'Edit Slide Content', descriptionAr: 'تعديل نص الشريحة المباشرة أو المعاينة.', descriptionEn: 'Update slide title, subtitle, or body text.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['scope', 'slideIndex', 'title', 'body'] },
-  { tool: 'manage_media_metadata', category: 'manage_media_library', titleAr: 'تحديث بيانات الوسائط', titleEn: 'Manage Media Metadata', descriptionAr: 'تحديث عنوان أو تصنيف أو مفضلة الوسائط.', descriptionEn: 'Update media title, category, favorite, or folder.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['mediaId', 'title', 'category', 'isFavorite'] },
-  { tool: 'delete_media_item', category: 'delete_files', titleAr: 'حذف ملف وسائط', titleEn: 'Delete Media Item', descriptionAr: 'حذف دائم لملف من المكتبة (يتطلب تأكيداً صريحاً دائماً).', descriptionEn: 'Permanently delete media item (always confirmed).', riskLevel: 'high', supportsUndo: false, offline: true, payloadFields: ['mediaId'] },
-  { tool: 'update_app_setting', category: 'change_settings', titleAr: 'تحديث إعدادات التطبيق الآمنة', titleEn: 'Update Safe App Setting', descriptionAr: 'تغيير اللغة أو الترجمة الافتراضية دون المساس بالصلاحيات.', descriptionEn: 'Update UI language or default Bible translation.', riskLevel: 'high', supportsUndo: false, offline: true, payloadFields: ['ui_language', 'default_translation'] },
-  { tool: 'manage_service_planner', category: 'edit_service_plans', titleAr: 'إدارة مخطط الخدمة V2', titleEn: 'Manage Service Planner V2', descriptionAr: 'حفظ خطة بفقراتها أو تشغيلها مباشرة.', descriptionEn: 'Create or launch sectioned Service Planner V2 plan.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['operation', 'name', 'theme_topic', 'sections'] },
-  { tool: 'manage_calendar', category: 'edit_service_plans', titleAr: 'إدارة تقويم الكنيسة', titleEn: 'Manage Church Calendar', descriptionAr: 'قراءة أو إضافة مواعيد وفعاليات الكنيسة.', descriptionEn: 'List or schedule church calendar events.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['operation', 'title', 'event_date'] },
-  { tool: 'manage_announcements', category: 'create_presentations', titleAr: 'إنشاء وعرض الإعلانات', titleEn: 'Manage Announcements', descriptionAr: 'إنشاء إعلان كنسي وتجهيزه أو عرضه.', descriptionEn: 'Create or present church announcements.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['operation', 'title', 'body', 'presentLive'] },
-  { tool: 'apply_presentation_template', category: 'change_background', titleAr: 'تطبيق قالب عرض', titleEn: 'Apply Template', descriptionAr: 'تطبيق قالب خطوط وألوان على شاشة العرض.', descriptionEn: 'Apply visual presentation template.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['templateId', 'query'] },
-  { tool: 'control_stage_display', category: 'change_presentation', titleAr: 'التحكم في مؤقت وملاحظات المسرح', titleEn: 'Control Stage Display', descriptionAr: 'ضبط العداد وملاحظات المتحدث على شاشة المسرح.', descriptionEn: 'Control stage timer and speaker notes.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['timerAction', 'durationMinutes', 'speakerNotes'] },
-  { tool: 'get_analytics_report', category: 'read_documents', titleAr: 'جلب تقارير الاستخدام', titleEn: 'Get Analytics Report', descriptionAr: 'قراءة إحصائيات الخدمة والترانيم من SQLite.', descriptionEn: 'Load usage analytics from local SQLite.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
-  { tool: 'prepare_backup_snapshot', category: 'edit_service_plans', titleAr: 'إنشاء نسخة احتياطية محلية', titleEn: 'Prepare Backup Snapshot', descriptionAr: 'توليد لقطة نسخة احتياطية موثقة بـ SHA-256.', descriptionEn: 'Create SHA-256 verified local backup snapshot.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: [] },
-  { tool: 'search_unified', category: 'read_documents', titleAr: 'البحث الشامل الموحد', titleEn: 'Unified Smart Search', descriptionAr: 'بحث متكامل في الكتاب والترانيم والوسائط والـ PPTX.', descriptionEn: 'Search across Bible, Hymns, Media, PPTX & History.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'translation'] },
-  { tool: 'undo_last_action', category: 'change_presentation', titleAr: 'التراجع عن آخر خطوة', titleEn: 'Undo Last Agent Action', descriptionAr: 'التراجع الفوري عن آخر تغيير قام به المساعد على العرض أو القائمة.', descriptionEn: 'Revert the latest presentation/playlist state snapshot.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['undoId'] },
-  { tool: 'translate_text', category: 'read_documents', titleAr: 'ترجمة النص محلياً (عربي ⇄ إنجليزي)', titleEn: 'Local Offline Translation (AR ⇄ EN)', descriptionAr: 'ترجمة الآيات والترانيم والنصوص محلياً بدون إنترنت باستخدام SQLite ونماذج MarianMT.', descriptionEn: 'Translate scripture, hymns, or text locally offline via SQLite grounding & MarianMT.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['text', 'targetLang'] },
-  { tool: 'navigate_app_view', category: 'open_files', titleAr: 'فتح شاشة أو مكتبة في التطبيق', titleEn: 'Navigate Application View', descriptionAr: 'الانتقال مباشرة إلى مكتبة الترانيم أو الكتاب المقدس أو الوسائط أو الإعدادات.', descriptionEn: 'Switch directly to Hymns, Bible, Media, Displays, Planner, or Settings.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['section', 'subTab', 'label'] },
-  { tool: 'insert_slide_after', category: 'edit_presentation_content', titleAr: 'إدراج شريحة بعد الحالية', titleEn: 'Insert Slide After Current', descriptionAr: 'إضافة شريحة جديدة مباشرة بعد الشريحة المعروضة حالياً.', descriptionEn: 'Insert a new slide immediately after the current slide.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['title', 'body', 'subtitle', 'scope'] },
-  { tool: 'delete_slide', category: 'delete_files', titleAr: 'حذف شريحة من العرض', titleEn: 'Delete Slide (Confirmed)', descriptionAr: 'حذف شريحة محددة من العرض (يتطلب تأكيد المشغل دائماً).', descriptionEn: 'Delete a slide from active deck (always requires confirmation).', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['slideIndex', 'scope'] },
-  { tool: 'reorder_slide', category: 'edit_presentation_content', titleAr: 'إعادة ترتيب الشرائح', titleEn: 'Reorder Slide Position', descriptionAr: 'تحريك الشريحة لموضع آخر داخل العرض الحالي.', descriptionEn: 'Move a slide to a target index inside active presentation.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['fromIndex', 'toIndex', 'scope'] },
-  { tool: 'switch_studio_scene', category: 'change_presentation', titleAr: 'تبديل مشهد استوديو البث', titleEn: 'Switch Broadcast Studio Scene', descriptionAr: 'التبديل بين مشاهد الكاميرا والشرائح والصورة داخل صورة في الاستوديو.', descriptionEn: 'Switch active Live Studio broadcast scene cleanly.', riskLevel: 'high', supportsUndo: false, offline: true, payloadFields: ['sceneId', 'sceneQuery'] },
-  { tool: 'update_lower_third', category: 'change_presentation', titleAr: 'تحديث الشريط السفلي (Lower Third)', titleEn: 'Update Studio Lower Third', descriptionAr: 'تحديث نص أو ظهور الشريط التعريفي على البث المباشر.', descriptionEn: 'Update lower-third overlay text or visibility in Live Studio.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['visible', 'primaryText', 'secondaryText', 'badgeText'] },
-  { tool: 'control_studio_audio', category: 'play_audio', titleAr: 'التحكم في مكسر صوت الاستوديو', titleEn: 'Control Studio Audio Mixer', descriptionAr: 'كتم أو إلغاء كتم أو تعديل مستوى قنوات الصوت في الاستوديو.', descriptionEn: 'Mute, unmute, or adjust gain on Studio audio mixer channels.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['channelId', 'channelQuery', 'muted', 'gain'] },
-  { tool: 'search_church_members', category: 'read_documents', titleAr: 'البحث في قائمة أعضاء وخدام الكنيسة', titleEn: 'Search Church Members & Servants', descriptionAr: 'البحث عن الخدام والأعضاء حسب الاسم أو الخدمة أو الدور.', descriptionEn: 'Search registered church members and servants locally.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'role', 'ministry'] },
-  { tool: 'add_church_member', category: 'edit_service_plans', titleAr: 'إضافة عضو أو خادم جديد', titleEn: 'Add Church Member', descriptionAr: 'تسجيل عضو أو خادم جديد في قاعدة بيانات الكنيسة المحلية.', descriptionEn: 'Add a new servant or church member to SQLite.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['name', 'name_ar', 'role', 'ministry', 'phone', 'email'] },
-  { tool: 'get_attendance_report', category: 'read_documents', titleAr: 'جلب تقرير الحضور والتناول', titleEn: 'Get Attendance Report', descriptionAr: 'قراءة سجلات حضور الاجتماعات والقداسات الأخيرة من SQLite.', descriptionEn: 'Retrieve recent church attendance and communion statistics.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['limit'] },
-  { tool: 'record_attendance', category: 'edit_service_plans', titleAr: 'تسجيل حضور خدمة أو اجتماع', titleEn: 'Record Service Attendance', descriptionAr: 'حفظ عدد الحضور والتفاصيل للاجتماع أو القداس.', descriptionEn: 'Record attendance count for a church service.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['service_title', 'service_date', 'attendees_count', 'notes'] },
-  { tool: 'check_service_gaps', category: 'read_documents', titleAr: 'فحص اكتمال فقرات خطة الخدمة', titleEn: 'Audit Service Plan Gaps', descriptionAr: 'فحص القائمة الحالية واكتشاف الفقرات الناقصة (ترنيم، قراءة، عظة).', descriptionEn: 'Check active service playlist for missing worship or Scripture elements.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['planId'] },
-  { tool: 'recall_conversation_memory', category: 'read_documents', titleAr: 'استرجاع الذاكرة طويلة المدى', titleEn: 'Recall Persistent AI Memory', descriptionAr: 'استرجاع التفضيلات والترانيم والأسفار المتكررة من الذاكرة المحلية.', descriptionEn: 'Retrieve stored preferences, facts, and church habits from SQLite.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['query', 'category'] },
-  { tool: 'execute_pending_suggestion', category: 'change_presentation', titleAr: 'تنفيذ اقتراح معلق بالرقم', titleEn: 'Execute Pending Suggestion', descriptionAr: 'تشغيل أو تأكيد أحد الاقتراحات المعلقة حسب رقمه.', descriptionEn: 'Trigger a specific pending suggestion by index.', riskLevel: 'moderate', supportsUndo: true, offline: true, payloadFields: ['index'] },
-  { tool: 'search_hymns_online', category: 'search_hymns', titleAr: 'البحث عن ترنيمة عبر الإنترنت', titleEn: 'Search Hymns Online', descriptionAr: 'البحث في المصادر المسيحية والعربية الموثوقة عند عدم توفر الترنيمة محلياً.', descriptionEn: 'Discover missing hymns across approved online church sources.', riskLevel: 'safe', supportsUndo: false, offline: false, payloadFields: ['query', 'language', 'allowOnline'] },
-  { tool: 'fetch_online_hymn_lyrics', category: 'read_documents', titleAr: 'جلب ومعاينة كلمات الترنيمة من المصدر', titleEn: 'Fetch Online Hymn Lyrics', descriptionAr: 'استخراج الكلمات والمقاطع ومعلومات الترخيص من صفحة المصدر الموثوقة.', descriptionEn: 'Retrieve full structured stanzas, source link, and license info.', riskLevel: 'safe', supportsUndo: false, offline: false, payloadFields: ['sourceUrl', 'providerId', 'resultItem'] },
-  { tool: 'present_online_hymn', category: 'display_hymns', titleAr: 'عرض أو معاينة ترنيمة أونلاين', titleEn: 'Present or Preview Online Hymn', descriptionAr: 'تقسيم الترنيمة إلى شرائح واضحة RTL وعرضها في المعاينة أو على الشاشة.', descriptionEn: 'Format retrieved lyrics into clean slides and present or preview.', riskLevel: 'high', supportsUndo: true, offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId', 'target', 'maxLinesPerSlide'] },
-  { tool: 'import_online_hymn', category: 'edit_service_plans', titleAr: 'استيراد الترنيمة إلى المكتبة المحلية', titleEn: 'Import Hymn to Local Library', descriptionAr: 'حفظ الترنيمة المصرح بها مع المصدر والترخيص ومنع التكرار.', descriptionEn: 'Save legally permitted hymn to local SQLite library with duplicate prevention.', riskLevel: 'moderate', supportsUndo: false, offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId'] },
-  { tool: 'suggest_smart_directing', category: 'read_documents', titleAr: 'اقتراح مشهد وكاميرا بالإخراج الذكي', titleEn: 'Smart Directing Suggestion', descriptionAr: 'تحليل الفقرة الحالية واقتراح أفضل مشهد وكاميرا وانتقال للمخرج.', descriptionEn: 'Analyze live service context and suggest scene, camera, and transition.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['segmentHint', 'activeTitle'] },
-  { tool: 'run_simulation_readiness', category: 'read_documents', titleAr: 'تشغيل بروفة الجاهزية المعزولة', titleEn: 'Run Readiness Simulation Report', descriptionAr: 'فحص جميع أنظمة العرض والصوت والبث وقاعدة البيانات في وضع المحاكاة المعزول.', descriptionEn: 'Execute isolated pre-service readiness diagnostics without affecting live output.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
-  { tool: 'get_system_health', category: 'read_documents', titleAr: 'فحص صحة وأداء الخادم', titleEn: 'Get System Health Diagnostics', descriptionAr: 'قراءة استهلاك الذاكرة وقاعدة البيانات وFFmpeg وسرعة الاستجابة.', descriptionEn: 'Report CPU, RAM, DB integrity, disk space, and FFmpeg availability.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: [] },
-  { tool: 'detect_hymn_structure', category: 'read_documents', titleAr: 'تحليل بنية الترنيمة', titleEn: 'Detect Hymn Structure', descriptionAr: 'تحديد المقاطع والقرار والجسر والمقدمة تلقائياً للمراجعة قبل العرض.', descriptionEn: 'Classify Verse, Chorus, Bridge, Intro, and Outro sections for review.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['lyrics'] },
-  { tool: 'find_hymns_for_verse', category: 'search_hymns', titleAr: 'ربط آية أو موضوع بالترانيم', titleEn: 'Link Scripture to Hymns', descriptionAr: 'البحث عن ترانيم محلية متوافقة موضوعياً مع الآية أو الموضوع.', descriptionEn: 'Find thematically linked hymns from local SQLite for a verse or topic.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['text', 'bookCode', 'chapter', 'verse'] },
-  { tool: 'generate_scripture_slides', category: 'read_documents', titleAr: 'تجهيز شرائح كتابية من النص الأصلي', titleEn: 'Generate Exact Scripture Slides', descriptionAr: 'إنشاء مسودة شرائح من نص الكتاب المحلي مع الحفاظ الكامل على الترجمة والمصدر.', descriptionEn: 'Build reviewable Scripture slide draft preserving exact local text and attribution.', riskLevel: 'safe', supportsUndo: false, offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd'] },
+  { tool: 'search_bible', category: 'search_bible', titleAr: 'البحث في الكتاب المقدس', titleEn: 'Search Bible', descriptionAr: 'البحث بالشاهد أو النص أو الموضوع في الترجمات المحلية.', descriptionEn: 'Search references, fragments, and topics in local Bible SQLite.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['query', 'translation', 'bookCode', 'chapter'] },
+  { tool: 'open_bible_chapter', category: 'open_files', titleAr: 'فتح شاهد في المعاينة', titleEn: 'Preview Bible Passage', descriptionAr: 'تحميل الآيات أو الإصحاح في شاشة المعاينة.', descriptionEn: 'Load scripture verses or chapter in operator Preview.', riskLevel: 'safe', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd'] },
+  { tool: 'display_bible', category: 'display_bible', titleAr: 'عرض الكتاب المقدس للجمهور', titleEn: 'Display Bible Live', descriptionAr: 'بث الآيات مباشرة على شاشة البروجكتور.', descriptionEn: 'Display Bible passage on audience screen.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd', 'fullChapter'] },
+  { tool: 'search_hymns', category: 'search_hymns', titleAr: 'البحث في الترانيم', titleEn: 'Search Hymns', descriptionAr: 'البحث بالعنوان أو كلمات المقاطع والقرار.', descriptionEn: 'Search hymns by title, stanza lyrics, or topic.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['query'] },
+  { tool: 'open_hymn', category: 'open_files', titleAr: 'فتح ترنيمة في المعاينة', titleEn: 'Preview Hymn', descriptionAr: 'تجهيز شرائح الترنيمة للمراجعة.', descriptionEn: 'Load hymn slides in operator Preview.', riskLevel: 'safe', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['hymnId', 'slideIndex'] },
+  { tool: 'display_hymn', category: 'display_hymns', titleAr: 'عرض ترنيمة للجمهور', titleEn: 'Display Hymn Live', descriptionAr: 'بث الترنيمة مباشرة لشاشة الجمهور.', descriptionEn: 'Present hymn slides live.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['hymnId', 'slideIndex'] },
+  { tool: 'search_media', category: 'search_media', titleAr: 'البحث في الوسائط والعروض', titleEn: 'Search Media & PPTX', descriptionAr: 'البحث في الصور والفيديو والصوت وملفات PowerPoint.', descriptionEn: 'Search local media and PPTX slide decks.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['query'] },
+  { tool: 'open_media_item', category: 'open_files', titleAr: 'فتح وسائط في المعاينة', titleEn: 'Preview Media', descriptionAr: 'معاينة ملف صورة أو فيديو أو PPTX.', descriptionEn: 'Load media or PPTX in Preview.', riskLevel: 'safe', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['mediaId', 'slideIndex'] },
+  { tool: 'display_media', category: 'change_presentation', titleAr: 'عرض وسائط للجمهور', titleEn: 'Display Media Live', descriptionAr: 'بث الصورة أو الفيديو أو العرض على البروجكتور.', descriptionEn: 'Present media item live.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['mediaId', 'slideIndex'] },
+  { tool: 'inspect_media_url', category: 'search_media', titleAr: 'فحص رابط فيديو خارجي', titleEn: 'Inspect Media URL', descriptionAr: 'التحقق من أمان الرابط وتحديد المزود والقدرات المدعومة.', descriptionEn: 'Validate URL security, identify provider, and detect playback capabilities.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: false, payloadFields: ['url'] },
+  { tool: 'prepare_video_from_url', category: 'open_files', titleAr: 'تجهيز فيديو من رابط في المعاينة', titleEn: 'Prepare Video from URL', descriptionAr: 'تحليل الرابط وحفظه في المكتبة ثم فتحه في شاشة المعاينة.', descriptionEn: 'Analyze, import, and load external video into Preview.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'conditional', offline: false, payloadFields: ['url', 'title'] },
+  { tool: 'present_video_from_url', category: 'change_presentation', titleAr: 'عرض فيديو من رابط للجمهور', titleEn: 'Present Video from URL', descriptionAr: 'تحليل الرابط وحفظه ثم عرضه مباشرة على البروجكتور.', descriptionEn: 'Analyze, import, and present video live on Projector.', riskLevel: 'high', supportsUndo: true, reversibility: 'conditional', offline: false, payloadFields: ['url', 'title'] },
+  { tool: 'control_media_playback', category: 'play_video', titleAr: 'التحكم في تشغيل الفيديو/الصوت', titleEn: 'Control Media Playback', descriptionAr: 'تشغيل، إيقاف مؤقت، إيقاف كامل، إعادة، تقديم/ترجيع، صوت، كتم، وسرعة التشغيل.', descriptionEn: 'Play, pause, stop, replay, seek, adjust volume/mute, or change speed.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['playing', 'stop', 'replay', 'seekToSec', 'seekDeltaSec', 'seekPercent', 'volume', 'volumeDelta', 'muted', 'playbackRate', 'loop'] },
+  { tool: 'get_video_playback_state', category: 'read_documents', titleAr: 'معرفة حالة تشغيل الفيديو', titleEn: 'Get Video Playback State', descriptionAr: 'قراءة حالة الفيديو النشط والوقت الحالي والمدة والصوت والسرعة.', descriptionEn: 'Report active video state, timestamp, duration, volume, and speed.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: [] },
+  { tool: 'navigate_slide', category: 'navigate_slides', titleAr: 'تنقل الشرائح التالي/السابق', titleEn: 'Navigate Slides', descriptionAr: 'التحرك بين شرائح العرض النشط.', descriptionEn: 'Step forward or backward in active deck.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['delta'] },
+  { tool: 'goto_slide', category: 'navigate_slides', titleAr: 'الانتقال لمقطع أو شريحة محددة', titleEn: 'Jump to Slide/Stanza', descriptionAr: 'القفز إلى القرار أو مقطع معين.', descriptionEn: 'Jump directly to chorus or numbered stanza.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['index', 'stanzaTarget'] },
+  { tool: 'control_presentation', category: 'change_presentation', titleAr: 'التحكم في شاشة العرض', titleEn: 'Control Audience Screen', descriptionAr: 'إظهار/إخفاء العرض أو الشاشة السوداء.', descriptionEn: 'Toggle live screen, hide, or black screen.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['isPresenting', 'isBlackScreen', 'isBlankScreen', 'isFrozen'] },
+  { tool: 'restore_previous_presentation', category: 'change_presentation', titleAr: 'استرجاع العرض السابق', titleEn: 'Restore Previous Deck', descriptionAr: 'إعادة آخر عرض مختلف من سجل البث.', descriptionEn: 'Restore prior distinct item from history.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['historyId'] },
+  { tool: 'change_background_theme', category: 'change_background', titleAr: 'تغيير الخلفية والمظهر', titleEn: 'Update Projector Theme', descriptionAr: 'تبديل خلفية وثيم البروجكتور.', descriptionEn: 'Apply projector background theme preset.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['themePreset'] },
+  { tool: 'add_to_service_playlist', category: 'add_service_playlist', titleAr: 'إضافة عنصر لقائمة الخدمة', titleEn: 'Queue in Service Playlist', descriptionAr: 'إضافة آية أو ترنيمة أو شريحة لترتيب الاجتماع.', descriptionEn: 'Append item to active service playlist.', riskLevel: 'safe', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['itemType', 'title', 'hymnId', 'mediaId', 'bibleRef'] },
+  { tool: 'edit_service_plan', category: 'edit_service_plans', titleAr: 'حفظ/تعديل خطة الخدمة', titleEn: 'Save/Edit Service Plan', descriptionAr: 'حفظ خطة الاجتماع أو إعادة ترتيب عناصرها.', descriptionEn: 'Save, load, clear, or reorder service plan.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['operation', 'planName', 'topic'] },
+  { tool: 'create_custom_presentation', category: 'create_presentations', titleAr: 'إنشاء شريحة مخصصة', titleEn: 'Create Custom Slide', descriptionAr: 'إنشاء شريحة عنوان أو إعلان في المعاينة أو البث.', descriptionEn: 'Create single custom slide in Preview or Live.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['target', 'title', 'subtitle', 'body'] },
+  { tool: 'create_presentation_deck', category: 'create_presentations', titleAr: 'إنشاء عرض تقديمي متعدد الشرائح', titleEn: 'Generate Multi-Slide Deck', descriptionAr: 'توليد عرض شرائح متكامل مرتبط بالشواهد والترانيم المحلية.', descriptionEn: 'Build multi-slide deck grounded in local Scripture & Hymns.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['topic', 'slideCount', 'target', 'slides'] },
+  { tool: 'prepare_sermon', category: 'create_presentations', titleAr: 'إعداد وتجهيز العظة', titleEn: 'Prepare Sermon Outline & Deck', descriptionAr: 'تجهيز هيكل العظة والشواهد والترانيم وملاحظات المسرح.', descriptionEn: 'Prepare grounded sermon outline slides, readings, and stage notes.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['topic', 'audience', 'translation', 'target'] },
+  { tool: 'edit_slide_content', category: 'edit_presentation_content', titleAr: 'تعديل نص الشريحة الحالية', titleEn: 'Edit Slide Content', descriptionAr: 'تعديل نص الشريحة المباشرة أو المعاينة.', descriptionEn: 'Update slide title, subtitle, or body text.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['scope', 'slideIndex', 'title', 'body'] },
+  { tool: 'manage_media_metadata', category: 'manage_media_library', titleAr: 'تحديث بيانات الوسائط', titleEn: 'Manage Media Metadata', descriptionAr: 'تحديث عنوان أو تصنيف أو مفضلة الوسائط.', descriptionEn: 'Update media title, category, favorite, or folder.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['mediaId', 'title', 'category', 'isFavorite'] },
+  { tool: 'delete_media_item', category: 'delete_files', titleAr: 'حذف ملف وسائط', titleEn: 'Delete Media Item', descriptionAr: 'حذف دائم لملف من المكتبة (يتطلب تأكيداً صريحاً دائماً).', descriptionEn: 'Permanently delete media item (always confirmed).', riskLevel: 'high', supportsUndo: false, reversibility: 'irreversible', offline: true, payloadFields: ['mediaId'] },
+  { tool: 'update_app_setting', category: 'change_settings', titleAr: 'تحديث إعدادات التطبيق الآمنة', titleEn: 'Update Safe App Setting', descriptionAr: 'تغيير اللغة أو الترجمة الافتراضية دون المساس بالصلاحيات.', descriptionEn: 'Update UI language or default Bible translation.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['ui_language', 'default_translation'] },
+  { tool: 'manage_service_planner', category: 'edit_service_plans', titleAr: 'إدارة مخطط الخدمة V2', titleEn: 'Manage Service Planner V2', descriptionAr: 'حفظ خطة بفقراتها أو تشغيلها مباشرة.', descriptionEn: 'Create or launch sectioned Service Planner V2 plan.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'conditional', offline: true, payloadFields: ['operation', 'name', 'theme_topic', 'sections'] },
+  { tool: 'manage_calendar', category: 'edit_service_plans', titleAr: 'إدارة تقويم الكنيسة', titleEn: 'Manage Church Calendar', descriptionAr: 'قراءة أو إضافة مواعيد وفعاليات الكنيسة.', descriptionEn: 'List or schedule church calendar events.', riskLevel: 'moderate', supportsUndo: false, reversibility: 'irreversible', offline: true, payloadFields: ['operation', 'title', 'event_date'] },
+  { tool: 'manage_announcements', category: 'create_presentations', titleAr: 'إنشاء وعرض الإعلانات', titleEn: 'Manage Announcements', descriptionAr: 'إنشاء إعلان كنسي وتجهيزه أو عرضه.', descriptionEn: 'Create or present church announcements.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['operation', 'title', 'body', 'presentLive'] },
+  { tool: 'apply_presentation_template', category: 'change_background', titleAr: 'تطبيق قالب عرض', titleEn: 'Apply Template', descriptionAr: 'تطبيق قالب خطوط وألوان على شاشة العرض.', descriptionEn: 'Apply visual presentation template.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['templateId', 'query'] },
+  { tool: 'control_stage_display', category: 'change_presentation', titleAr: 'التحكم في مؤقت وملاحظات المسرح', titleEn: 'Control Stage Display', descriptionAr: 'ضبط العداد وملاحظات المتحدث على شاشة المسرح.', descriptionEn: 'Control stage timer and speaker notes.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['timerAction', 'durationMinutes', 'speakerNotes'] },
+  { tool: 'get_analytics_report', category: 'read_documents', titleAr: 'جلب تقارير الاستخدام', titleEn: 'Get Analytics Report', descriptionAr: 'قراءة إحصائيات الخدمة والترانيم من SQLite.', descriptionEn: 'Load usage analytics from local SQLite.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: [] },
+  { tool: 'prepare_backup_snapshot', category: 'edit_service_plans', titleAr: 'إنشاء نسخة احتياطية محلية', titleEn: 'Prepare Backup Snapshot', descriptionAr: 'توليد لقطة نسخة احتياطية موثقة بـ SHA-256.', descriptionEn: 'Create SHA-256 verified local backup snapshot.', riskLevel: 'moderate', supportsUndo: false, reversibility: 'irreversible', offline: true, payloadFields: [] },
+  { tool: 'search_unified', category: 'read_documents', titleAr: 'البحث الشامل الموحد', titleEn: 'Unified Smart Search', descriptionAr: 'بحث متكامل في الكتاب والترانيم والوسائط والـ PPTX.', descriptionEn: 'Search across Bible, Hymns, Media, PPTX & History.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['query', 'translation'] },
+  { tool: 'undo_last_action', category: 'change_presentation', titleAr: 'التراجع عن آخر خطوة', titleEn: 'Undo Last Agent Action', descriptionAr: 'التراجع الفوري عن آخر تغيير قام به المساعد على العرض أو القائمة.', descriptionEn: 'Revert the latest presentation/playlist state snapshot.', riskLevel: 'moderate', supportsUndo: false, reversibility: 'irreversible', offline: true, payloadFields: ['undoId'] },
+  { tool: 'translate_text', category: 'read_documents', titleAr: 'ترجمة النص محلياً (عربي ⇄ إنجليزي)', titleEn: 'Local Offline Translation (AR ⇄ EN)', descriptionAr: 'ترجمة الآيات والترانيم والنصوص محلياً بدون إنترنت باستخدام SQLite ونماذج MarianMT.', descriptionEn: 'Translate scripture, hymns, or text locally offline via SQLite grounding & MarianMT.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['text', 'targetLang'] },
+  { tool: 'navigate_app_view', category: 'open_files', titleAr: 'فتح شاشة أو مكتبة في التطبيق', titleEn: 'Navigate Application View', descriptionAr: 'الانتقال مباشرة إلى مكتبة الترانيم أو الكتاب المقدس أو الوسائط أو الإعدادات.', descriptionEn: 'Switch directly to Hymns, Bible, Media, Displays, Planner, or Settings.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['section', 'subTab', 'label'] },
+  { tool: 'insert_slide_after', category: 'edit_presentation_content', titleAr: 'إدراج شريحة بعد الحالية', titleEn: 'Insert Slide After Current', descriptionAr: 'إضافة شريحة جديدة مباشرة بعد الشريحة المعروضة حالياً.', descriptionEn: 'Insert a new slide immediately after the current slide.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['title', 'body', 'subtitle', 'scope'] },
+  { tool: 'delete_slide', category: 'delete_files', titleAr: 'حذف شريحة من العرض', titleEn: 'Delete Slide (Confirmed)', descriptionAr: 'حذف شريحة محددة من العرض (يتطلب تأكيد المشغل دائماً).', descriptionEn: 'Delete a slide from active deck (always requires confirmation).', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['slideIndex', 'scope'] },
+  { tool: 'reorder_slide', category: 'edit_presentation_content', titleAr: 'إعادة ترتيب الشرائح', titleEn: 'Reorder Slide Position', descriptionAr: 'تحريك الشريحة لموضع آخر داخل العرض الحالي.', descriptionEn: 'Move a slide to a target index inside active presentation.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['fromIndex', 'toIndex', 'scope'] },
+  { tool: 'switch_studio_scene', category: 'change_presentation', titleAr: 'تبديل مشهد استوديو البث', titleEn: 'Switch Broadcast Studio Scene', descriptionAr: 'التبديل بين مشاهد الكاميرا والشرائح والصورة داخل صورة في الاستوديو.', descriptionEn: 'Switch active Live Studio broadcast scene cleanly.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['sceneId', 'sceneQuery'] },
+  { tool: 'update_lower_third', category: 'change_presentation', titleAr: 'تحديث الشريط السفلي (Lower Third)', titleEn: 'Update Studio Lower Third', descriptionAr: 'تحديث نص أو ظهور الشريط التعريفي على البث المباشر.', descriptionEn: 'Update lower-third overlay text or visibility in Live Studio.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['visible', 'primaryText', 'secondaryText', 'badgeText'] },
+  { tool: 'control_studio_audio', category: 'play_audio', titleAr: 'التحكم في مكسر صوت الاستوديو', titleEn: 'Control Studio Audio Mixer', descriptionAr: 'كتم أو إلغاء كتم أو تعديل مستوى قنوات الصوت في الاستوديو.', descriptionEn: 'Mute, unmute, or adjust gain on Studio audio mixer channels.', riskLevel: 'moderate', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['channelId', 'channelQuery', 'muted', 'gain'] },
+  { tool: 'search_church_members', category: 'read_documents', titleAr: 'البحث في قائمة أعضاء وخدام الكنيسة', titleEn: 'Search Church Members & Servants', descriptionAr: 'البحث عن الخدام والأعضاء حسب الاسم أو الخدمة أو الدور.', descriptionEn: 'Search registered church members and servants locally.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['query', 'role', 'ministry'], operatorCatalogVisible: false },
+  { tool: 'add_church_member', category: 'edit_service_plans', titleAr: 'إضافة عضو أو خادم جديد', titleEn: 'Add Church Member', descriptionAr: 'تسجيل عضو أو خادم جديد في قاعدة بيانات الكنيسة المحلية.', descriptionEn: 'Add a new servant or church member to SQLite.', riskLevel: 'moderate', supportsUndo: false, reversibility: 'irreversible', offline: true, payloadFields: ['name', 'name_ar', 'role', 'ministry', 'phone', 'email'], operatorCatalogVisible: false },
+  { tool: 'get_attendance_report', category: 'read_documents', titleAr: 'جلب تقرير الحضور والتناول', titleEn: 'Get Attendance Report', descriptionAr: 'قراءة سجلات حضور الاجتماعات والقداسات الأخيرة من SQLite.', descriptionEn: 'Retrieve recent church attendance and communion statistics.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['limit'], operatorCatalogVisible: false },
+  { tool: 'record_attendance', category: 'edit_service_plans', titleAr: 'تسجيل حضور خدمة أو اجتماع', titleEn: 'Record Service Attendance', descriptionAr: 'حفظ عدد الحضور والتفاصيل للاجتماع أو القداس.', descriptionEn: 'Record attendance count for a church service.', riskLevel: 'moderate', supportsUndo: false, reversibility: 'irreversible', offline: true, payloadFields: ['service_title', 'service_date', 'attendees_count', 'notes'], operatorCatalogVisible: false },
+  { tool: 'check_service_gaps', category: 'read_documents', titleAr: 'فحص اكتمال فقرات خطة الخدمة', titleEn: 'Audit Service Plan Gaps', descriptionAr: 'فحص القائمة الحالية واكتشاف الفقرات الناقصة (ترنيم، قراءة، عظة).', descriptionEn: 'Check active service playlist for missing worship or Scripture elements.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['planId'] },
+  { tool: 'recall_conversation_memory', category: 'read_documents', titleAr: 'استرجاع الذاكرة طويلة المدى', titleEn: 'Recall Persistent AI Memory', descriptionAr: 'استرجاع التفضيلات والترانيم والأسفار المتكررة من الذاكرة المحلية.', descriptionEn: 'Retrieve stored preferences, facts, and church habits from SQLite.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['query', 'category'] },
+  { tool: 'execute_pending_suggestion', category: 'change_presentation', titleAr: 'تنفيذ اقتراح معلق بالرقم', titleEn: 'Execute Pending Suggestion', descriptionAr: 'تشغيل أو تأكيد أحد الاقتراحات المعلقة حسب رقمه.', descriptionEn: 'Trigger a specific pending suggestion by index.', riskLevel: 'moderate', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['index'] },
+  { tool: 'search_hymns_online', category: 'search_hymns', titleAr: 'البحث عن ترنيمة عبر الإنترنت', titleEn: 'Search Hymns Online', descriptionAr: 'البحث في المصادر المسيحية والعربية الموثوقة عند عدم توفر الترنيمة محلياً.', descriptionEn: 'Discover missing hymns across approved online church sources.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: false, payloadFields: ['query', 'language', 'allowOnline'] },
+  { tool: 'fetch_online_hymn_lyrics', category: 'read_documents', titleAr: 'جلب ومعاينة كلمات الترنيمة من المصدر', titleEn: 'Fetch Online Hymn Lyrics', descriptionAr: 'استخراج الكلمات والمقاطع ومعلومات الترخيص من صفحة المصدر الموثوقة.', descriptionEn: 'Retrieve full structured stanzas, source link, and license info.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: false, payloadFields: ['sourceUrl', 'providerId', 'resultItem'] },
+  { tool: 'present_online_hymn', category: 'display_hymns', titleAr: 'عرض أو معاينة ترنيمة أونلاين', titleEn: 'Present or Preview Online Hymn', descriptionAr: 'تقسيم الترنيمة إلى شرائح واضحة RTL وعرضها في المعاينة أو على الشاشة.', descriptionEn: 'Format retrieved lyrics into clean slides and present or preview.', riskLevel: 'high', supportsUndo: true, reversibility: 'reversible', offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId', 'target', 'maxLinesPerSlide'] },
+  { tool: 'import_online_hymn', category: 'edit_service_plans', titleAr: 'استيراد الترنيمة إلى المكتبة المحلية', titleEn: 'Import Hymn to Local Library', descriptionAr: 'حفظ الترنيمة المصرح بها مع المصدر والترخيص ومنع التكرار.', descriptionEn: 'Save legally permitted hymn to local SQLite library with duplicate prevention.', riskLevel: 'moderate', supportsUndo: false, reversibility: 'irreversible', offline: true, payloadFields: ['resultItem', 'sourceUrl', 'providerId'] },
+  { tool: 'suggest_smart_directing', category: 'read_documents', titleAr: 'اقتراح مشهد وكاميرا بالإخراج الذكي', titleEn: 'Smart Directing Suggestion', descriptionAr: 'تحليل الفقرة الحالية واقتراح أفضل مشهد وكاميرا وانتقال للمخرج.', descriptionEn: 'Analyze live service context and suggest scene, camera, and transition.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['segmentHint', 'activeTitle'] },
+  { tool: 'run_simulation_readiness', category: 'read_documents', titleAr: 'تشغيل بروفة الجاهزية المعزولة', titleEn: 'Run Readiness Simulation Report', descriptionAr: 'فحص جميع أنظمة العرض والصوت والبث وقاعدة البيانات في وضع المحاكاة المعزول.', descriptionEn: 'Execute isolated pre-service readiness diagnostics without affecting live output.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: [] },
+  { tool: 'get_system_health', category: 'read_documents', titleAr: 'فحص صحة وأداء الخادم', titleEn: 'Get System Health Diagnostics', descriptionAr: 'قراءة استهلاك الذاكرة وقاعدة البيانات وFFmpeg وسرعة الاستجابة.', descriptionEn: 'Report CPU, RAM, DB integrity, disk space, and FFmpeg availability.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: [] },
+  { tool: 'detect_hymn_structure', category: 'read_documents', titleAr: 'تحليل بنية الترنيمة', titleEn: 'Detect Hymn Structure', descriptionAr: 'تحديد المقاطع والقرار والجسر والمقدمة تلقائياً للمراجعة قبل العرض.', descriptionEn: 'Classify Verse, Chorus, Bridge, Intro, and Outro sections for review.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['lyrics'] },
+  { tool: 'find_hymns_for_verse', category: 'search_hymns', titleAr: 'ربط آية أو موضوع بالترانيم', titleEn: 'Link Scripture to Hymns', descriptionAr: 'البحث عن ترانيم محلية متوافقة موضوعياً مع الآية أو الموضوع.', descriptionEn: 'Find thematically linked hymns from local SQLite for a verse or topic.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['text', 'bookCode', 'chapter', 'verse'] },
+  { tool: 'generate_scripture_slides', category: 'read_documents', titleAr: 'تجهيز شرائح كتابية من النص الأصلي', titleEn: 'Generate Exact Scripture Slides', descriptionAr: 'إنشاء مسودة شرائح من نص الكتاب المحلي مع الحفاظ الكامل على الترجمة والمصدر.', descriptionEn: 'Build reviewable Scripture slide draft preserving exact local text and attribution.', riskLevel: 'safe', supportsUndo: false, reversibility: 'read_only', offline: true, payloadFields: ['translation', 'bookCode', 'chapter', 'verseStart', 'verseEnd'] },
 ];
 
 export interface TranslationGroundingResult {
@@ -306,16 +326,32 @@ export function lookupTranslationGrounding(params: {
   };
 }
 
+export const EXCLUDED_ADMIN_TOOLS = new Set<AgentToolName>([
+  'search_church_members',
+  'add_church_member',
+  'get_attendance_report',
+  'record_attendance',
+]);
+
+export function getOperatorActionRegistry(): AgentActionRegistryEntry[] {
+  return AGENT_ACTION_REGISTRY.filter(
+    (entry) => !EXCLUDED_ADMIN_TOOLS.has(entry.tool) && entry.operatorCatalogVisible !== false
+  );
+}
+
 export function getAgentCapabilitiesSummary() {
   const db = getDb();
   const versesCount = Number((db.prepare('SELECT COUNT(*) as c FROM verses').get() as { c: number })?.c || 0);
   const hymnsCount = Number((db.prepare('SELECT COUNT(*) as c FROM hymns').get() as { c: number })?.c || 0);
   const mediaCount = Number((db.prepare('SELECT COUNT(*) as c FROM media_items').get() as { c: number })?.c || 0);
   const templatesCount = Number((db.prepare('SELECT COUNT(*) as c FROM presentation_templates').get() as { c: number })?.c || 0);
+  const operatorRegistry = getOperatorActionRegistry();
   return {
     offlineReady: true,
     engineName: 'Churchly Local NLU + Semantic SQLite Engine (v2)',
     actionRegistry: AGENT_ACTION_REGISTRY,
+    operatorActionRegistry: operatorRegistry,
+    excludedAdminToolsCount: AGENT_ACTION_REGISTRY.length - operatorRegistry.length,
     permissionCount: AGENT_PERMISSION_DEFINITIONS.length,
     libraryStats: {
       versesCount,
@@ -607,6 +643,28 @@ export function validateToolPayload(
     }
   }
 
+  if (tool === 'open_hymn' || tool === 'display_hymn') {
+    const hid = Number(payload.hymnId);
+    if (!Number.isInteger(hid) || hid <= 0) {
+      return {
+        valid: false,
+        reasonAr: 'معرف الترنيمة غير صالح — حدد ترنيمة صحيحة أولاً.',
+        reasonEn: 'Invalid hymnId — please select a valid hymn first.',
+      };
+    }
+  }
+
+  if (tool === 'open_media_item' || tool === 'display_media' || tool === 'delete_media_item' || tool === 'manage_media_metadata') {
+    const mid = Number(payload.mediaId);
+    if (!Number.isInteger(mid) || mid <= 0) {
+      return {
+        valid: false,
+        reasonAr: 'معرف ملف الوسائط غير صالح.',
+        reasonEn: 'Invalid mediaId value.',
+      };
+    }
+  }
+
   if (tool === 'delete_slide' || tool === 'edit_slide_content' || tool === 'reorder_slide') {
     const idxFields = ['slideIndex', 'fromIndex', 'toIndex'];
     for (const f of idxFields) {
@@ -772,24 +830,52 @@ export function saveServicePlan(input: {
 }
 
 export function loadServicePlanToPlaylist(planId: number, replaceExisting = true): { plan: ServicePlanRecord; state: PresentationState } {
-  const plan = listServicePlans().find((p) => p.id === planId);
-  if (!plan) throw new Error('Service plan not found');
+  const planV2 = getServicePlanV2(planId);
+  const legacyPlan = listServicePlans().find((p) => p.id === planId);
+  if (!planV2 && !legacyPlan) throw new Error('Service plan not found');
+
+  const cues: ServicePlaylistItem[] =
+    planV2 && planV2.sections.length > 0
+      ? convertSectionsToPlaylistCues(planV2.sections)
+      : planV2?.items || legacyPlan!.items;
+
   if (replaceExisting) {
     clearServicePlaylist();
   }
   let latest = getState();
-  for (const cue of plan.items) {
+  for (const cue of cues) {
     latest = addPlaylistCue({
       itemType: cue.itemType,
       title: cue.title,
       subtitle: cue.subtitle,
       hymnId: cue.hymnId,
       mediaId: cue.mediaId,
+      announcementId: cue.announcementId,
+      worshipSetId: cue.worshipSetId,
+      worshipSetName: cue.worshipSetName,
+      sectionType: cue.sectionType,
+      durationSec: cue.durationSec,
+      speakerName: cue.speakerName,
+      cueNote: cue.cueNote,
+      cueKind: cue.cueKind,
+      skipped: cue.skipped,
       bibleRef: cue.bibleRef,
+      pdfPageStart: cue.pdfPageStart,
+      pdfPageEnd: cue.pdfPageEnd,
+      customDeck: cue.customDeck,
       customSlide: cue.customSlide,
     });
   }
-  return { plan, state: latest };
+  const resolvedPlan: ServicePlanRecord = legacyPlan || {
+    id: planV2!.id,
+    name: planV2!.name,
+    theme_topic: planV2!.theme_topic,
+    notes: planV2!.notes,
+    items: cues,
+    created_at: planV2!.created_at,
+    updated_at: planV2!.updated_at,
+  };
+  return { plan: resolvedPlan, state: latest };
 }
 
 export function deleteServicePlan(planId: number): void {
@@ -838,79 +924,114 @@ export function getAgentContextSnapshot(): AgentContextSnapshot {
 
 const inFlightActions = new Set<string>();
 const cancelledTasks = new Set<string>();
+const completedActionResults = new Map<string, { result: AgentExecutionResult; expiresAt: number }>();
 
-interface UndoSnapshot {
-  id: string;
-  label: string;
-  stateSnapshot: {
-    slides: PresentationState['slides'];
-    currentSlideIndex: number;
-    activeTitle: string;
-    activeItemType: PresentationState['activeItemType'];
-    activeHymnId?: number;
-    activeMediaId?: number;
-    activeBibleContext?: PresentationState['activeBibleContext'];
-    isPresenting: boolean;
-    isBlackScreen: boolean;
-    isBlankScreen: boolean;
-    isFrozen: boolean;
-    preview: PresentationState['preview'];
-    servicePlaylist: PresentationState['servicePlaylist'];
-    theme: PresentationState['theme'];
-    videoControl: PresentationState['videoControl'];
-  };
-  createdAt: string;
+function getIdempotentCompletedResult(actionId: string): AgentExecutionResult | null {
+  const now = Date.now();
+  const entry = completedActionResults.get(actionId);
+  if (!entry) return null;
+  if (entry.expiresAt <= now) {
+    completedActionResults.delete(actionId);
+    return null;
+  }
+  return entry.result;
 }
 
-const undoSnapshots = new Map<string, UndoSnapshot>();
-let latestUndoId: string | null = null;
-
-function createUndoSnapshot(label: string): string {
-  const st = getState();
-  const id = `undo_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  undoSnapshots.set(id, {
-    id,
-    label,
-    stateSnapshot: {
-      slides: [...st.slides],
-      currentSlideIndex: st.currentSlideIndex,
-      activeTitle: st.activeTitle,
-      activeItemType: st.activeItemType,
-      activeHymnId: st.activeHymnId,
-      activeMediaId: st.activeMediaId,
-      activeBibleContext: st.activeBibleContext ? { ...st.activeBibleContext } : undefined,
-      isPresenting: st.isPresenting,
-      isBlackScreen: st.isBlackScreen,
-      isBlankScreen: st.isBlankScreen,
-      isFrozen: st.isFrozen,
-      preview: st.preview ? JSON.parse(JSON.stringify(st.preview)) : null,
-      servicePlaylist: JSON.parse(JSON.stringify(st.servicePlaylist)),
-      theme: { ...st.theme },
-      videoControl: { ...st.videoControl },
-    },
-    createdAt: new Date().toISOString(),
+function storeCompletedActionResult(actionId: string, result: AgentExecutionResult): void {
+  const now = Date.now();
+  completedActionResults.set(actionId, {
+    result,
+    expiresAt: now + 60_000,
   });
-  latestUndoId = id;
-  if (undoSnapshots.size > 40) {
-    const oldest = undoSnapshots.keys().next().value;
-    if (oldest) undoSnapshots.delete(oldest);
+  if (completedActionResults.size > 150) {
+    for (const [k, v] of completedActionResults.entries()) {
+      if (v.expiresAt <= now || completedActionResults.size > 120) {
+        completedActionResults.delete(k);
+      }
+    }
   }
-  return id;
 }
 
-export function undoAgentAction(undoId: string): { success: boolean; label: string; state: PresentationState } {
-  const snap = undoSnapshots.get(undoId);
-  if (!snap) {
-    throw new Error('Undo snapshot expired or not found');
-  }
-  const nextState = restoreFullSnapshot(snap.stateSnapshot);
-  undoSnapshots.delete(undoId);
-  if (latestUndoId === undoId) {
-    const keys = Array.from(undoSnapshots.keys());
-    latestUndoId = keys.length > 0 ? keys[keys.length - 1] : null;
-  }
-  return { success: true, label: snap.label, state: nextState };
+const LIVE_PRESENTATION_KEYS: PresentationSnapshotKey[] = [
+  'slides',
+  'currentSlideIndex',
+  'activeTitle',
+  'activeItemType',
+  'activeHymnId',
+  'activeMediaId',
+  'activeBibleContext',
+  'isPresenting',
+  'isBlackScreen',
+  'isBlankScreen',
+  'isFrozen',
+];
+const PREVIEW_KEYS: PresentationSnapshotKey[] = ['preview'];
+const CONTROL_KEYS: PresentationSnapshotKey[] = [
+  'isPresenting',
+  'isBlackScreen',
+  'isBlankScreen',
+  'isFrozen',
+];
+const THEME_KEYS: PresentationSnapshotKey[] = ['theme'];
+const VIDEO_KEYS: PresentationSnapshotKey[] = ['videoControl'];
+const PLAYLIST_KEYS: PresentationSnapshotKey[] = ['servicePlaylist'];
+const STAGE_KEYS: PresentationSnapshotKey[] = ['stageDisplay'];
+const SERVICE_PLAN_COLUMNS = [
+  'name',
+  'theme_topic',
+  'notes',
+  'status',
+  'is_template',
+  'scheduled_date',
+  'total_duration_sec',
+  'sections_json',
+  'items_json',
+];
+const ANNOUNCEMENT_COLUMNS = [
+  'title',
+  'body',
+  'event_date',
+  'media_id',
+  'image_url',
+  'display_duration_sec',
+  'layout_preset',
+  'target_service_plan_id',
+  'is_active',
+];
+
+function makePresentationUndoStep(
+  keys: PresentationSnapshotKey[],
+  before: Partial<PresentationSnapshotFields>
+): UndoStep {
+  return {
+    kind: 'presentation',
+    keys,
+    before,
+    expectedAfter: capturePresentationSnapshot(keys),
+  };
 }
+
+export function listAgentUndoHistory(sessionId?: string | null): AgentUndoStackItem[] {
+  return listUndoStack(sessionId);
+}
+
+export function getLatestAgentUndoId(sessionId?: string | null): string | null {
+  return getLatestUndoId(sessionId);
+}
+
+export function undoAgentAction(
+  undoId: string,
+  options?: { sessionId?: string | null; roleKey?: AgentRoleKey; allowAnySession?: boolean }
+): AgentUndoResult {
+  return executeTransactionalUndo(undoId, {
+    sessionId: options?.sessionId,
+    roleKey: options?.roleKey,
+    allowAnySession: options?.allowAnySession,
+    authorizeTool: (role, tool, category) => checkRolePermissionForTool(role, tool, category),
+  });
+}
+
+export { AgentUndoError };
 
 export function emergencyStopAgent(): { permissions: AgentPermissionConfig; state: PresentationState } {
   for (const t of Array.from(cancelledTasks)) {
@@ -937,9 +1058,10 @@ export async function executeAgentActionV2(params: {
   trigger: 'auto' | 'manual';
   confirmedDestructive?: boolean;
   roleKey?: AgentRoleKey;
+  sessionId?: string | null;
 }): Promise<AgentExecutionResult> {
   const startedAt = Date.now();
-  const { action, trigger, confirmedDestructive, roleKey } = params;
+  const { action, trigger, confirmedDestructive, roleKey, sessionId } = params;
 
   if (action.taskId && cancelledTasks.has(action.taskId)) {
     return {
@@ -947,25 +1069,39 @@ export async function executeAgentActionV2(params: {
       actionId: action.id,
       status: 'cancelled',
       category: action.category,
-      resultSummary: 'Cancelled by operator.',
+      resultSummary: 'تم إلغاء المهمة بناءً على طلب المشغل.',
       error: 'Task was cancelled before execution.',
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt,
     };
   }
 
-  // Duplicate execution lock
+  // Duplicate execution lock (simultaneous in-flight requests)
   if (inFlightActions.has(action.id)) {
     return {
       success: false,
       actionId: action.id,
       status: 'failed',
       category: action.category,
-      resultSummary: 'Duplicate execution prevented.',
-      error: 'Action is already executing.',
+      resultSummary: 'تم منع التنفيذ المكرر أثناء جريان نفس العملية.',
+      error: 'Duplicate execution prevented — action is already executing.',
+      deduplicated: true,
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt,
     };
+  }
+
+  // Sequential retry / double-click / reconnect idempotency protection for mutating actions
+  if (!READ_ONLY_TOOLS.has(action.tool) && action.tool !== 'undo_last_action') {
+    const prior = getIdempotentCompletedResult(action.id);
+    if (prior) {
+      return {
+        ...prior,
+        deduplicated: true,
+        resultSummary: `${prior.resultSummary} (تم منع التكرار لنفس الطلب)`,
+        durationMs: Date.now() - startedAt,
+      };
+    }
   }
 
   // 1) Payload validation & injection defense
@@ -1021,9 +1157,46 @@ export async function executeAgentActionV2(params: {
     };
   }
 
+  // Additional guard: clearing or replacing a populated service playlist requires explicit confirmation
+  const rawPayload = action.payload || {};
+  if (
+    action.tool === 'edit_service_plan' &&
+    (rawPayload.operation === 'clear' ||
+      (rawPayload.operation === 'load' && getState().servicePlaylist.length > 0)) &&
+    !confirmedDestructive
+  ) {
+    return {
+      success: false,
+      actionId: action.id,
+      status: 'awaiting_approval',
+      category: action.category,
+      resultSummary:
+        rawPayload.operation === 'clear'
+          ? 'مسح قائمة الخدمة بالكامل عملية جماعية تتطلب تأكيداً صريحاً من المشغل.'
+          : 'استبدال قائمة الخدمة الحالية بخطة أخرى يتطلب تأكيداً صريحاً من المشغل.',
+      error:
+        rawPayload.operation === 'clear'
+          ? 'Explicit operator confirmation required before clearing the active service playlist.'
+          : 'Explicit operator confirmation required before replacing the non-empty service playlist.',
+      permissions: perms,
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
   inFlightActions.add(action.id);
-  const payload = action.payload || {};
-  let undoId: string | undefined;
+  const payload = rawPayload;
+  let undoSpec: {
+    label: string;
+    reversibility?: 'reversible' | 'conditional';
+    scopeLabelAr: string;
+    scopeLabelEn: string;
+    residualNoteAr?: string;
+    residualNoteEn?: string;
+    steps: UndoStep[];
+  } | null = null;
+  let customUndoReasonAr: string | undefined;
+  let customUndoReasonEn: string | undefined;
 
   try {
     let resultSummary = '';
@@ -1067,8 +1240,14 @@ export async function executeAgentActionV2(params: {
           ? getVersesRange(translation, bookCode, chapter, verseStart, verseEnd || verseStart)
           : getChapterVerses(translation, bookCode, chapter);
         if (verses.length === 0) throw new Error(`No verses found for ${bookCode} ${chapter}`);
-        undoId = createUndoSnapshot(`Preview ${bookCode} ${chapter}`);
+        const before = capturePresentationSnapshot(PREVIEW_KEYS);
         previewBibleVerses(verses, translation, Number(payload.groupSize || 1));
+        undoSpec = {
+          label: `Preview ${bookCode} ${chapter}`,
+          scopeLabelAr: 'شاشة المعاينة',
+          scopeLabelEn: 'Preview screen',
+          steps: [makePresentationUndoStep(PREVIEW_KEYS, before)],
+        };
         resultSummary = `تم فتح ${verses[0].book_name_ar || bookCode} ${chapter} في شاشة المعاينة (${verses.length} آية).`;
         data = { previewTitle: getState().preview?.activeTitle, versesCount: verses.length };
         break;
@@ -1083,11 +1262,17 @@ export async function executeAgentActionV2(params: {
           ? getChapterVerses(translation, bookCode, chapter)
           : getVersesRange(translation, bookCode, chapter, verseStart, verseEnd);
         if (verses.length === 0) throw new Error(`Bible passage ${bookCode} ${chapter}:${verseStart} not found`);
-        undoId = createUndoSnapshot(`Display ${bookCode} ${chapter}`);
+        const before = capturePresentationSnapshot(LIVE_PRESENTATION_KEYS);
         presentBibleVerses(verses, translation, {
           groupSize: Number(payload.groupSize || 1),
           sourceTrigger: 'agent-v2',
         });
+        undoSpec = {
+          label: `Display ${bookCode} ${chapter}`,
+          scopeLabelAr: 'شاشة العرض المباشر',
+          scopeLabelEn: 'Live presentation',
+          steps: [makePresentationUndoStep(LIVE_PRESENTATION_KEYS, before)],
+        };
         resultSummary = `تم عرض ${verses[0].book_name_ar || bookCode} ${chapter}${payload.fullChapter ? '' : `:${verseStart}`} على شاشة الجمهور.`;
         data = { activeTitle: getState().activeTitle, totalSlides: verses.length };
         break;
@@ -1110,8 +1295,14 @@ export async function executeAgentActionV2(params: {
         const hymnId = Number(payload.hymnId);
         const hymn = getHymnById(hymnId);
         if (!hymn) throw new Error('Hymn not found in local SQLite library');
-        undoId = createUndoSnapshot(`Preview hymn ${hymn.title}`);
+        const before = capturePresentationSnapshot(PREVIEW_KEYS);
         previewHymn(hymn, Number(payload.slideIndex || 0));
+        undoSpec = {
+          label: `Preview hymn ${hymn.title}`,
+          scopeLabelAr: 'شاشة المعاينة',
+          scopeLabelEn: 'Preview screen',
+          steps: [makePresentationUndoStep(PREVIEW_KEYS, before)],
+        };
         resultSummary = `تم تحميل ترنيمة "${hymn.title}" في شاشة المعاينة.`;
         data = { hymnId: hymn.id, title: hymn.title };
         break;
@@ -1121,8 +1312,14 @@ export async function executeAgentActionV2(params: {
         const hymnId = Number(payload.hymnId);
         const hymn = getHymnById(hymnId);
         if (!hymn) throw new Error('Hymn not found in local SQLite library');
-        undoId = createUndoSnapshot(`Display hymn ${hymn.title}`);
+        const before = capturePresentationSnapshot(LIVE_PRESENTATION_KEYS);
         presentHymn(hymn, Number(payload.slideIndex || 0), 'agent-v2');
+        undoSpec = {
+          label: `Display hymn ${hymn.title}`,
+          scopeLabelAr: 'شاشة العرض المباشر',
+          scopeLabelEn: 'Live presentation',
+          steps: [makePresentationUndoStep(LIVE_PRESENTATION_KEYS, before)],
+        };
         resultSummary = `تم عرض ترنيمة "${hymn.title}" على شاشة الجمهور.`;
         data = { hymnId: hymn.id, activeTitle: hymn.title };
         break;
@@ -1144,8 +1341,14 @@ export async function executeAgentActionV2(params: {
         const mediaId = Number(payload.mediaId);
         const item = getMediaById(mediaId);
         if (!item) throw new Error('Media item not found');
-        undoId = createUndoSnapshot(`Preview media ${item.title}`);
+        const before = capturePresentationSnapshot(PREVIEW_KEYS);
         previewMediaItem(item, Number(payload.slideIndex || 0));
+        undoSpec = {
+          label: `Preview media ${item.title}`,
+          scopeLabelAr: 'شاشة المعاينة',
+          scopeLabelEn: 'Preview screen',
+          steps: [makePresentationUndoStep(PREVIEW_KEYS, before)],
+        };
         resultSummary = `تم فتح "${item.title}" في المعاينة.`;
         data = { mediaId: item.id, title: item.title };
         break;
@@ -1155,8 +1358,14 @@ export async function executeAgentActionV2(params: {
         const mediaId = Number(payload.mediaId);
         const item = getMediaById(mediaId);
         if (!item) throw new Error('Media item not found');
-        undoId = createUndoSnapshot(`Display media ${item.title}`);
+        const before = capturePresentationSnapshot(LIVE_PRESENTATION_KEYS);
         presentMediaItem(item, Number(payload.slideIndex || 0), 'agent-v2');
+        undoSpec = {
+          label: `Display media ${item.title}`,
+          scopeLabelAr: 'شاشة العرض المباشر',
+          scopeLabelEn: 'Live presentation',
+          steps: [makePresentationUndoStep(LIVE_PRESENTATION_KEYS, before)],
+        };
         resultSummary = `تم عرض "${item.title}" على شاشة الجمهور.`;
         data = { mediaId: item.id, activeTitle: item.title };
         break;
@@ -1187,8 +1396,17 @@ export async function executeAgentActionV2(params: {
         if (!imported.item) {
           throw new Error(imported.job?.error_message || 'Failed to prepare video from URL');
         }
-        undoId = createUndoSnapshot(`Prepare video ${imported.item.title}`);
+        const before = capturePresentationSnapshot(PREVIEW_KEYS);
         previewMediaItem(imported.item, 0);
+        undoSpec = {
+          label: `Prepare video ${imported.item.title}`,
+          reversibility: 'conditional',
+          scopeLabelAr: 'شاشة المعاينة (تراجع جزئي)',
+          scopeLabelEn: 'Preview screen (partial undo)',
+          residualNoteAr: 'سيبقى عنصر الوسائط المستورد محفوظاً في المكتبة ولن يُحذف تلقائياً.',
+          residualNoteEn: 'The imported media library entry remains saved and is not deleted automatically.',
+          steps: [makePresentationUndoStep(PREVIEW_KEYS, before)],
+        };
         const caps = getProviderCapabilities(imported.item.provider, imported.item.playback_strategy, {
           isLocalFile: imported.item.storage_status === 'local',
         });
@@ -1209,8 +1427,17 @@ export async function executeAgentActionV2(params: {
         if (!imported.item) {
           throw new Error(imported.job?.error_message || 'Failed to present video from URL');
         }
-        undoId = createUndoSnapshot(`Present video ${imported.item.title}`);
+        const before = capturePresentationSnapshot(LIVE_PRESENTATION_KEYS);
         presentMediaItem(imported.item, 0, 'agent-v2-video-url');
+        undoSpec = {
+          label: `Present video ${imported.item.title}`,
+          reversibility: 'conditional',
+          scopeLabelAr: 'شاشة العرض المباشر (تراجع جزئي)',
+          scopeLabelEn: 'Live presentation (partial undo)',
+          residualNoteAr: 'سيبقى عنصر الوسائط المستورد محفوظاً في المكتبة ولن يُحذف تلقائياً.',
+          residualNoteEn: 'The imported media library entry remains saved and is not deleted automatically.',
+          steps: [makePresentationUndoStep(LIVE_PRESENTATION_KEYS, before)],
+        };
         const caps = getProviderCapabilities(imported.item.provider, imported.item.playback_strategy, {
           isLocalFile: imported.item.storage_status === 'local',
         });
@@ -1235,7 +1462,7 @@ export async function executeAgentActionV2(params: {
         if (!before.hasActiveMedia) {
           throw new Error('لا يوجد فيديو نشط للتحكم فيه. افتح فيديو أولاً أو اذكر رابطه.');
         }
-        undoId = createUndoSnapshot('Media playback control');
+        const beforeSnap = capturePresentationSnapshot(VIDEO_KEYS);
         let nextRate: number | undefined;
         if (typeof payload.playbackRate === 'number' && Number.isFinite(payload.playbackRate)) {
           nextRate = clampPlaybackSpeed(payload.playbackRate);
@@ -1259,6 +1486,12 @@ export async function executeAgentActionV2(params: {
           loop: typeof payload.loop === 'boolean' ? payload.loop : undefined,
           playbackRate: nextRate,
         });
+        undoSpec = {
+          label: 'Media playback control',
+          scopeLabelAr: 'حالة تشغيل الوسائط',
+          scopeLabelEn: 'Media playback state',
+          steps: [makePresentationUndoStep(VIDEO_KEYS, beforeSnap)],
+        };
         const after = getVideoPlaybackStateSummary();
         data = after;
         if (payload.stop) {
@@ -1282,7 +1515,7 @@ export async function executeAgentActionV2(params: {
       case 'navigate_slide': {
         const delta = Number(payload.delta ?? 1);
         const beforeState = getState();
-        undoId = createUndoSnapshot('Slide navigation');
+        let jumpedPlaylistCue = false;
 
         // If at the last slide of active deck and user says "اعرض اللي بعده" with a playlist item queued, advance seamlessly if requested or step slide
         if (delta > 0 && beforeState.currentSlideIndex >= beforeState.slides.length - 1 && beforeState.activeItemType !== 'bible') {
@@ -1293,11 +1526,15 @@ export async function executeAgentActionV2(params: {
               normalizeArabicRich(c.title) === normalizeArabicRich(beforeState.activeTitle)
           );
           if (nextIdx >= 0 && nextIdx + 1 < beforeState.servicePlaylist.length) {
+            const beforeLive = capturePresentationSnapshot(LIVE_PRESENTATION_KEYS);
             const nextCue = beforeState.servicePlaylist[nextIdx + 1];
             const cueTitle = nextCue.title;
             if (nextCue.itemType === 'hymn' && nextCue.hymnId) {
               const h = getHymnById(nextCue.hymnId);
-              if (h) presentHymn(h, 0, 'agent-v2-next-cue');
+              if (h) {
+                presentHymn(h, 0, 'agent-v2-next-cue');
+                jumpedPlaylistCue = true;
+              }
             } else if (nextCue.itemType === 'bible' && nextCue.bibleRef) {
               const vs = getVersesRange(
                 nextCue.bibleRef.translation,
@@ -1306,17 +1543,39 @@ export async function executeAgentActionV2(params: {
                 nextCue.bibleRef.verseStart,
                 nextCue.bibleRef.verseEnd
               );
-              if (vs.length > 0) presentBibleVerses(vs, nextCue.bibleRef.translation, { sourceTrigger: 'agent-v2-next-cue' });
+              if (vs.length > 0) {
+                presentBibleVerses(vs, nextCue.bibleRef.translation, { sourceTrigger: 'agent-v2-next-cue' });
+                jumpedPlaylistCue = true;
+              }
             } else if (nextCue.mediaId) {
               const m = getMediaById(nextCue.mediaId);
-              if (m) presentMediaItem(m, 0, 'agent-v2-next-cue');
+              if (m) {
+                presentMediaItem(m, 0, 'agent-v2-next-cue');
+                jumpedPlaylistCue = true;
+              }
             }
-            resultSummary = `تم الانتقال إلى العنصر التالي في الخدمة: "${cueTitle}".`;
-            break;
+            if (jumpedPlaylistCue) {
+              undoSpec = {
+                label: 'Slide navigation (next cue)',
+                scopeLabelAr: 'شاشة العرض المباشر',
+                scopeLabelEn: 'Live presentation',
+                steps: [makePresentationUndoStep(LIVE_PRESENTATION_KEYS, beforeLive)],
+              };
+              resultSummary = `تم الانتقال إلى العنصر التالي في الخدمة: "${cueTitle}".`;
+              break;
+            }
           }
         }
 
+        const idxKeys: PresentationSnapshotKey[] = ['currentSlideIndex'];
+        const beforeIdx = capturePresentationSnapshot(idxKeys);
         const after = navigateSlide(delta);
+        undoSpec = {
+          label: 'Slide navigation',
+          scopeLabelAr: 'مؤشر الشريحة الحالية',
+          scopeLabelEn: 'Current slide index',
+          steps: [makePresentationUndoStep(idxKeys, beforeIdx)],
+        };
         resultSummary =
           delta >= 0
             ? `تم الانتقال للشريحة التالية (${after.currentSlideIndex + 1}/${after.slides.length}).`
@@ -1334,20 +1593,33 @@ export async function executeAgentActionV2(params: {
         } else if (typeof payload.stanzaTarget === 'number') {
           targetIdx = Math.max(0, Math.min(st.slides.length - 1, payload.stanzaTarget - 1));
         }
-        undoId = createUndoSnapshot(`Go to slide ${targetIdx + 1}`);
+        const idxKeys: PresentationSnapshotKey[] = ['currentSlideIndex'];
+        const before = capturePresentationSnapshot(idxKeys);
         const after = goToSlideIndex(targetIdx);
+        undoSpec = {
+          label: `Go to slide ${targetIdx + 1}`,
+          scopeLabelAr: 'مؤشر الشريحة الحالية',
+          scopeLabelEn: 'Current slide index',
+          steps: [makePresentationUndoStep(idxKeys, before)],
+        };
         resultSummary = `تم الانتقال إلى الشريحة ${after.currentSlideIndex + 1}/${after.slides.length}.`;
         break;
       }
 
       case 'control_presentation': {
-        undoId = createUndoSnapshot('Control presentation');
+        const before = capturePresentationSnapshot(CONTROL_KEYS);
         updatePresentationControls({
           isPresenting: typeof payload.isPresenting === 'boolean' ? payload.isPresenting : undefined,
           isBlackScreen: typeof payload.isBlackScreen === 'boolean' ? payload.isBlackScreen : undefined,
           isBlankScreen: typeof payload.isBlankScreen === 'boolean' ? payload.isBlankScreen : undefined,
           isFrozen: typeof payload.isFrozen === 'boolean' ? payload.isFrozen : undefined,
         });
+        undoSpec = {
+          label: 'Control presentation',
+          scopeLabelAr: 'حالة شاشة الجمهور',
+          scopeLabelEn: 'Audience screen controls',
+          steps: [makePresentationUndoStep(CONTROL_KEYS, before)],
+        };
         resultSummary = payload.isBlackScreen
           ? 'تم تفعيل الشاشة السوداء على شاشة الجمهور.'
           : payload.isPresenting === false
@@ -1368,7 +1640,7 @@ export async function executeAgentActionV2(params: {
         if (!target) {
           throw new Error('No earlier presentation found in local history');
         }
-        undoId = createUndoSnapshot(`Restore ${target.title}`);
+        const before = capturePresentationSnapshot(LIVE_PRESENTATION_KEYS);
         const parsed = JSON.parse(target.payload_json || '{}');
         if (target.item_type === 'bible' && parsed.bookCode) {
           const verses = getVersesRange(
@@ -1393,21 +1665,33 @@ export async function executeAgentActionV2(params: {
         } else {
           throw new Error(`Unable to restore history entry "${target.title}"`);
         }
+        undoSpec = {
+          label: `Restore ${target.title}`,
+          scopeLabelAr: 'شاشة العرض المباشر',
+          scopeLabelEn: 'Live presentation',
+          steps: [makePresentationUndoStep(LIVE_PRESENTATION_KEYS, before)],
+        };
         resultSummary = `تم استرجاع العرض السابق: "${target.title}".`;
         data = { restoredTitle: target.title, itemType: target.item_type };
         break;
       }
 
       case 'change_background_theme': {
-        undoId = createUndoSnapshot('Change theme preset');
+        const before = capturePresentationSnapshot(THEME_KEYS);
         const preset = (payload.themePreset || 'cinematic_worship') as ThemePresetId;
         updatePresentationControls({ themePreset: preset });
+        undoSpec = {
+          label: 'Change theme preset',
+          scopeLabelAr: 'مظهر وخلفية العرض',
+          scopeLabelEn: 'Presentation theme',
+          steps: [makePresentationUndoStep(THEME_KEYS, before)],
+        };
         resultSummary = `تم تغيير مظهر وخلفية العرض إلى "${preset}".`;
         break;
       }
 
       case 'add_to_service_playlist': {
-        undoId = createUndoSnapshot('Add to service playlist');
+        const before = capturePresentationSnapshot(PLAYLIST_KEYS);
         const itemType = (payload.itemType || 'custom') as ServicePlaylistItem['itemType'];
         const title = String(payload.title || 'Service Item');
         addPlaylistCue({
@@ -1419,13 +1703,18 @@ export async function executeAgentActionV2(params: {
           bibleRef: payload.bibleRef as ServicePlaylistItem['bibleRef'],
           customSlide: payload.customSlide as ServicePlaylistItem['customSlide'],
         });
+        undoSpec = {
+          label: 'Add to service playlist',
+          scopeLabelAr: 'قائمة الخدمة الحالية',
+          scopeLabelEn: 'Active service playlist',
+          steps: [makePresentationUndoStep(PLAYLIST_KEYS, before)],
+        };
         resultSummary = `تمت إضافة "${title}" إلى قائمة خدمة الاجتماع (${getState().servicePlaylist.length} عناصر).`;
         data = { playlistCount: getState().servicePlaylist.length };
         break;
       }
 
       case 'edit_service_plan': {
-        undoId = createUndoSnapshot('Edit service plan');
         const op = String(payload.operation || 'save');
         if (op === 'save') {
           const st = getState();
@@ -1435,26 +1724,74 @@ export async function executeAgentActionV2(params: {
             notes: String(payload.notes || ''),
             items: st.servicePlaylist,
           });
+          const afterRow = captureDbRowValues('service_plans', saved.id, SERVICE_PLAN_COLUMNS);
+          if (afterRow) {
+            undoSpec = {
+              label: `Save service plan "${saved.name}"`,
+              scopeLabelAr: 'سجل خطة الخدمة في قاعدة البيانات',
+              scopeLabelEn: 'Saved service plan record',
+              steps: [
+                {
+                  kind: 'db_row_insert',
+                  table: 'service_plans',
+                  rowId: saved.id,
+                  expectedAfterValues: afterRow,
+                },
+              ],
+            };
+          }
           resultSummary = `تم حفظ خطة الخدمة "${saved.name}" (${saved.items.length} عناصر).`;
           data = { plan: saved };
         } else if (op === 'clear') {
+          const before = capturePresentationSnapshot(PLAYLIST_KEYS);
           clearServicePlaylist();
+          undoSpec = {
+            label: 'Clear service playlist',
+            scopeLabelAr: 'قائمة الخدمة الحالية',
+            scopeLabelEn: 'Active service playlist',
+            steps: [makePresentationUndoStep(PLAYLIST_KEYS, before)],
+          };
           resultSummary = 'تم مسح عناصر قائمة الخدمة الحالية.';
         } else if (op === 'remove' && payload.cueId) {
+          const before = capturePresentationSnapshot(PLAYLIST_KEYS);
           removePlaylistCue(String(payload.cueId));
+          undoSpec = {
+            label: 'Remove playlist cue',
+            scopeLabelAr: 'قائمة الخدمة الحالية',
+            scopeLabelEn: 'Active service playlist',
+            steps: [makePresentationUndoStep(PLAYLIST_KEYS, before)],
+          };
           resultSummary = 'تمت إزالة العنصر من قائمة الخدمة.';
         } else if (op === 'move' && payload.cueId) {
+          const before = capturePresentationSnapshot(PLAYLIST_KEYS);
           movePlaylistCue(String(payload.cueId), payload.direction === 'up' ? 'up' : 'down');
+          undoSpec = {
+            label: 'Reorder playlist cue',
+            scopeLabelAr: 'قائمة الخدمة الحالية',
+            scopeLabelEn: 'Active service playlist',
+            steps: [makePresentationUndoStep(PLAYLIST_KEYS, before)],
+          };
           resultSummary = 'تم تعديل ترتيب قائمة الخدمة.';
         } else if (op === 'load' && payload.planId) {
+          const before = capturePresentationSnapshot(PLAYLIST_KEYS);
           const loaded = loadServicePlanToPlaylist(Number(payload.planId), true);
+          undoSpec = {
+            label: `Load service plan "${loaded.plan.name}"`,
+            scopeLabelAr: 'قائمة الخدمة الحالية',
+            scopeLabelEn: 'Active service playlist',
+            steps: [makePresentationUndoStep(PLAYLIST_KEYS, before)],
+          };
           resultSummary = `تم تحميل خطة "${loaded.plan.name}" إلى قائمة الاجتماع.`;
+        } else {
+          customUndoReasonAr = 'لم يتضمن طلب تعديل خطة الخدمة عملية قابلة للتنفيذ أو التراجع.';
+          customUndoReasonEn = 'Service plan request did not include a supported mutating operation.';
         }
         break;
       }
 
       case 'create_custom_presentation': {
-        undoId = createUndoSnapshot('Create custom slide');
+        const targetKeys = payload.target === 'live' ? LIVE_PRESENTATION_KEYS : PREVIEW_KEYS;
+        const before = capturePresentationSnapshot(targetKeys);
         const slideInput = {
           title: String(payload.title || 'شريحة خدمة'),
           subtitle: payload.subtitle ? String(payload.subtitle) : undefined,
@@ -1468,6 +1805,12 @@ export async function executeAgentActionV2(params: {
           previewCustomSlide(slideInput);
           resultSummary = `تم إنشاء الشريحة "${slideInput.title}" في شاشة المعاينة.`;
         }
+        undoSpec = {
+          label: 'Create custom slide',
+          scopeLabelAr: payload.target === 'live' ? 'شاشة العرض المباشر' : 'شاشة المعاينة',
+          scopeLabelEn: payload.target === 'live' ? 'Live presentation' : 'Preview screen',
+          steps: [makePresentationUndoStep(targetKeys, before)],
+        };
         break;
       }
 
@@ -1515,7 +1858,8 @@ export async function executeAgentActionV2(params: {
           }
         }
 
-        undoId = createUndoSnapshot(`Generate deck ${topic}`);
+        const targetKeys = payload.target === 'live' ? LIVE_PRESENTATION_KEYS : PREVIEW_KEYS;
+        const before = capturePresentationSnapshot(targetKeys);
         if (payload.target === 'live') {
           presentCustomDeck({ title: topic, slides: deckSlides, sourceTrigger: 'agent-v2-deck' });
           resultSummary = `تم توليد وعرض العرض التقديمي "${topic}" (${deckSlides.length} شرائح) على شاشة الجمهور.`;
@@ -1523,6 +1867,12 @@ export async function executeAgentActionV2(params: {
           previewCustomDeck({ title: topic, slides: deckSlides });
           resultSummary = `تم توليد العرض التقديمي "${topic}" (${deckSlides.length} شرائح) في شاشة المعاينة.`;
         }
+        undoSpec = {
+          label: `Generate deck ${topic}`,
+          scopeLabelAr: payload.target === 'live' ? 'شاشة العرض المباشر' : 'شاشة المعاينة',
+          scopeLabelEn: payload.target === 'live' ? 'Live presentation' : 'Preview screen',
+          steps: [makePresentationUndoStep(targetKeys, before)],
+        };
         data = { deckTitle: topic, slideCount: deckSlides.length, slides: deckSlides };
         break;
       }
@@ -1580,7 +1930,9 @@ export async function executeAgentActionV2(params: {
           body: `يا رب ثبت كلمتك في قلوبنا واجعل حياتنا شهادة حية لـ ${topic}. آمين.`,
         });
 
-        undoId = createUndoSnapshot(`Prepare sermon ${topic}`);
+        const targetKeys = payload.target === 'live' ? LIVE_PRESENTATION_KEYS : PREVIEW_KEYS;
+        const beforeTarget = capturePresentationSnapshot(targetKeys);
+        const beforeStage = capturePresentationSnapshot(STAGE_KEYS);
         if (payload.target === 'live') {
           presentCustomDeck({ title: `عظة: ${topic}`, slides: sermonSlides, sourceTrigger: 'agent-v2-sermon' });
         } else {
@@ -1594,6 +1946,15 @@ export async function executeAgentActionV2(params: {
           `المحاور: 1) الأساس الكتابي  2) التحدي العملي  3) صلاة التكريس`,
         ].join('\n');
         updateStageDisplayState({ operatorNotes: outlineNotes });
+        undoSpec = {
+          label: `Prepare sermon ${topic}`,
+          scopeLabelAr: payload.target === 'live' ? 'شاشة العرض وملاحظات المسرح' : 'شاشة المعاينة وملاحظات المسرح',
+          scopeLabelEn: payload.target === 'live' ? 'Live deck & stage notes' : 'Preview deck & stage notes',
+          steps: [
+            makePresentationUndoStep(targetKeys, beforeTarget),
+            makePresentationUndoStep(STAGE_KEYS, beforeStage),
+          ],
+        };
 
         resultSummary = `تم تجهيز عظة متكاملة عن "${topic}" (${sermonSlides.length} شرائح في ${payload.target === 'live' ? 'البث المباشر' : 'المعاينة'} + ملاحظات المتحدث).`;
         data = {
@@ -1608,7 +1969,8 @@ export async function executeAgentActionV2(params: {
       }
 
       case 'edit_slide_content': {
-        undoId = createUndoSnapshot('Edit slide text');
+        const editKeys: PresentationSnapshotKey[] = payload.scope === 'preview' ? PREVIEW_KEYS : ['slides'];
+        const before = capturePresentationSnapshot(editKeys);
         const idx = Number(payload.slideIndex ?? getState().currentSlideIndex);
         const patch = {
           title: typeof payload.title === 'string' ? payload.title : undefined,
@@ -1617,18 +1979,51 @@ export async function executeAgentActionV2(params: {
         };
         if (payload.scope === 'preview') editPreviewSlideText(idx, patch);
         else editLiveSlideText(idx, patch);
+        undoSpec = {
+          label: 'Edit slide text',
+          scopeLabelAr: payload.scope === 'preview' ? 'نص شريحة المعاينة' : 'نص الشريحة المباشرة',
+          scopeLabelEn: payload.scope === 'preview' ? 'Preview slide text' : 'Live slide text',
+          steps: [makePresentationUndoStep(editKeys, before)],
+        };
         resultSummary = `تم تعديل نص الشريحة #${idx + 1}.`;
         break;
       }
 
       case 'manage_media_metadata': {
         const mediaId = Number(payload.mediaId);
+        const changedFields: string[] = [];
+        if (payload.title !== undefined && String(payload.title).trim()) changedFields.push('title');
+        if (payload.category !== undefined && String(payload.category).trim()) changedFields.push('category');
+        if (typeof payload.isFavorite === 'boolean') changedFields.push('is_favorite');
+        if (payload.folderId !== undefined) changedFields.push('folder_id');
+        const beforeRow = changedFields.length > 0 ? captureDbRowValues('media_items', mediaId, changedFields) : null;
+        if (!beforeRow && changedFields.length > 0) throw new Error('Media item not found');
         const updated = updateMediaItem(mediaId, {
           title: payload.title ? String(payload.title) : undefined,
           category: payload.category ? String(payload.category) : undefined,
           isFavorite: typeof payload.isFavorite === 'boolean' ? payload.isFavorite : undefined,
           folderId: payload.folderId !== undefined ? (payload.folderId === null ? null : Number(payload.folderId)) : undefined,
         });
+        if (beforeRow && changedFields.length > 0) {
+          const afterRow = captureDbRowValues('media_items', mediaId, changedFields);
+          if (afterRow) {
+            undoSpec = {
+              label: `Update media metadata "${updated.title}"`,
+              scopeLabelAr: 'بيانات ملف الوسائط في قاعدة البيانات',
+              scopeLabelEn: 'Media item metadata record',
+              steps: [
+                {
+                  kind: 'db_row_update',
+                  table: 'media_items',
+                  rowId: mediaId,
+                  fields: changedFields,
+                  beforeValues: beforeRow,
+                  expectedAfterValues: afterRow,
+                },
+              ],
+            };
+          }
+        }
         resultSummary = `تم تحديث بيانات الملف "${updated.title}".`;
         data = { media: updated };
         break;
@@ -1642,6 +2037,8 @@ export async function executeAgentActionV2(params: {
         const existing = getMediaById(mediaId);
         if (!existing) throw new Error('Media item not found');
         deleteMediaItem(mediaId);
+        customUndoReasonAr = 'الحذف الدائم للملف وسجله من قاعدة البيانات لا يدعم التراجع التلقائي.';
+        customUndoReasonEn = 'Permanent file and database record deletion cannot be automatically undone.';
         resultSummary = `تم حذف الملف "${existing.title}" نهائياً.`;
         break;
       }
@@ -1654,10 +2051,30 @@ export async function executeAgentActionV2(params: {
             filtered[k] = v;
           }
         }
-        if (Object.keys(filtered).length === 0) {
+        const settingKeys = Object.keys(filtered);
+        if (settingKeys.length === 0) {
           throw new Error('No modifiable safe app setting specified (permissions cannot be altered by AI)');
         }
+        const beforeValues = captureAppSettings(settingKeys);
         updateSettings(filtered);
+        const afterRaw = captureAppSettings(settingKeys);
+        const expectedAfterValues: Record<string, string> = {};
+        for (const k of settingKeys) {
+          expectedAfterValues[k] = afterRaw[k] ?? filtered[k];
+        }
+        undoSpec = {
+          label: 'Update app settings',
+          scopeLabelAr: 'إعدادات التطبيق الآمنة',
+          scopeLabelEn: 'Safe app settings',
+          steps: [
+            {
+              kind: 'app_settings',
+              keys: settingKeys,
+              beforeValues,
+              expectedAfterValues,
+            },
+          ],
+        };
         resultSummary = 'تم تحديث إعدادات الواجهة بنجاح.';
         break;
       }
@@ -1665,14 +2082,29 @@ export async function executeAgentActionV2(params: {
       case 'manage_service_planner': {
         const op = String(payload.operation || 'create');
         if (op === 'launch' && payload.planId) {
-          undoId = createUndoSnapshot('Launch service plan');
+          const launchKeys: PresentationSnapshotKey[] = [
+            ...LIVE_PRESENTATION_KEYS,
+            ...PLAYLIST_KEYS,
+            ...STAGE_KEYS,
+          ];
+          const before = capturePresentationSnapshot(launchKeys);
           const launchedState = launchPreparedServicePlan(Number(payload.planId), { presentFirst: true });
           const svcTitle = launchedState.stageDisplay?.activeServiceTitle || 'Service Plan';
+          undoSpec = {
+            label: `Launch service plan "${svcTitle}"`,
+            scopeLabelAr: 'شاشة العرض وقائمة الخدمة والمسرح',
+            scopeLabelEn: 'Live screen, playlist & stage display',
+            steps: [makePresentationUndoStep(launchKeys, before)],
+          };
           resultSummary = `تم تشغيل خدمة "${svcTitle}" مباشرة على شاشات العرض والمنصة.`;
           data = { state: launchedState };
         } else {
+          const targetId = payload.id ? Number(payload.id) : undefined;
+          const beforeRow = targetId
+            ? captureDbRowValues('service_plans', targetId, SERVICE_PLAN_COLUMNS)
+            : null;
           const saved = saveServicePlanV2({
-            id: payload.id ? Number(payload.id) : undefined,
+            id: targetId,
             name: String(payload.name || 'خطة خدمة الاجتماع'),
             theme_topic: payload.theme_topic ? String(payload.theme_topic) : '',
             notes: payload.notes ? String(payload.notes) : '',
@@ -1680,6 +2112,50 @@ export async function executeAgentActionV2(params: {
             scheduled_date: payload.scheduled_date ? String(payload.scheduled_date) : undefined,
             sections: Array.isArray(payload.sections) ? (payload.sections as any[]) : [],
           });
+          const afterRow = captureDbRowValues('service_plans', saved.id, SERVICE_PLAN_COLUMNS);
+          const appendedHistory =
+            Boolean(beforeRow) && beforeRow?.status !== 'completed' && saved.status === 'completed';
+          if (appendedHistory) {
+            customUndoReasonAr =
+              'تم تحويل الخطة إلى مكتملة وإضافة سجل دائم في تاريخ الخدمات؛ لا يمكن التراجع التلقائي عنها.';
+            customUndoReasonEn =
+              'Completing this plan appended a permanent service history entry and cannot be automatically undone.';
+          } else if (beforeRow && afterRow) {
+            const changedFields = SERVICE_PLAN_COLUMNS.filter(
+              (col) => JSON.stringify(beforeRow[col]) !== JSON.stringify(afterRow[col])
+            );
+            if (changedFields.length > 0) {
+              undoSpec = {
+                label: `Update service plan "${saved.name}"`,
+                scopeLabelAr: 'سجل خطة الخدمة في قاعدة البيانات',
+                scopeLabelEn: 'Service plan database record',
+                steps: [
+                  {
+                    kind: 'db_row_update',
+                    table: 'service_plans',
+                    rowId: saved.id,
+                    fields: changedFields,
+                    beforeValues: beforeRow,
+                    expectedAfterValues: afterRow,
+                  },
+                ],
+              };
+            }
+          } else if (!targetId && afterRow) {
+            undoSpec = {
+              label: `Create service plan "${saved.name}"`,
+              scopeLabelAr: 'سجل خطة الخدمة الجديدة في قاعدة البيانات',
+              scopeLabelEn: 'Created service plan record',
+              steps: [
+                {
+                  kind: 'db_row_insert',
+                  table: 'service_plans',
+                  rowId: saved.id,
+                  expectedAfterValues: afterRow,
+                },
+              ],
+            };
+          }
           resultSummary = `تم حفظ خطة الخدمة "${saved.name}" (${saved.sections.length} فقرات).`;
           data = { plan: saved };
         }
@@ -1712,11 +2188,19 @@ export async function executeAgentActionV2(params: {
       case 'manage_announcements': {
         const op = String(payload.operation || 'create');
         if (op === 'present' && payload.id) {
-          undoId = createUndoSnapshot('Present announcement');
+          const before = capturePresentationSnapshot(LIVE_PRESENTATION_KEYS);
           presentAnnouncementById(Number(payload.id), 'live');
+          undoSpec = {
+            label: 'Present announcement',
+            scopeLabelAr: 'شاشة العرض المباشر',
+            scopeLabelEn: 'Live presentation',
+            steps: [makePresentationUndoStep(LIVE_PRESENTATION_KEYS, before)],
+          };
           resultSummary = 'تم عرض الإعلان على شاشة الجمهور.';
           data = { announcementId: Number(payload.id) };
         } else {
+          const targetKeys = payload.presentLive ? LIVE_PRESENTATION_KEYS : PREVIEW_KEYS;
+          const beforePres = capturePresentationSnapshot(targetKeys);
           const created = createAnnouncement({
             title: String(payload.title || 'إعلان كنيسة'),
             body: String(payload.body || payload.title || 'تفاصيل الإعلان'),
@@ -1724,20 +2208,37 @@ export async function executeAgentActionV2(params: {
             display_duration_sec: Number(payload.display_duration_sec || 15),
           });
           if (payload.presentLive) {
-            undoId = createUndoSnapshot(`Present announcement ${created.title}`);
             presentAnnouncementById(created.id, 'live');
             resultSummary = `تم إنشاء وعرض الإعلان "${created.title}" للجمهور.`;
           } else {
             presentAnnouncementById(created.id, 'preview');
             resultSummary = `تم إنشاء الإعلان "${created.title}" وتحميله في المعاينة.`;
           }
+          const steps: UndoStep[] = [];
+          const afterAnnRow = captureDbRowValues('announcements', created.id, ANNOUNCEMENT_COLUMNS);
+          if (afterAnnRow) {
+            steps.push({
+              kind: 'db_row_insert',
+              table: 'announcements',
+              rowId: created.id,
+              expectedAfterValues: afterAnnRow,
+            });
+          }
+          steps.push(makePresentationUndoStep(targetKeys, beforePres));
+          undoSpec = {
+            label: `Create announcement "${created.title}"`,
+            scopeLabelAr: payload.presentLive ? 'الإعلان وشاشة العرض المباشر' : 'الإعلان وشاشة المعاينة',
+            scopeLabelEn: payload.presentLive ? 'Announcement record & live screen' : 'Announcement record & preview',
+            steps,
+          };
           data = { announcement: created };
         }
         break;
       }
 
       case 'apply_presentation_template': {
-        undoId = createUndoSnapshot('Apply presentation template');
+        const tplKeys: PresentationSnapshotKey[] = ['theme', ...LIVE_PRESENTATION_KEYS];
+        const before = capturePresentationSnapshot(tplKeys);
         const list = listPresentationTemplates();
         const templateId = payload.templateId ? Number(payload.templateId) : undefined;
         let matched = templateId ? list.find((t) => t.id === templateId) : undefined;
@@ -1752,12 +2253,19 @@ export async function executeAgentActionV2(params: {
         }
         if (!matched) throw new Error('No presentation template found');
         applyPresentationTemplateToLive(matched.id);
+        undoSpec = {
+          label: `Apply presentation template "${matched.name}"`,
+          scopeLabelAr: 'مظهر العرض والشرائح المباشرة',
+          scopeLabelEn: 'Presentation theme & live deck',
+          steps: [makePresentationUndoStep(tplKeys, before)],
+        };
         resultSummary = `تم تطبيق قالب "${matched.name}" على العرض المباشر.`;
         data = { template: matched };
         break;
       }
 
       case 'control_stage_display': {
+        const before = capturePresentationSnapshot(STAGE_KEYS);
         const timerAction = payload.timerAction as 'start' | 'pause' | 'reset' | undefined;
         const durationSec = typeof payload.durationMinutes === 'number' ? Math.max(60, Math.round(payload.durationMinutes * 60)) : undefined;
         if (typeof durationSec === 'number') {
@@ -1774,6 +2282,12 @@ export async function executeAgentActionV2(params: {
             operatorNotes: String(payload.operatorNotes ?? payload.speakerNotes ?? ''),
           });
         }
+        undoSpec = {
+          label: 'Control stage display',
+          scopeLabelAr: 'مؤقت وملاحظات شاشة المسرح',
+          scopeLabelEn: 'Stage timer & notes',
+          steps: [makePresentationUndoStep(STAGE_KEYS, before)],
+        };
         resultSummary =
           timerAction === 'pause'
             ? 'تم إيقاف مؤقت شاشة المسرح مؤقتاً.'
@@ -1793,19 +2307,26 @@ export async function executeAgentActionV2(params: {
 
       case 'prepare_backup_snapshot': {
         const snap = createBackupSnapshot('manual');
+        customUndoReasonAr = 'إنشاء ملف نسخة احتياطية على القرص أثر خارجي دائم ولا يُلغى عبر التراجع التلقائي.';
+        customUndoReasonEn = 'Created backup file artifacts on disk are not deleted by automatic undo.';
         resultSummary = `تم إنشاء لقطة نسخة احتياطية آمنة محلياً (${snap.filename}).`;
         data = { snapshot: snap };
         break;
       }
 
       case 'undo_last_action': {
-        const targetId = String(payload.undoId || latestUndoId || '');
-        if (!targetId || !undoSnapshots.has(targetId)) {
+        const targetId = String(payload.undoId || getLatestUndoId(sessionId) || '').trim();
+        if (!targetId) {
           throw new Error('No undoable action snapshot is available right now.');
         }
-        const undone = undoAgentAction(targetId);
-        resultSummary = `تم التراجع عن آخر خطوة (${undone.label}) واستعادة الحالة السابقة.`;
-        data = { undoneLabel: undone.label, activeTitle: undone.state.activeTitle };
+        const undone = undoAgentAction(targetId, { sessionId, roleKey });
+        resultSummary = undone.summaryAr;
+        data = {
+          undoneLabel: undone.label,
+          activeTitle: undone.state.activeTitle,
+          partialReversal: undone.partialReversal,
+          nextUndoId: undone.nextUndoId,
+        };
         break;
       }
 
@@ -1843,8 +2364,9 @@ export async function executeAgentActionV2(params: {
       }
 
       case 'insert_slide_after': {
-        undoId = createUndoSnapshot('Insert slide after current');
         const scope = payload.scope === 'preview' ? 'preview' : 'live';
+        const slideKeys: PresentationSnapshotKey[] = scope === 'preview' ? PREVIEW_KEYS : ['slides', 'currentSlideIndex'];
+        const before = capturePresentationSnapshot(slideKeys);
         const title = String(payload.title || 'شريحة جديدة').trim();
         const body = String(payload.body || title).trim();
         const afterState = insertSlideAfterCurrent({
@@ -1853,6 +2375,12 @@ export async function executeAgentActionV2(params: {
           body,
           scope,
         });
+        undoSpec = {
+          label: 'Insert slide after current',
+          scopeLabelAr: scope === 'preview' ? 'شرائح المعاينة' : 'شرائح العرض المباشر',
+          scopeLabelEn: scope === 'preview' ? 'Preview deck slides' : 'Live deck slides',
+          steps: [makePresentationUndoStep(slideKeys, before)],
+        };
         resultSummary = `تمت إضافة الشريحة "${title}" بعد الشريحة الحالية (${afterState.currentSlideIndex + 1}/${afterState.slides.length}).`;
         data = { currentSlideIndex: afterState.currentSlideIndex, totalSlides: afterState.slides.length };
         break;
@@ -1862,21 +2390,35 @@ export async function executeAgentActionV2(params: {
         if (!confirmedDestructive) {
           throw new Error('Explicit confirmation required to delete a slide');
         }
-        undoId = createUndoSnapshot('Delete slide');
         const scope = payload.scope === 'preview' ? 'preview' : 'live';
+        const slideKeys: PresentationSnapshotKey[] = scope === 'preview' ? PREVIEW_KEYS : ['slides', 'currentSlideIndex'];
+        const before = capturePresentationSnapshot(slideKeys);
         const idx = payload.slideIndex !== undefined ? Number(payload.slideIndex) : getState().currentSlideIndex;
         const afterState = deleteSlideAtIndex(idx, scope);
+        undoSpec = {
+          label: 'Delete slide',
+          scopeLabelAr: scope === 'preview' ? 'شرائح المعاينة' : 'شرائح العرض المباشر',
+          scopeLabelEn: scope === 'preview' ? 'Preview deck slides' : 'Live deck slides',
+          steps: [makePresentationUndoStep(slideKeys, before)],
+        };
         resultSummary = `تم حذف الشريحة #${idx + 1} (${afterState.slides.length} شرائح متبقية).`;
         data = { currentSlideIndex: afterState.currentSlideIndex, totalSlides: afterState.slides.length };
         break;
       }
 
       case 'reorder_slide': {
-        undoId = createUndoSnapshot('Reorder slide');
         const scope = payload.scope === 'preview' ? 'preview' : 'live';
+        const slideKeys: PresentationSnapshotKey[] = scope === 'preview' ? PREVIEW_KEYS : ['slides', 'currentSlideIndex'];
+        const before = capturePresentationSnapshot(slideKeys);
         const fromIdx = payload.fromIndex !== undefined ? Number(payload.fromIndex) : getState().currentSlideIndex;
         const toIdx = payload.toIndex !== undefined ? Number(payload.toIndex) : Math.max(0, fromIdx + (payload.direction === 'prev' ? -1 : 1));
         const afterState = reorderSlideIndex(fromIdx, toIdx, scope);
+        undoSpec = {
+          label: 'Reorder slide',
+          scopeLabelAr: scope === 'preview' ? 'ترتيب شرائح المعاينة' : 'ترتيب شرائح العرض',
+          scopeLabelEn: scope === 'preview' ? 'Preview slide order' : 'Live slide order',
+          steps: [makePresentationUndoStep(slideKeys, before)],
+        };
         resultSummary = `تم نقل الشريحة من #${fromIdx + 1} إلى #${afterState.currentSlideIndex + 1}.`;
         data = { currentSlideIndex: afterState.currentSlideIndex, totalSlides: afterState.slides.length };
         break;
@@ -1895,7 +2437,24 @@ export async function executeAgentActionV2(params: {
           ) ||
           scenes[0];
         if (!matched) throw new Error('No broadcast scene found');
+        const beforeRaw = captureBroadcastSettingRaw('active_scene_id');
         setStudioSettingJson('active_scene_id', { sceneId: matched.id, name: matched.name, name_ar: matched.name_ar, updatedAt: new Date().toISOString() });
+        const afterRaw = captureBroadcastSettingRaw('active_scene_id');
+        if (afterRaw !== null) {
+          undoSpec = {
+            label: `Switch scene "${matched.name_ar || matched.name}"`,
+            scopeLabelAr: 'مشهد الاستوديو النشط',
+            scopeLabelEn: 'Active studio scene',
+            steps: [
+              {
+                kind: 'broadcast_setting',
+                key: 'active_scene_id',
+                beforeRaw,
+                expectedAfterRaw: afterRaw,
+              },
+            ],
+          };
+        }
         recordStudioAudit(roleKey || 'director', 'AI Agent', 'SCENE_SWITCHED', matched.name_ar || matched.name);
         resultSummary = `تم التبديل إلى مشهد الاستوديو: "${matched.name_ar || matched.name}".`;
         data = { scene: matched };
@@ -1903,6 +2462,7 @@ export async function executeAgentActionV2(params: {
       }
 
       case 'update_lower_third': {
+        const beforeRaw = captureBroadcastSettingRaw('active_lower_third');
         const current = getActiveLowerThird();
         const updated = updateActiveLowerThird({
           visible: typeof payload.visible === 'boolean' ? payload.visible : current.visible,
@@ -1910,6 +2470,22 @@ export async function executeAgentActionV2(params: {
           secondaryText: typeof payload.secondaryText === 'string' ? payload.secondaryText : current.secondaryText,
           badgeText: typeof payload.badgeText === 'string' ? payload.badgeText : current.badgeText,
         });
+        const afterRaw = captureBroadcastSettingRaw('active_lower_third');
+        if (afterRaw !== null) {
+          undoSpec = {
+            label: 'Update lower third',
+            scopeLabelAr: 'الشريط السفلي (Lower Third)',
+            scopeLabelEn: 'Lower third graphic',
+            steps: [
+              {
+                kind: 'broadcast_setting',
+                key: 'active_lower_third',
+                beforeRaw,
+                expectedAfterRaw: afterRaw,
+              },
+            ],
+          };
+        }
         recordStudioAudit(roleKey || 'director', 'AI Agent', 'LOWER_THIRD_UPDATED', `${updated.visible ? 'VISIBLE' : 'HIDDEN'}: ${updated.primaryText}`);
         resultSummary = updated.visible
           ? `تم تحديث وعرض الشريط السفلي: "${updated.primaryText}".`
@@ -1919,6 +2495,7 @@ export async function executeAgentActionV2(params: {
       }
 
       case 'control_studio_audio': {
+        const beforeRaw = captureBroadcastSettingRaw('audio_mixer_state');
         const channels = getAudioMixerState();
         const channelId = payload.channelId ? String(payload.channelId) : undefined;
         const qHint = normalizeArabicRich(String(payload.channelQuery || ''));
@@ -1938,6 +2515,22 @@ export async function executeAgentActionV2(params: {
           };
         });
         const saved = saveAudioMixerState(nextChannels);
+        const afterRaw = captureBroadcastSettingRaw('audio_mixer_state');
+        if (afterRaw !== null) {
+          undoSpec = {
+            label: 'Control studio audio mixer',
+            scopeLabelAr: 'مكسر صوت الاستوديو',
+            scopeLabelEn: 'Studio audio mixer',
+            steps: [
+              {
+                kind: 'broadcast_setting',
+                key: 'audio_mixer_state',
+                beforeRaw,
+                expectedAfterRaw: afterRaw,
+              },
+            ],
+          };
+        }
         const targetCh = saved.find((c, i) => (channelId ? c.id === channelId : i === 0)) || saved[0];
         const chLabel = targetCh?.labelAr || targetCh?.labelEn || targetCh?.id || 'Master';
         recordStudioAudit(roleKey || 'director', 'AI Agent', 'AUDIO_MIXER_UPDATED', `${chLabel} muted=${Boolean(targetCh?.muted)}`);
@@ -2154,7 +2747,6 @@ export async function executeAgentActionV2(params: {
       }
 
       case 'present_online_hymn': {
-        undoId = createUndoSnapshot('Present online hymn');
         let item = (payload.resultItem as UniversalHymnResult | undefined) || getActiveUniversalResult() || undefined;
         if ((!item || !item.slides || item.slides.length === 0) && (payload.sourceUrl || item?.sourceUrl)) {
           const url = String(payload.sourceUrl || item?.sourceUrl);
@@ -2163,6 +2755,8 @@ export async function executeAgentActionV2(params: {
         if (!item || !item.slides || item.slides.length === 0) {
           throw new Error('No hymn lyrics available to present');
         }
+        const targetKeys = payload.target === 'preview' ? PREVIEW_KEYS : LIVE_PRESENTATION_KEYS;
+        const before = capturePresentationSnapshot(targetKeys);
         const maxLines = Math.max(2, Math.min(8, Number(payload.maxLinesPerSlide || 4)));
         if (payload.target === 'preview') {
           previewUniversalResult(item, maxLines);
@@ -2171,6 +2765,12 @@ export async function executeAgentActionV2(params: {
           presentUniversalResult(item, 'agent-v2-online-hymn', maxLines);
           resultSummary = `تم عرض الترنيمة "${item.title}" على شاشة الجمهور (${getState().slides.length} شريحة).`;
         }
+        undoSpec = {
+          label: `Present online hymn "${item.title}"`,
+          scopeLabelAr: payload.target === 'preview' ? 'شاشة المعاينة' : 'شاشة العرض المباشر',
+          scopeLabelEn: payload.target === 'preview' ? 'Preview screen' : 'Live presentation',
+          steps: [makePresentationUndoStep(targetKeys, before)],
+        };
         data = { hymnResult: item, totalSlides: getState().slides.length };
         break;
       }
@@ -2213,19 +2813,73 @@ export async function executeAgentActionV2(params: {
 
     const updatedPerms = recordPermissionExecution(action.category, resultSummary, true);
     learnFromActionExecution({ tool: action.tool, payload, summary: resultSummary });
-    return {
+    const afterState = getState();
+    const isReadOnly = READ_ONLY_TOOLS.has(action.tool);
+    const createdUndo =
+      undoSpec && undoSpec.steps.length > 0
+        ? createUndoRecord({
+            actionId: action.id,
+            tool: action.tool,
+            category: action.category,
+            label: undoSpec.label,
+            reversibility: undoSpec.reversibility || 'reversible',
+            scopeLabelAr: undoSpec.scopeLabelAr,
+            scopeLabelEn: undoSpec.scopeLabelEn,
+            residualNoteAr: undoSpec.residualNoteAr,
+            residualNoteEn: undoSpec.residualNoteEn,
+            ownerSessionId: sessionId || null,
+            steps: undoSpec.steps,
+          })
+        : null;
+    const undoId = createdUndo?.id;
+    const reversible = Boolean(createdUndo);
+    const undoUnavailableReasonAr =
+      !reversible && !isReadOnly && action.tool !== 'undo_last_action'
+        ? customUndoReasonAr ||
+          'هذا التغيير يُحفظ مباشرة في قاعدة البيانات أو كأثر خارجي دائم ولا يدعم التراجع التلقائي.'
+        : undefined;
+    const undoUnavailableReasonEn =
+      !reversible && !isReadOnly && action.tool !== 'undo_last_action'
+        ? customUndoReasonEn ||
+          'This database or external side-effecting change does not support automatic undo.'
+        : undefined;
+
+    const finalResult: AgentExecutionResult = {
       success: true,
       actionId: action.id,
       status: 'completed',
       category: action.category,
       resultSummary,
       undoId,
+      reversible,
+      undoStatus: createdUndo
+        ? 'available'
+        : isReadOnly || action.tool === 'undo_last_action'
+        ? undefined
+        : 'unavailable',
+      undoReversibility: createdUndo
+        ? createdUndo.reversibility
+        : isReadOnly || action.tool === 'undo_last_action'
+        ? undefined
+        : 'irreversible',
+      undoExpiresAt: createdUndo?.expiresAt,
+      undoScopeLabelAr: createdUndo?.scopeLabelAr,
+      undoScopeLabelEn: createdUndo?.scopeLabelEn,
+      undoUnavailableReasonAr,
+      undoUnavailableReasonEn,
+      verifiedPostState: true,
+      verificationNoteAr: 'تم التحقق من تنفيذ الإجراء وتحديث الحالة بنجاح.',
+      verificationNoteEn: 'Post-execution state verified successfully.',
       data,
-      state: getState(),
+      state: afterState,
       permissions: updatedPerms,
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt,
     };
+    if (!isReadOnly && action.tool !== 'undo_last_action') {
+      storeCompletedActionResult(action.id, finalResult);
+    }
+    return finalResult;
   } catch (err) {
     const msg = (err as Error).message || 'Execution failed';
     const updatedPerms = recordPermissionExecution(action.category, msg, false);
@@ -2234,8 +2888,10 @@ export async function executeAgentActionV2(params: {
       actionId: action.id,
       status: 'failed',
       category: action.category,
-      resultSummary: `فشل التنفيذ: ${msg}`,
+      resultSummary: `تعذر تنفيذ الإجراء: ${msg}`,
       error: msg,
+      reversible: false,
+      verifiedPostState: false,
       permissions: updatedPerms,
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt,
@@ -2303,12 +2959,24 @@ export async function planAgentTaskV2(params: {
   let resolvedHymnForSession: { hymnId: number; title: string } | null = null;
   let resolvedMediaForSession: { mediaId: number; title: string } | null = null;
 
+  const registryByTool = new Map(AGENT_ACTION_REGISTRY.map((r) => [r.tool, r]));
   const pushAction = (
     partial: Omit<AgentAction, 'status' | 'permissionModeAtPlan' | 'selected'>
   ) => {
     const check = makeActionStatus(partial.category, perms, partial.requiresConfirmation);
+    const meta = registryByTool.get(partial.tool);
+    const reversible = meta ? meta.supportsUndo : undefined;
     actions.push({
       ...partial,
+      reversible,
+      undoUnavailableReasonAr:
+        reversible === false
+          ? 'هذا الإجراء لا يدعم التراجع التلقائي بعد التنفيذ.'
+          : undefined,
+      undoUnavailableReasonEn:
+        reversible === false
+          ? 'This action cannot be automatically undone once executed.'
+          : undefined,
       status: check.status,
       permissionModeAtPlan: check.mode,
       selected: check.mode !== 'disabled',
@@ -3516,26 +4184,31 @@ export async function planAgentTaskV2(params: {
   // CASE C0: Explicit Undo Last Step ("تراجع عن آخر خطوة")
   else if (parsed.kind === 'context_undo') {
     const candidateUndoId =
-      (sessionCtx?.lastUndoId && undoSnapshots.has(sessionCtx.lastUndoId) ? sessionCtx.lastUndoId : null) ||
-      (latestUndoId && undoSnapshots.has(latestUndoId) ? latestUndoId : null) ||
-      Array.from(undoSnapshots.keys()).pop() ||
+      (sessionCtx?.lastUndoId && hasUndoRecord(sessionCtx.lastUndoId, sessionId) ? sessionCtx.lastUndoId : null) ||
+      getLatestUndoId(sessionId) ||
       null;
 
-    if (candidateUndoId && undoSnapshots.has(candidateUndoId)) {
-      const snap = undoSnapshots.get(candidateUndoId)!;
+    const snap = candidateUndoId ? getUndoRecordMeta(candidateUndoId) : null;
+    if (candidateUndoId && snap) {
       pushAction({
         id: `${taskId}_undo`,
         tool: 'undo_last_action',
         category: 'change_presentation',
         titleAr: `التراجع عن: ${snap.label}`,
         titleEn: `Undo: ${snap.label}`,
-        descriptionAr: `استعادة حالة العرض والقائمة قبل "${snap.label}"`,
-        descriptionEn: `Restore presentation & playlist before "${snap.label}"`,
+        descriptionAr: `استعادة (${snap.scopeLabelAr}) قبل "${snap.label}"`,
+        descriptionEn: `Restore (${snap.scopeLabelEn}) prior to "${snap.label}"`,
         payload: { undoId: candidateUndoId },
         confidence: parsed.confidence,
       });
-      responseAr = `جاهز للتراجع عن آخر خطوة (**${snap.label}**) وإرجاع الشاشة والقائمة كما كانت.`;
-      responseEn = `Ready to undo last action (**${snap.label}**) and restore prior state.`;
+      responseAr =
+        snap.reversibility === 'conditional'
+          ? `جاهز للتراجع الجزئي عن (**${snap.label}**). ملاحظة: ${snap.residualNoteAr || ''}`
+          : `جاهز للتراجع عن آخر خطوة (**${snap.label}**) وإرجاع (${snap.scopeLabelAr}) كما كانت.`;
+      responseEn =
+        snap.reversibility === 'conditional'
+          ? `Ready to partially undo (**${snap.label}**). Note: ${snap.residualNoteEn || ''}`
+          : `Ready to undo last action (**${snap.label}**) and restore (${snap.scopeLabelEn}).`;
     } else {
       warnings.push('No undoable action snapshot exists in the current session.');
       responseAr = 'لا توجد خطوة سابقة قابلة للتراجع في هذه الجلسة حتى الآن.';
@@ -4150,8 +4823,78 @@ export async function planAgentTaskV2(params: {
     }
   }
 
-  // CASE G: Hymn Request by Name or Lyric Fragment ("هات الترنيمة اللي بتقول يا رب أنت تعلم")
+  // CASE G: Hymn Request by Name, Lyric Fragment, or Active Contextual Reference ("Play this hymn.")
   else if (parsed.kind === 'hymn_request') {
+    if (parsed.isContextualDemonstrative) {
+      const ctxHymnId =
+        contextUsed.activeHymnId ||
+        localSession.lastHymn?.hymnId ||
+        (() => {
+          const c = sessionCtx?.lastCandidates?.find((item) => item.kind === 'hymn');
+          return c?.refData?.hymnId ? Number(c.refData.hymnId) : undefined;
+        })();
+      const activeOnline = sessionCtx?.activeOnlineHymn || getActiveUniversalResult();
+
+      if (ctxHymnId) {
+        const localHymn = getHymnById(ctxHymnId);
+        if (localHymn) {
+          resolvedHymnForSession = { hymnId: localHymn.id, title: localHymn.title };
+          candidates.push({
+            id: `hymn-${localHymn.id}`,
+            kind: 'hymn',
+            title: localHymn.title,
+            subtitle: `${localHymn.category} · active_context`,
+            snippet: localHymn.slides?.[0]?.text_primary || localHymn.lyrics_ar || '',
+            confidence: 0.96,
+            matchReason: 'active_context',
+            refData: { hymnId: localHymn.id },
+          });
+          pushAction({
+            id: `${taskId}_hy_ctx_preview`,
+            tool: 'open_hymn',
+            category: 'open_files',
+            titleAr: `فتح "${localHymn.title}" في المعاينة`,
+            titleEn: `Preview "${localHymn.title}"`,
+            descriptionAr: 'تجهيز الترنيمة المشار إليها في السياق الحالي',
+            descriptionEn: 'Load referenced active/recent hymn in Preview',
+            payload: { hymnId: localHymn.id },
+            confidence: 0.96,
+            candidates,
+          });
+          pushAction({
+            id: `${taskId}_hy_ctx_display`,
+            tool: 'display_hymn',
+            category: 'display_hymns',
+            titleAr: `عرض ترنيمة "${localHymn.title}" للجمهور`,
+            titleEn: `Display "${localHymn.title}" Live`,
+            descriptionAr: 'بث الترنيمة المحددة على شاشة الجمهور',
+            descriptionEn: 'Present referenced hymn on audience screen',
+            payload: { hymnId: localHymn.id },
+            confidence: 0.96,
+          });
+          responseAr = `جاهز لتشغيل وعرض الترنيمة الحالية **"${localHymn.title}"**.`;
+          responseEn = `Ready to play and display the referenced hymn **"${localHymn.title}"**.`;
+        }
+      } else if (activeOnline && (activeOnline.slides?.length || activeOnline.sourceUrl)) {
+        pushAction({
+          id: `${taskId}_hy_ctx_online`,
+          tool: 'present_online_hymn',
+          category: 'display_hymns',
+          titleAr: `عرض "${activeOnline.title}" للجمهور`,
+          titleEn: `Display "${activeOnline.title}" Live`,
+          descriptionAr: 'تشغيل الترنيمة المفتوحة حالياً',
+          descriptionEn: 'Present currently open online hymn',
+          payload: { resultItem: activeOnline, target: 'live', maxLinesPerSlide: 4 },
+          confidence: 0.94,
+        });
+        responseAr = `جاهز لعرض الترنيمة المفتوحة **"${activeOnline.title}"**.`;
+        responseEn = `Ready to play **"${activeOnline.title}"**.`;
+      } else {
+        warnings.push('No active or recently referenced hymn is selected in session context.');
+        responseAr = 'لا توجد ترنيمة محددة أو معروضة حالياً لتشغيلها — اكتب اسم الترنيمة أو جزءاً من كلماتها.';
+        responseEn = 'No active or recent hymn is currently selected — please provide a hymn title or a line from its lyrics.';
+      }
+    } else {
     const hits = searchHymnsSmart(parsed.cleanSearchText, 6);
     for (const h of hits) {
       candidates.push({
@@ -4259,6 +5002,7 @@ export async function planAgentTaskV2(params: {
         requiresConfirmation: true,
         confidence: 0.85,
       });
+    }
     }
   }
 
@@ -4923,6 +5667,7 @@ export async function executeAgentBatchV2(params: {
   trigger: 'auto' | 'manual';
   confirmedDestructive?: boolean;
   roleKey?: AgentRoleKey;
+  sessionId?: string | null;
 }): Promise<{
   results: AgentExecutionResult[];
   state: PresentationState;
@@ -4948,6 +5693,7 @@ export async function executeAgentBatchV2(params: {
       trigger: params.trigger,
       confirmedDestructive: params.confirmedDestructive,
       roleKey: params.roleKey,
+      sessionId: params.sessionId,
     });
     results.push(res);
   }

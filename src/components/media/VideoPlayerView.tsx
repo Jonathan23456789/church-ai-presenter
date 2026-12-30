@@ -12,10 +12,17 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { formatBytes, formatDurationClock, sanitizeExternalHttpUrlForBrowser } from '../../shared/mediaUtils';
+import {
+  buildSubtitleFilename,
+  formatBytes,
+  formatDurationClock,
+  sanitizeExternalHttpUrlForBrowser,
+  validateAndNormalizeVtt,
+} from '../../shared/mediaUtils';
 import { getProviderCapabilities } from '../../shared/playbackEngine';
 import { OfficialEmbedPlayer, type OfficialEmbedPlayerHandle } from './OfficialEmbedPlayer';
 import { ChurchlyVideoControls } from './ChurchlyVideoControls';
+import { useMixerMediaElement } from '../../context/AudioMixerContext';
 import type { MediaItem, MediaPlaybackTelemetry, MediaPlaylist, UILanguage } from '../../shared/types';
 
 interface VideoPlayerViewProps {
@@ -49,6 +56,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const [newPlaylistName, setNewPlaylistName] = useState('');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const { attachNow: attachVideoToMixer } = useMixerMediaElement('media', videoRef, activeVideo?.id ?? null);
   const embedRef = useRef<OfficialEmbedPlayerHandle | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const subtitleInputRef = useRef<HTMLInputElement | null>(null);
@@ -66,6 +74,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusTone, setStatusTone] = useState<'info' | 'success' | 'error'>('info');
+  const [subtitleCueCount, setSubtitleCueCount] = useState<number>(0);
+  const [subtitleVttCache, setSubtitleVttCache] = useState<string>('');
+  const [subtitleMetaLoading, setSubtitleMetaLoading] = useState(false);
+  const [subtitleExporting, setSubtitleExporting] = useState<'srt' | 'vtt' | null>(null);
+  const [subtitleLoadError, setSubtitleLoadError] = useState<string | null>(null);
   const [playerErrorText, setPlayerErrorText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -243,20 +257,195 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     }
   };
 
+  const loadSubtitleMetadata = useCallback(
+    async (item: MediaItem | null) => {
+      if (!item || item.storage_status === 'external_embed' || !Number.isFinite(item.id) || item.id <= 0) {
+        setSubtitleCueCount(0);
+        setSubtitleVttCache('');
+        setSubtitleLoadError(null);
+        return;
+      }
+      setSubtitleMetaLoading(true);
+      setSubtitleLoadError(null);
+      try {
+        const res = await fetch(`/api/media/${item.id}/subtitles`);
+        if (!res.ok) {
+          setSubtitleCueCount(0);
+          setSubtitleVttCache('');
+          return;
+        }
+        const data = (await res.json()) as { vtt?: string; cues?: Array<unknown> };
+        const rawVtt = typeof data.vtt === 'string' ? data.vtt : '';
+        if (!rawVtt.trim()) {
+          setSubtitleCueCount(0);
+          setSubtitleVttCache('');
+          return;
+        }
+        const validated = validateAndNormalizeVtt(rawVtt);
+        setSubtitleCueCount(validated.cues.length);
+        setSubtitleVttCache(validated.valid ? validated.vtt : '');
+        if (!validated.valid) {
+          setSubtitleLoadError(
+            lang === 'ar' ? 'ملف الترجمة المرفق لا يحتوي على مقاطع صالحة.' : 'Attached subtitle file has no valid cues.'
+          );
+        }
+      } catch {
+        setSubtitleCueCount(0);
+        setSubtitleVttCache('');
+        setSubtitleLoadError(
+          lang === 'ar' ? 'تعذر قراءة بيانات الترجمة حالياً.' : 'Unable to load subtitle metadata.'
+        );
+      } finally {
+        setSubtitleMetaLoading(false);
+      }
+    },
+    [lang]
+  );
+
+  useEffect(() => {
+    void loadSubtitleMetadata(activeVideo);
+  }, [activeVideo?.id, activeVideo?.subtitle_url, activeVideo?.storage_status, loadSubtitleMetadata]);
+
+  const triggerTextFileDownload = (content: string, filename: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleExportSrt = async () => {
+    if (!activeVideo || !Number.isFinite(activeVideo.id) || activeVideo.id <= 0) {
+      setStatusTone('error');
+      setStatusMsg(lang === 'ar' ? 'معرّف الفيديو غير صالح للتصدير.' : 'Invalid media ID for subtitle export.');
+      return;
+    }
+    setSubtitleExporting('srt');
+    setStatusMsg(null);
+    try {
+      const res = await fetch(`/api/media/${activeVideo.id}/subtitles/export.srt`);
+      if (!res.ok) {
+        let errDetail = '';
+        try {
+          const j = (await res.json()) as { error?: string };
+          errDetail = j.error || '';
+        } catch {
+          // non-JSON error
+        }
+        setStatusTone('error');
+        setStatusMsg(
+          res.status === 404
+            ? lang === 'ar'
+              ? 'لا توجد ترجمة مرفقة لهذا الفيديو لتصديرها.'
+              : 'No subtitles are attached to this video to export.'
+            : errDetail || (lang === 'ar' ? 'فشل تصدير ملف SRT.' : 'Failed to export SRT subtitles.')
+        );
+        return;
+      }
+      const srtText = await res.text();
+      if (!srtText.trim()) {
+        setStatusTone('error');
+        setStatusMsg(lang === 'ar' ? 'ملف SRT المُصدّر فارغ.' : 'Exported SRT file is empty.');
+        return;
+      }
+      const filename = buildSubtitleFilename(activeVideo.title, activeVideo.id, 'srt');
+      triggerTextFileDownload(srtText, filename, 'application/x-subrip; charset=utf-8');
+      setStatusTone('success');
+      setStatusMsg(
+        lang === 'ar'
+          ? `تم تصدير ${subtitleCueCount > 0 ? `${subtitleCueCount} مقطع` : 'الترجمة'} إلى ${filename}`
+          : `Exported ${subtitleCueCount > 0 ? `${subtitleCueCount} cues` : 'subtitles'} to ${filename}`
+      );
+    } catch {
+      setStatusTone('error');
+      setStatusMsg(lang === 'ar' ? 'حدث خطأ أثناء تصدير ملف SRT.' : 'Network error while exporting SRT subtitles.');
+    } finally {
+      setSubtitleExporting(null);
+    }
+  };
+
+  const handleExportVtt = async () => {
+    if (!activeVideo || !Number.isFinite(activeVideo.id) || activeVideo.id <= 0) {
+      setStatusTone('error');
+      setStatusMsg(lang === 'ar' ? 'معرّف الفيديو غير صالح للتصدير.' : 'Invalid media ID for subtitle export.');
+      return;
+    }
+    setSubtitleExporting('vtt');
+    setStatusMsg(null);
+    try {
+      let rawVtt = subtitleVttCache;
+      if (!rawVtt) {
+        const res = await fetch(`/api/media/${activeVideo.id}/subtitles`);
+        if (!res.ok) {
+          setStatusTone('error');
+          setStatusMsg(
+            lang === 'ar' ? 'لا توجد ترجمة مرفقة لهذا الفيديو.' : 'No subtitles are attached to this video.'
+          );
+          return;
+        }
+        const data = (await res.json()) as { vtt?: string };
+        rawVtt = typeof data.vtt === 'string' ? data.vtt : '';
+      }
+      const validated = validateAndNormalizeVtt(rawVtt);
+      if (!validated.valid) {
+        setStatusTone('error');
+        setStatusMsg(
+          lang === 'ar'
+            ? 'لا توجد مقاطع ترجمة صالحة لتصدير ملف VTT.'
+            : 'No valid subtitle cues available to export as WebVTT.'
+        );
+        return;
+      }
+      const filename = buildSubtitleFilename(activeVideo.title, activeVideo.id, 'vtt');
+      triggerTextFileDownload(validated.vtt, filename, 'text/vtt; charset=utf-8');
+      setSubtitleCueCount(validated.cues.length);
+      setSubtitleVttCache(validated.vtt);
+      setStatusTone('success');
+      setStatusMsg(
+        lang === 'ar'
+          ? `تم تصدير ${validated.cues.length} مقطع إلى ${filename}`
+          : `Exported ${validated.cues.length} cues to ${filename}`
+      );
+    } catch {
+      setStatusTone('error');
+      setStatusMsg(lang === 'ar' ? 'حدث خطأ أثناء تصدير ملف VTT.' : 'Network error while exporting VTT subtitles.');
+    } finally {
+      setSubtitleExporting(null);
+    }
+  };
+
   const handleAttachSubtitle = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !activeVideo) return;
     const fd = new FormData();
     fd.append('subtitle', file);
-    const res = await fetch(`/api/media/${activeVideo.id}/subtitle`, { method: 'POST', body: fd });
-    if (res.ok) {
-      setSubtitlesEnabled(true);
-      setStatusMsg(lang === 'ar' ? `تم إرفاق ملف الترجمة "${file.name}".` : `Attached subtitle "${file.name}".`);
-      onRefreshMedia();
-    } else {
-      const data = await res.json();
-      setStatusMsg(data.error || 'Subtitle upload failed');
+    try {
+      const res = await fetch(`/api/media/${activeVideo.id}/subtitle`, { method: 'POST', body: fd });
+      if (res.ok) {
+        setSubtitlesEnabled(true);
+        setStatusTone('success');
+        setStatusMsg(lang === 'ar' ? `تم إرفاق ملف الترجمة "${file.name}".` : `Attached subtitle "${file.name}".`);
+        onRefreshMedia();
+        await loadSubtitleMetadata(activeVideo);
+      } else {
+        let errText = lang === 'ar' ? 'فشل رفع ملف الترجمة.' : 'Subtitle upload failed.';
+        try {
+          const data = (await res.json()) as { error?: string };
+          if (data?.error) errText = data.error;
+        } catch {
+          // non-JSON response
+        }
+        setStatusTone('error');
+        setStatusMsg(errText);
+      }
+    } catch {
+      setStatusTone('error');
+      setStatusMsg(lang === 'ar' ? 'تعذر الاتصال بالخادم لرفع الترجمة.' : 'Network error uploading subtitle file.');
     }
   };
 
@@ -460,6 +649,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                     }}
                     onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                     onPlay={() => {
+                      attachVideoToMixer();
                       setIsPlaying(true);
                       setIsBuffering(false);
                     }}
@@ -587,7 +777,83 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
                 }
               />
 
-              {statusMsg && <div className="text-xs text-[var(--semantic-warning)] font-medium">{statusMsg}</div>}
+              {statusMsg && (
+                <div
+                  role={statusTone === 'error' ? 'alert' : 'status'}
+                  className={`text-xs font-medium ${
+                    statusTone === 'error'
+                      ? 'text-[var(--semantic-danger)]'
+                      : statusTone === 'success'
+                      ? 'text-[var(--semantic-success)]'
+                      : 'text-[var(--semantic-warning)]'
+                  }`}
+                >
+                  {statusMsg}
+                </div>
+              )}
+
+              {/* Subtle Subtitle Export Strip for local videos */}
+              {!isExternalEmbed && (
+                <div
+                  data-testid="video-subtitle-workflow"
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs"
+                >
+                  <div className="flex items-center gap-2 text-[var(--text-secondary)] min-w-0">
+                    <Captions className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+                    <span className="truncate">
+                      {subtitleMetaLoading
+                        ? lang === 'ar'
+                          ? 'جاري فحص ملف الترجمة...'
+                          : 'Checking attached subtitles...'
+                        : subtitleCueCount > 0
+                        ? lang === 'ar'
+                          ? `${subtitleCueCount} مقطع ترجمة جاهز للتصدير`
+                          : `${subtitleCueCount} subtitle cue${subtitleCueCount === 1 ? '' : 's'} ready for export`
+                        : subtitleLoadError
+                        ? subtitleLoadError
+                        : lang === 'ar'
+                        ? 'لا توجد ترجمة مرفقة — ارفع ملف .vtt أو .srt أولاً'
+                        : 'No subtitles attached — upload a .vtt or .srt file first'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="export-srt-btn"
+                      onClick={() => void handleExportSrt()}
+                      disabled={subtitleCueCount === 0 || subtitleExporting !== null}
+                      aria-label={lang === 'ar' ? 'تصدير الترجمة بصيغة SRT' : 'Export subtitles as SRT'}
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        {subtitleExporting === 'srt'
+                          ? lang === 'ar'
+                            ? 'جاري...'
+                            : 'Exporting...'
+                          : 'SRT'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="export-vtt-btn"
+                      onClick={() => void handleExportVtt()}
+                      disabled={subtitleCueCount === 0 || subtitleExporting !== null}
+                      aria-label={lang === 'ar' ? 'تصدير الترجمة بصيغة VTT' : 'Export subtitles as VTT'}
+                      className="studio-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        {subtitleExporting === 'vtt'
+                          ? lang === 'ar'
+                            ? 'جاري...'
+                            : 'Exporting...'
+                          : 'VTT'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
                 <div className="min-w-0">

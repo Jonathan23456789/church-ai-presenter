@@ -11,6 +11,7 @@ interface CapabilitiesSummary {
   offlineReady: boolean;
   engineName: string;
   actionRegistry: AgentActionRegistryEntry[];
+  operatorActionRegistry?: AgentActionRegistryEntry[];
   permissionCount: number;
   libraryStats: {
     versesCount: number;
@@ -40,7 +41,9 @@ export const AgentCapabilitiesPanel: React.FC<AgentCapabilitiesPanelProps> = ({
   const isAr = lang === 'ar';
   const [filter, setFilter] = useState('');
 
-  const allTools = capabilities?.actionRegistry || [];
+  const allTools =
+    capabilities?.operatorActionRegistry ||
+    (capabilities?.actionRegistry || []).filter((t) => t.operatorCatalogVisible !== false);
   const tools = allTools.filter((t) => {
     if (!filter.trim()) return true;
     const q = filter.trim().toLowerCase();
@@ -143,11 +146,15 @@ export const AgentCapabilitiesPanel: React.FC<AgentCapabilitiesPanelProps> = ({
                   {isAr ? tool.descriptionAr : tool.descriptionEn}
                 </p>
               </div>
-              {tool.supportsUndo && (
+              {tool.supportsUndo ? (
                 <span className="text-[11px] font-medium text-[var(--accent-ink)] shrink-0">
                   {isAr ? 'قابل للتراجع' : 'Undoable'}
                 </span>
-              )}
+              ) : tool.riskLevel !== 'safe' ? (
+                <span className="text-[11px] font-medium text-[var(--text-muted)] shrink-0">
+                  {isAr ? 'غير قابل للتراجع' : 'Irreversible'}
+                </span>
+              ) : null}
             </div>
           ))}
         </div>

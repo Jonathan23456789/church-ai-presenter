@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   BookOpen,
@@ -44,6 +45,39 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
 }) => {
   const isAr = lang === 'ar';
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [unavailableMap, setUnavailableMap] = useState<
+    Record<string, { reason?: string; actionAr?: string; actionEn?: string }>
+  >({});
+
+  useEffect(() => {
+    if (items.length === 0) {
+      setUnavailableMap({});
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/presentation/playlist/readiness')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data || !Array.isArray(data.items)) return;
+        const next: Record<string, { reason?: string; actionAr?: string; actionEn?: string }> = {};
+        for (const row of data.items) {
+          if (row && !row.available && row.cueId) {
+            next[row.cueId] = {
+              reason: row.reason,
+              actionAr: row.actionAr,
+              actionEn: row.actionEn,
+            };
+          }
+        }
+        setUnavailableMap(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [items]);
+
+  const unavailableCount = Object.keys(unavailableMap).length;
 
   const safeIndex =
     items.length === 0
@@ -93,6 +127,20 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
           <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
             {items.length}
           </span>
+          {unavailableCount > 0 && (
+            <span
+              data-testid="playlist-unavailable-count"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--semantic-danger)]/15 text-[var(--semantic-danger)] text-[10px] font-semibold"
+              title={
+                isAr
+                  ? `${unavailableCount} عنصر غير متاح في قائمة العرض`
+                  : `${unavailableCount} unavailable item(s) in queue`
+              }
+            >
+              <AlertTriangle className="w-3 h-3" />
+              <span>{unavailableCount}</span>
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -151,6 +199,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
             const isLiveCue = Boolean(activeCueId && cue.id === activeCueId);
             const isSelected = idx === safeIndex;
             const isNextCue = idx === nextActiveIndex;
+            const issue = unavailableMap[cue.id];
             return (
               <div
                 key={cue.id}
@@ -158,6 +207,8 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                 className={`p-2.5 rounded-xl border transition-colors space-y-2 cursor-pointer ${
                   cue.skipped
                     ? 'bg-[var(--bg-surface-subtle)] border-[var(--border-hairline)] opacity-55'
+                    : issue
+                    ? 'bg-[color-mix(in_srgb,var(--semantic-danger)_7%,var(--bg-surface))] border-[var(--semantic-danger)]/50'
                     : isLiveCue
                     ? 'bg-[color-mix(in_srgb,var(--semantic-live)_9%,var(--bg-surface))] border-[var(--semantic-live)]'
                     : isSelected
@@ -169,7 +220,7 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
               >
                 {/* Row 1: Number, Icon, Title & Status */}
                 <div className="flex items-start gap-2 min-w-0">
-                  <span className="text-[11px] font-mono-tabular font-semibold text-[var(--text-muted)] w-5 shrink-0 pt-0.5">
+                  <span className="text-[11px] font-mono-tabular font-semibold text-[var(--text-secondary)] w-5 shrink-0 pt-0.5">
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                   <div className="pt-0.5 shrink-0">{iconFor(cue.itemType)}</div>
@@ -182,12 +233,21 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                       >
                         {cue.title}
                       </span>
-                      {isLiveCue && (
+                      {issue && (
+                        <span
+                          title={isAr ? issue.actionAr : issue.actionEn}
+                          className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[var(--semantic-danger)] shrink-0"
+                        >
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>{isAr ? 'غير متاح' : 'Unavailable'}</span>
+                        </span>
+                      )}
+                      {isLiveCue && !issue && (
                         <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--semantic-live)] shrink-0">
                           {isAr ? 'مباشر' : 'PGM'}
                         </span>
                       )}
-                      {!isLiveCue && isNextCue && !cue.skipped && (
+                      {!isLiveCue && !issue && isNextCue && !cue.skipped && (
                         <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--accent-secondary)] shrink-0">
                           {isAr ? 'التالي' : 'NEXT'}
                         </span>
@@ -196,6 +256,11 @@ export const ServicePlaylistPanel: React.FC<ServicePlaylistPanelProps> = ({
                     {(cue.subtitle || cue.speakerName) && (
                       <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
                         {[cue.speakerName, cue.subtitle].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                    {issue && (
+                      <div className="text-[10px] text-[var(--semantic-danger)] mt-0.5">
+                        {isAr ? issue.actionAr : issue.actionEn}
                       </div>
                     )}
                   </div>

@@ -10,6 +10,7 @@ import {
   Megaphone,
   MonitorPlay,
   Music,
+  Sliders,
   Star,
 } from 'lucide-react';
 import { openStageWindow } from '../../hooks/usePresentationSync';
@@ -17,12 +18,13 @@ import { MediaCenterView } from '../MediaCenterView';
 import { ServicePlannerView } from '../ServicePlannerView';
 import { HistoryView } from '../HistoryView';
 import { ChurchCalendarView } from '../ChurchCalendarView';
+import { AudioMixerPanel } from '../studio/AudioMixerPanel';
 import { AnimatedTabBar, SectionTransition } from '../ui/MotionPrimitives';
 import { useToast } from '../ui/ToastProvider';
 import type { ActiveAudioTrack } from '../media/AudioPlayerView';
 import type { Hymn, MediaItem, ServicePlaylistItem, UILanguage } from '../../shared/types';
 
-export type MediaLibSubTab = 'files' | 'planner' | 'calendar' | 'savedHymns' | 'history';
+export type MediaLibSubTab = 'files' | 'planner' | 'calendar' | 'savedHymns' | 'history' | 'audioMixer';
 
 interface MediaLibrarySectionProps {
   lang: UILanguage;
@@ -154,6 +156,12 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
               testId: 'media-library-subtab-history',
               icon: History,
               label: lang === 'ar' ? 'سجل الخدمات' : 'History',
+            },
+            {
+              id: 'audioMixer',
+              testId: 'media-library-subtab-audioMixer',
+              icon: Sliders,
+              label: lang === 'ar' ? 'مكسر الصوت' : 'Audio Mixer',
             },
           ]}
         />
@@ -324,6 +332,8 @@ export const MediaLibrarySection: React.FC<MediaLibrarySectionProps> = ({
         )}
 
         {subTab === 'history' && <HistoryView lang={lang} onReplay={onReplayHistory} />}
+
+        {subTab === 'audioMixer' && <AudioMixerPanel lang={lang} />}
       </SectionTransition>
     </div>
   );

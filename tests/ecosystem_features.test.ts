@@ -224,9 +224,10 @@ test('Feature #4: Smart Lyric Slide Auto-Splitter preserves exact Arabic & Engli
     'That saved a wretch like me',
   ].join('\n');
 
+  const s = await getSession();
   const res = await fetch(`${BASE}/api/lyrics/auto-split`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: s.headers,
     body: JSON.stringify({ lyrics: raw, maxLinesPerSlide: 3 }),
   });
   assert.equal(res.status, 200);

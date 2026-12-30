@@ -180,6 +180,7 @@ export const ConnectPublishPanel: React.FC<{ lang: UILanguage }> = ({ lang }) =>
             {isAr ? 'نشر إعلان أو آية أو مورد جديد' : 'Publish New Item to Connect'}
           </h3>
           <select
+            aria-label={isAr ? 'نوع العنصر المنشور' : 'Publish item type'}
             value={newType}
             onChange={(e) => setNewType(e.target.value as typeof newType)}
             className="w-full studio-input rounded-xl px-3 py-2 text-xs"

@@ -131,6 +131,7 @@ import {
   isActionAutoPermitted,
 } from './server/agentEngine';
 import {
+  AgentUndoError,
   cancelAgentTask,
   emergencyStopAgent,
   executeAgentActionV2,
@@ -138,6 +139,7 @@ import {
   getAgentCapabilitiesSummary,
   getAgentContextSnapshot,
   getPermissionsV2,
+  listAgentUndoHistory,
   loadServicePlanToPlaylist,
   lookupTranslationGrounding,
   planAgentTaskV2,
@@ -168,6 +170,7 @@ import {
   applyVoiceIntentResult,
   broadcastAiStatus,
   broadcastProjectorCommand,
+  broadcastRoomIsolatedEvent,
   broadcastSearchProviderStatus,
   clearAllSlideTransitionOverrides,
   clearPreview,
@@ -186,9 +189,11 @@ import {
   emergencyJumpToCue,
   emergencyReturnToInterrupted,
   emergencySkipCurrent,
+  evictSocketsByRoomSlug,
   getAIActionHistory,
   getActiveUniversalResult,
   getAllSettings,
+  getConnectedSocketsSummary,
   getLastUniversalSearch,
   getPresentationHistory,
   getProjectorSafeState,
@@ -239,8 +244,10 @@ import {
   updatePresentationControls,
   updateSecondaryControls,
   updateSettings,
+  updateSocketRoomSyncMode,
   updateStageDisplayState,
   updateVideoTelemetry,
+  validateServicePlaylistReadiness,
   verifyPairingCode,
 } from './server/presentationState';
 import {
@@ -250,6 +257,7 @@ import {
 } from './server/serviceFlowService';
 import {
   addChurchMember,
+  attachWorshipSetToServicePlan,
   buildAnnouncementSlide,
   createAnnouncement,
   createBackupSnapshot,
@@ -357,6 +365,11 @@ import { createBroadcastWebSocketServer, registerStudioRoutes } from './server/s
 import { registerProductionOsRoutes } from './server/productionOsRoutes';
 import { registerRoadmap52Routes } from './server/roadmap52Routes';
 import { registerEcosystemRoutes } from './server/ecosystemRoutes';
+import {
+  MAIN_SANCTUARY_SLUG,
+  getChurchRoomByExactSlug,
+  validateRoomSocketParam,
+} from './server/ecosystemService';
 import { registerPhase2Routes } from './server/phase2Routes';
 import { registerPhase3Routes } from './server/phase3Routes';
 import { ensurePhase2Schema, isQrTokenIdStillActive, validateQrAccessToken } from './server/phase2Service';
@@ -613,12 +626,14 @@ async function startServer() {
     }
   });
 
-  const ecosystemSocketMeta = new Map<WsWebSocket, { role: string; room: string }>();
-
   const requireStudioRead = (req: express.Request, res: express.Response): boolean => {
     const session = getStudioSessionFromRequest(req);
     if (!session) {
       res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
+      return false;
+    }
+    if (session.role === 'viewer') {
+      res.status(403).json({ error: 'Read-only viewer session cannot access private studio data', code: 'STUDIO_FORBIDDEN' });
       return false;
     }
     return true;
@@ -633,6 +648,10 @@ async function startServer() {
     const csrf = verifyCsrfForMutation(req, session);
     if (!csrf.ok) {
       res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token', code: 'CSRF_INVALID' });
+      return false;
+    }
+    if (session.role === 'viewer') {
+      res.status(403).json({ error: 'Read-only viewer session cannot perform mutations', code: 'STUDIO_FORBIDDEN' });
       return false;
     }
     return true;
@@ -674,11 +693,17 @@ async function startServer() {
     if (isRead) {
       const isSensitiveRead =
         p === '/backup/export' ||
+        p === '/backup/snapshots' ||
+        p.startsWith('/backup/snapshot/') ||
         p === '/database/backup' ||
         p === '/database/export' ||
         p === '/database/export-zip' ||
         p === '/database/stats' ||
         p.startsWith('/database/backups') ||
+        p === '/members' ||
+        p.startsWith('/members/') ||
+        p === '/attendance' ||
+        p.startsWith('/attendance/') ||
         p === '/versions' ||
         p.startsWith('/versions/') ||
         p === '/settings' ||
@@ -703,17 +728,49 @@ async function startServer() {
     req: express.Request,
     res: express.Response,
     allowedQrTypes: readonly ('stage_worship' | 'stage_speaker')[]
-  ): { scope: 'operator' | 'worship_leader' | 'speaker' } | null => {
+  ): { scope: 'operator' | 'worship_leader' | 'speaker'; roomSlug: string } | null => {
+    const isMutation = req.method !== 'GET' && req.method !== 'HEAD';
+    const rawRoomHeader = typeof req.headers['x-room-slug'] === 'string' ? req.headers['x-room-slug'] : undefined;
+    const rawRoomQuery = req.query.room !== undefined ? String(req.query.room) : undefined;
+    const rawRoomBody =
+      isMutation && req.body && typeof req.body === 'object' && 'roomSlug' in req.body && req.body.roomSlug !== undefined
+        ? String(req.body.roomSlug)
+        : undefined;
+    const rawRoom = rawRoomQuery !== undefined ? rawRoomQuery : rawRoomHeader !== undefined ? rawRoomHeader : rawRoomBody;
+    const requestedRoomCheck = rawRoom !== undefined ? validateRoomSocketParam(rawRoom) : null;
+    if (requestedRoomCheck && !requestedRoomCheck.ok) {
+      res.status(requestedRoomCheck.code === 'ROOM_NOT_FOUND' ? 404 : 400).json({
+        error: requestedRoomCheck.reason,
+        code: requestedRoomCheck.code,
+      });
+      return null;
+    }
+    const requestedRoomSlug = requestedRoomCheck?.ok ? requestedRoomCheck.slug : MAIN_SANCTUARY_SLUG;
+
     const studioSession = getStudioSessionFromRequest(req);
     if (studioSession) {
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
+      if (studioSession.role === 'viewer') {
+        res.status(403).json({
+          error: 'Read-only viewer session cannot access Stage controls.',
+          code: 'STAGE_FORBIDDEN',
+        });
+        return null;
+      }
+      if (isMutation) {
         const csrf = verifyCsrfForMutation(req, studioSession);
         if (!csrf.ok) {
           res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token', code: 'CSRF_INVALID' });
           return null;
         }
+        if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
+          res.status(403).json({
+            error: `Secondary room "${requestedRoomSlug}" cannot mutate Main Sanctuary stage state.`,
+            code: 'STAGE_ROOM_ISOLATED',
+          });
+          return null;
+        }
       }
-      return { scope: 'operator' };
+      return { scope: 'operator', roomSlug: requestedRoomSlug };
     }
     const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || req.query.token || '').trim();
     if (!rawQr) {
@@ -739,13 +796,34 @@ async function startServer() {
       });
       return null;
     }
-    return { scope: check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker' };
+    const tokenRoom = check.token.room_slug || MAIN_SANCTUARY_SLUG;
+    if (rawRoom !== undefined && tokenRoom !== requestedRoomSlug) {
+      res.status(403).json({
+        error: 'Stage QR token is scoped to a different room.',
+        code: 'STAGE_QR_ROOM_MISMATCH',
+      });
+      return null;
+    }
+    if (isMutation && (tokenRoom !== MAIN_SANCTUARY_SLUG || requestedRoomSlug !== MAIN_SANCTUARY_SLUG)) {
+      res.status(403).json({
+        error: `Secondary room "${tokenRoom}" cannot mutate Main Sanctuary stage state.`,
+        code: 'STAGE_ROOM_ISOLATED',
+      });
+      return null;
+    }
+    return { scope: check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker', roomSlug: tokenRoom };
   };
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', 'http://localhost');
     const roleParam = url.searchParams.get('role');
-    const roomParam = (url.searchParams.get('room') || 'main-sanctuary').trim().toLowerCase().slice(0, 48) || 'main-sanctuary';
+    const roomCheck = validateRoomSocketParam(url.searchParams.get('room'));
+    if (!roomCheck.ok) {
+      ws.send(JSON.stringify({ type: 'error', code: roomCheck.code, message: roomCheck.reason }));
+      ws.close(roomCheck.code === 'ROOM_NOT_FOUND' ? 4004 : 4000, roomCheck.reason);
+      return;
+    }
+    const roomParam = roomCheck.slug;
     const rawStudioToken = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
     const studioSession = validateStudioSessionToken(rawStudioToken);
 
@@ -756,7 +834,7 @@ async function startServer() {
 
     if (roleParam === 'projector') {
       role = 'projector';
-      if (studioSession) {
+      if (studioSession && studioSession.role !== 'viewer') {
         subRole = 'operator';
         boundStudioToken = rawStudioToken;
       } else {
@@ -802,13 +880,35 @@ async function startServer() {
           ws.close(check.reason === 'scope_mismatch' ? 4003 : 4001, 'Unauthorized Stage QR');
           return;
         }
+        const tokenRoom = check.token.room_slug || MAIN_SANCTUARY_SLUG;
+        if (tokenRoom !== roomParam) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'STAGE_QR_ROOM_MISMATCH',
+              message: 'Stage QR token is scoped to a different room',
+            })
+          );
+          ws.close(4003, 'Stage QR room mismatch');
+          return;
+        }
         role = 'stage';
         subRole = check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker';
         qrTokenId = check.token.id;
-      } else if (studioSession) {
+      } else if (studioSession && studioSession.role !== 'viewer') {
         role = 'stage';
         subRole = 'operator';
         boundStudioToken = rawStudioToken;
+      } else if (studioSession && studioSession.role === 'viewer') {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'STAGE_FORBIDDEN',
+            message: 'Read-only viewer session cannot access Stage control WebSocket',
+          })
+        );
+        ws.close(4003, 'Forbidden: read-only session');
+        return;
       } else {
         ws.send(
           JSON.stringify({
@@ -821,7 +921,7 @@ async function startServer() {
         return;
       }
     } else {
-      // Never default unauthenticated sockets to operator!
+      // Never default unauthenticated or read-only viewer sockets to operator!
       if (!studioSession) {
         ws.send(
           JSON.stringify({
@@ -833,6 +933,17 @@ async function startServer() {
         ws.close(4001, 'Studio authentication required');
         return;
       }
+      if (studioSession.role === 'viewer') {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'STUDIO_FORBIDDEN',
+            message: 'Read-only viewer session cannot access operator WebSocket',
+          })
+        );
+        ws.close(4003, 'Forbidden: read-only session');
+        return;
+      }
       role = 'operator';
       subRole = 'operator';
       boundStudioToken = rawStudioToken;
@@ -841,10 +952,14 @@ async function startServer() {
     const deviceName = url.searchParams.get('device') || (role === 'remote' ? 'Mobile Phone' : role);
     const meta = registerSocket(ws, role, deviceName, {
       subRole,
+      roomSlug: roomParam,
+      roomSyncMode: roomCheck.syncMode,
       qrTokenId,
       studioSessionToken: boundStudioToken,
     });
-    ecosystemSocketMeta.set(ws, { role, room: roomParam });
+    if (roomParam !== MAIN_SANCTUARY_SLUG && roomCheck.syncMode === 'independent' && roomCheck.state) {
+      ws.send(JSON.stringify({ type: 'room:state', room: roomParam, state: roomCheck.state }));
+    }
 
     const revalidateSocketAuth = (): boolean => {
       if (meta.qrTokenId) {
@@ -894,7 +1009,6 @@ async function startServer() {
 
     ws.on('close', () => {
       if (revalidationInterval) clearInterval(revalidationInterval);
-      ecosystemSocketMeta.delete(ws);
       unregisterSocket(meta);
     });
 
@@ -952,6 +1066,18 @@ async function startServer() {
           return;
         }
 
+        // Room identity is immutable after WS upgrade; secondary room sockets cannot mutate Main Sanctuary state.
+        if (meta.roomSlug !== MAIN_SANCTUARY_SLUG) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'WS_ROOM_ISOLATED',
+              message: `Forbidden: secondary room socket "${meta.roomSlug}" cannot dispatch Main Sanctuary action "${msgType || 'unknown'}"`,
+            })
+          );
+          return;
+        }
+
         if (msgType === 'slide:next') navigateSlide(1);
         else if (msgType === 'slide:prev') navigateSlide(-1);
         else if (msgType === 'slide:goto') {
@@ -985,6 +1111,25 @@ async function startServer() {
 
   // --- Health & Stats ---
   // Unauthenticated /api/health reports real operational readiness (no private paths, data, secrets, or pairing codes).
+  // Coalesce concurrent Cloud SQL health probes with a 1s TTL to prevent probe bursts from starving the PG pool.
+  let cachedCloudHealth: { value: Awaited<ReturnType<typeof evaluateCloudSqlHealth>>; expiresAt: number } | null = null;
+  let inFlightCloudHealth: Promise<Awaited<ReturnType<typeof evaluateCloudSqlHealth>>> | null = null;
+  const getCoalescedCloudHealth = async () => {
+    const now = Date.now();
+    if (cachedCloudHealth && now < cachedCloudHealth.expiresAt) return cachedCloudHealth.value;
+    if (!inFlightCloudHealth) {
+      inFlightCloudHealth = evaluateCloudSqlHealth()
+        .then((value) => {
+          cachedCloudHealth = { value, expiresAt: Date.now() + 1000 };
+          return value;
+        })
+        .finally(() => {
+          inFlightCloudHealth = null;
+        });
+    }
+    return inFlightCloudHealth;
+  };
+
   app.get('/api/health', async (_req, res) => {
     const cloudActive = isCloudSqlActive();
     let refOk = false;
@@ -1007,7 +1152,7 @@ async function startServer() {
     const referenceDbOk = refOk && (!manifestRequired || manifestVerified);
 
     if (cloudActive) {
-      const cloudHealth = await evaluateCloudSqlHealth();
+      const cloudHealth = await getCoalescedCloudHealth();
       const ok = cloudHealth.connected && cloudHealth.canonicalComplete && referenceDbOk;
       res.status(ok ? 200 : 503).json({
         ok,
@@ -1778,7 +1923,24 @@ async function startServer() {
     try {
       const setId = Number(req.params.id);
       const confirm = req.body?.confirm === true;
-      res.json(queueWorshipSetToService(setId, { confirm }));
+      const replaceIfQueued = req.body?.replaceIfQueued === true;
+      const allowDuplicates = req.body?.allowDuplicates === true;
+      res.json(queueWorshipSetToService(setId, { confirm, replaceIfQueued, allowDuplicates }));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/worship-sets/:id/attach-to-plan', (req, res) => {
+    try {
+      const setId = Number(req.params.id);
+      const servicePlanId = Number(req.body?.servicePlanId);
+      if (!Number.isFinite(servicePlanId) || servicePlanId <= 0) {
+        res.status(400).json({ error: 'Valid servicePlanId is required' });
+        return;
+      }
+      const mode = req.body?.mode === 'append' ? 'append' : 'replace_worship';
+      res.json(attachWorshipSetToServicePlan(setId, servicePlanId, { mode }));
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -2791,20 +2953,76 @@ async function startServer() {
 
   // --- Presentation Engine API ---
   app.get('/api/presentation/state', (req, res) => {
+    const rawRoom = req.query.room !== undefined ? String(req.query.room) : undefined;
+    const requestedRoomCheck = rawRoom !== undefined ? validateRoomSocketParam(rawRoom) : null;
+    if (requestedRoomCheck && !requestedRoomCheck.ok) {
+      res.status(requestedRoomCheck.code === 'ROOM_NOT_FOUND' ? 404 : 400).json({
+        error: requestedRoomCheck.reason,
+        code: requestedRoomCheck.code,
+      });
+      return;
+    }
+    const requestedRoomSlug = requestedRoomCheck?.ok ? requestedRoomCheck.slug : MAIN_SANCTUARY_SLUG;
+
     if (req.query.role === 'projector') {
+      if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
+        const room = getChurchRoomByExactSlug(requestedRoomSlug);
+        if (!room) {
+          res.status(404).json({ error: 'Room not found', code: 'ROOM_NOT_FOUND' });
+          return;
+        }
+        if (room.sync_mode !== 'mirror_primary') {
+          res.status(403).json({
+            error: 'Room is in independent mode; query /api/rooms/:slug/state instead.',
+            code: 'ROOM_ISOLATED',
+          });
+          return;
+        }
+      }
       res.json(getProjectorSafeState());
       return;
     }
     const studioSession = getStudioSessionFromRequest(req);
     const pairingCode = String(req.headers['x-pairing-code'] || req.query.code || '').trim();
-    if (studioSession || (pairingCode && verifyPairingCode(pairingCode))) {
+    if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
+      const room = getChurchRoomByExactSlug(requestedRoomSlug);
+      if (!room) {
+        res.status(404).json({ error: 'Room not found', code: 'ROOM_NOT_FOUND' });
+        return;
+      }
+      if (room.sync_mode !== 'mirror_primary') {
+        res.status(403).json({
+          error: 'Room is in independent mode; query /api/rooms/:slug/state instead.',
+          code: 'ROOM_ISOLATED',
+        });
+        return;
+      }
+    }
+    if (studioSession && studioSession.role !== 'viewer') {
+      const st = getState();
+      res.json(requestedRoomSlug === MAIN_SANCTUARY_SLUG ? st : { ...st, pairingCode: '', connectedRemotes: [] });
+      return;
+    }
+    if (pairingCode && verifyPairingCode(pairingCode)) {
+      if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
+        res.status(403).json({ error: 'Main Sanctuary pairing code is isolated to Main Sanctuary', code: 'ROOM_ISOLATED' });
+        return;
+      }
       res.json(getState());
       return;
     }
     const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || '').trim();
     if (rawQr) {
       const check = validateQrAccessToken(rawQr, ['stage_worship', 'stage_speaker'], { trackUse: false });
-      if (check.valid) {
+      if (check.valid && check.token) {
+        const tokenRoom = check.token.room_slug || MAIN_SANCTUARY_SLUG;
+        if (tokenRoom !== requestedRoomSlug) {
+          res.status(403).json({
+            error: 'Stage QR token is scoped to a different room',
+            code: 'STAGE_QR_ROOM_MISMATCH',
+          });
+          return;
+        }
         const st = getState();
         res.json({ ...st, pairingCode: '', connectedRemotes: [] });
         return;
@@ -2813,6 +3031,10 @@ async function startServer() {
         error: 'Unauthorized Stage QR token',
         code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
       });
+      return;
+    }
+    if (studioSession && studioSession.role === 'viewer') {
+      res.status(403).json({ error: 'Read-only viewer session cannot access private presentation state', code: 'STUDIO_FORBIDDEN' });
       return;
     }
     res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
@@ -3094,6 +3316,10 @@ async function startServer() {
     res.json(clearPreview());
   });
 
+  app.get('/api/presentation/playlist/readiness', (_req, res) => {
+    res.json(validateServicePlaylistReadiness());
+  });
+
   app.post('/api/presentation/playlist/add', (req, res) => {
     try {
       const body = req.body || {};
@@ -3102,25 +3328,30 @@ async function startServer() {
         return;
       }
       res.json(
-        addPlaylistCue({
-          itemType: body.itemType,
-          title: String(body.title),
-          subtitle: body.subtitle ? String(body.subtitle) : undefined,
-          hymnId: body.hymnId ? Number(body.hymnId) : undefined,
-          mediaId: body.mediaId ? Number(body.mediaId) : undefined,
-          announcementId: body.announcementId ? Number(body.announcementId) : undefined,
-          sectionType: body.sectionType,
-          durationSec: typeof body.durationSec === 'number' ? body.durationSec : undefined,
-          speakerName: body.speakerName ? String(body.speakerName) : undefined,
-          cueNote: body.cueNote ? String(body.cueNote) : undefined,
-          cueKind: body.cueKind,
-          skipped: Boolean(body.skipped),
-          bibleRef: body.bibleRef,
-          pdfPageStart: body.pdfPageStart ? Number(body.pdfPageStart) : undefined,
-          pdfPageEnd: body.pdfPageEnd ? Number(body.pdfPageEnd) : undefined,
-          customDeck: body.customDeck,
-          customSlide: body.customSlide,
-        })
+        addPlaylistCue(
+          {
+            itemType: body.itemType,
+            title: String(body.title),
+            subtitle: body.subtitle ? String(body.subtitle) : undefined,
+            hymnId: body.hymnId ? Number(body.hymnId) : undefined,
+            mediaId: body.mediaId ? Number(body.mediaId) : undefined,
+            announcementId: body.announcementId ? Number(body.announcementId) : undefined,
+            worshipSetId: body.worshipSetId ? Number(body.worshipSetId) : undefined,
+            worshipSetName: body.worshipSetName ? String(body.worshipSetName) : undefined,
+            sectionType: body.sectionType,
+            durationSec: typeof body.durationSec === 'number' ? body.durationSec : undefined,
+            speakerName: body.speakerName ? String(body.speakerName) : undefined,
+            cueNote: body.cueNote ? String(body.cueNote) : undefined,
+            cueKind: body.cueKind,
+            skipped: Boolean(body.skipped),
+            bibleRef: body.bibleRef,
+            pdfPageStart: body.pdfPageStart ? Number(body.pdfPageStart) : undefined,
+            pdfPageEnd: body.pdfPageEnd ? Number(body.pdfPageEnd) : undefined,
+            customDeck: body.customDeck,
+            customSlide: body.customSlide,
+          },
+          { preventDuplicate: Boolean(body.preventDuplicate) }
+        )
       );
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -3927,7 +4158,8 @@ async function startServer() {
 
   app.post('/api/agent/v2/plan', async (req, res) => {
     try {
-      const { query, translation, sessionContext, roleKey, allowOnlineHymnSearch } = req.body || {};
+      const studioSession = getStudioSessionFromRequest(req);
+      const { query, translation, sessionContext, allowOnlineHymnSearch } = req.body || {};
       if (!query || !String(query).trim()) {
         res.status(400).json({ error: 'Query is required' });
         return;
@@ -3937,7 +4169,8 @@ async function startServer() {
         query: String(query),
         translation: tr,
         sessionContext: sessionContext && typeof sessionContext === 'object' ? sessionContext : undefined,
-        roleKey,
+        sessionId: studioSession?.idHash || undefined,
+        roleKey: studioSession?.role,
         allowOnlineHymnSearch: Boolean(allowOnlineHymnSearch),
       });
       res.json(plan);
@@ -3948,7 +4181,12 @@ async function startServer() {
 
   app.post('/api/agent/v2/execute', async (req, res) => {
     try {
-      const { action, trigger, confirmedDestructive, roleKey } = req.body || {};
+      const studioSession = getStudioSessionFromRequest(req);
+      if (!studioSession) {
+        res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
+        return;
+      }
+      const { action, trigger, confirmedDestructive } = req.body || {};
       if (!action || !action.id || !action.tool || !action.category) {
         res.status(400).json({ error: 'Valid action object (id, tool, category) is required' });
         return;
@@ -3957,7 +4195,8 @@ async function startServer() {
         action,
         trigger: trigger === 'auto' ? 'auto' : 'manual',
         confirmedDestructive: Boolean(confirmedDestructive),
-        roleKey,
+        roleKey: studioSession.role,
+        sessionId: studioSession.idHash,
       });
       res.status(result.success ? 200 : result.status === 'awaiting_approval' || result.status === 'cancelled' ? 403 : 422).json(result);
     } catch (err: any) {
@@ -3967,7 +4206,12 @@ async function startServer() {
 
   app.post('/api/agent/v2/execute-batch', async (req, res) => {
     try {
-      const { actions, trigger, confirmedDestructive, roleKey } = req.body || {};
+      const studioSession = getStudioSessionFromRequest(req);
+      if (!studioSession) {
+        res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
+        return;
+      }
+      const { actions, trigger, confirmedDestructive } = req.body || {};
       if (!Array.isArray(actions)) {
         res.status(400).json({ error: 'actions array is required' });
         return;
@@ -3976,7 +4220,8 @@ async function startServer() {
         actions,
         trigger: trigger === 'auto' ? 'auto' : 'manual',
         confirmedDestructive: Boolean(confirmedDestructive),
-        roleKey,
+        roleKey: studioSession.role,
+        sessionId: studioSession.idHash,
       });
       res.json(batchRes);
     } catch (err: any) {
@@ -3984,16 +4229,63 @@ async function startServer() {
     }
   });
 
+  app.get('/api/agent/v2/undo-history', (req, res) => {
+    const studioSession = getStudioSessionFromRequest(req);
+    if (!studioSession) {
+      res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
+      return;
+    }
+    if (studioSession.role === 'viewer') {
+      res.status(403).json({ error: 'Read-only viewer role cannot access undo history', code: 'UNDO_FORBIDDEN' });
+      return;
+    }
+    const items = listAgentUndoHistory(studioSession.idHash);
+    res.json({
+      items,
+      latestUndoId: items[0]?.id || null,
+    });
+  });
+
   app.post('/api/agent/v2/undo', (req, res) => {
     try {
-      const undoId = String(req.body?.undoId || '').trim();
-      if (!undoId) {
-        res.status(400).json({ error: 'undoId is required' });
+      const studioSession = getStudioSessionFromRequest(req);
+      if (!studioSession) {
+        res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
         return;
       }
-      res.json(undoAgentAction(undoId));
+      if (studioSession.role === 'viewer') {
+        res.status(403).json({
+          success: false,
+          code: 'UNDO_FORBIDDEN',
+          status: 'forbidden',
+          error: 'Read-only viewer role cannot undo changes',
+        });
+        return;
+      }
+      const undoId = String(req.body?.undoId || '').trim();
+      if (!undoId) {
+        res.status(400).json({ success: false, code: 'UNDO_ID_REQUIRED', error: 'undoId is required' });
+        return;
+      }
+      res.json(
+        undoAgentAction(undoId, {
+          sessionId: studioSession.idHash,
+          roleKey: studioSession.role,
+        })
+      );
     } catch (err: any) {
-      res.status(404).json({ error: err?.message || 'Undo failed' });
+      if (err instanceof AgentUndoError) {
+        res.status(err.httpStatus).json({
+          success: false,
+          code: err.code,
+          status: err.status,
+          error: err.message,
+          summaryAr: err.messageAr,
+          summaryEn: err.messageEn,
+        });
+        return;
+      }
+      res.status(500).json({ success: false, code: 'UNDO_FAILED', status: 'failed', error: err?.message || 'Undo failed' });
     }
   });
 
@@ -4085,7 +4377,9 @@ async function startServer() {
     try {
       const planId = Number(req.params.id);
       const replaceExisting = req.body?.replaceExisting !== false;
-      res.json(loadServicePlanToPlaylist(planId, replaceExisting));
+      const result = loadServicePlanToPlaylist(planId, replaceExisting);
+      const playlistReadiness = validateServicePlaylistReadiness();
+      res.json({ ...result, playlistReadiness });
     } catch (err: any) {
       res.status(404).json({ error: err?.message || 'Failed to load service plan' });
     }
@@ -4096,7 +4390,8 @@ async function startServer() {
       const planId = Number(req.params.id);
       const presentFirst = req.body?.presentFirst !== false;
       const st = launchPreparedServicePlan(planId, { presentFirst });
-      res.json(st);
+      const playlistReadiness = validateServicePlaylistReadiness();
+      res.json({ ...st, playlistReadiness });
     } catch (err: any) {
       res.status(404).json({ error: err?.message || 'Failed to launch service plan' });
     }
@@ -4143,31 +4438,36 @@ async function startServer() {
 
   // --- Stage Display API (server-side protected: Studio session OR valid Stage QR token) ---
   app.get('/api/stage/state', (req, res) => {
-    const studioSession = getStudioSessionFromRequest(req);
-    if (!studioSession) {
-      const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || req.query.token || '').trim();
-      if (rawQr) {
-        const check = validateQrAccessToken(rawQr, ['stage_worship', 'stage_speaker'], { trackUse: false });
-        if (!check.valid) {
-          res.status(check.reason === 'scope_mismatch' ? 403 : 401).json({
-            error:
-              check.reason === 'scope_mismatch'
-                ? 'Audience QR tokens cannot access private Stage state.'
-                : 'Invalid, expired, or revoked Stage QR link.',
-            code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
-          });
-          return;
-        }
-      } else {
-        res.status(401).json({
-          error: 'Stage access requires an authorized Studio session or a valid Stage QR link.',
-          code: 'STAGE_AUTH_REQUIRED',
+    const auth = authorizeLegacyStageEndpoint(req, res, ['stage_worship', 'stage_speaker']);
+    if (!auth) return;
+    if (auth.roomSlug !== MAIN_SANCTUARY_SLUG) {
+      const room = getChurchRoomByExactSlug(auth.roomSlug);
+      if (!room) {
+        res.status(404).json({ error: 'Room not found', code: 'ROOM_NOT_FOUND' });
+        return;
+      }
+      if (room.sync_mode === 'independent') {
+        res.json({
+          room: { slug: room.slug, name: room.name, syncMode: room.sync_mode, outputProfile: room.output_profile },
+          mirroredFromPrimary: false,
+          stageDisplay: null,
+          speakerHandoff: null,
+          currentSlide: room.state.slides[0] || null,
+          nextSlide: room.state.slides[1] || null,
+          currentSlideIndex: 0,
+          totalSlides: room.state.slides.length,
+          activeTitle: room.state.activeTitle,
+          isPresenting: room.state.isPresenting,
+          isBlackScreen: Boolean(room.state.isBlackScreen),
+          isBlankScreen: false,
         });
         return;
       }
     }
     const st = getState();
     res.json({
+      roomSlug: auth.roomSlug,
+      mirroredFromPrimary: auth.roomSlug !== MAIN_SANCTUARY_SLUG,
       stageDisplay: st.stageDisplay,
       speakerHandoff: st.speakerHandoff,
       currentSlide: st.slides[st.currentSlideIndex] || null,
@@ -4770,40 +5070,21 @@ async function startServer() {
   registerProductionOsRoutes(app);
   registerRoadmap52Routes(app);
   registerEcosystemRoutes(app, {
-    getConnectedClientsSummary: () => {
-      const byRole: Record<string, number> = {};
-      const byRoom: Record<string, number> = {};
-      for (const [, info] of ecosystemSocketMeta) {
-        byRole[info.role] = (byRole[info.role] || 0) + 1;
-        byRoom[info.room] = (byRoom[info.room] || 0) + 1;
-      }
-      return { total: ecosystemSocketMeta.size, byRole, byRoom };
-    },
+    getConnectedClientsSummary: () => getConnectedSocketsSummary(),
     broadcastRoomState: (slug, payload) => {
-      const msg = JSON.stringify({ type: 'room:state', room: slug, state: payload });
-      for (const [sock, info] of ecosystemSocketMeta) {
-        if (info.room === slug && sock.readyState === sock.OPEN) {
-          try {
-            sock.send(msg);
-          } catch {
-            // ignore transient closed socket
-          }
-        }
-      }
+      broadcastRoomIsolatedEvent(slug, 'room:state', payload);
+    },
+    onRoomSyncModeChanged: (slug, syncMode, roomState) => {
+      updateSocketRoomSyncMode(slug, syncMode, roomState);
+    },
+    onRoomDeleted: (slug) => {
+      evictSocketsByRoomSlug(slug, 'Room deleted');
     },
   });
 
   ensurePhase2Schema();
   registerPhase2Routes(app, {
-    getConnectedClientsSummary: () => {
-      const byRole: Record<string, number> = {};
-      const byRoom: Record<string, number> = {};
-      for (const [, info] of ecosystemSocketMeta) {
-        byRole[info.role] = (byRole[info.role] || 0) + 1;
-        byRoom[info.room] = (byRoom[info.room] || 0) + 1;
-      }
-      return { total: ecosystemSocketMeta.size, byRole, byRoom };
-    },
+    getConnectedClientsSummary: () => getConnectedSocketsSummary(),
   });
   registerPhase3Routes(app);
   checkpointDb();

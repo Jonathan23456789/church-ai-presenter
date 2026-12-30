@@ -258,6 +258,16 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 type="button"
                 disabled={!canManageInputs}
                 data-testid={`audio-mute-${ch.id}`}
+                aria-pressed={ch.muted}
+                aria-label={
+                  ch.muted
+                    ? isAr
+                      ? `إلغاء كتم ${ch.labelAr}`
+                      : `Unmute ${ch.labelEn}`
+                    : isAr
+                    ? `كتم ${ch.labelAr}`
+                    : `Mute ${ch.labelEn}`
+                }
                 onClick={() => onUpdateChannel(ch.id, { muted: !ch.muted })}
                 title={isAr ? 'كتم' : 'Mute'}
                 className={`min-h-[34px] rounded-md text-[11px] font-bold flex items-center justify-center cursor-pointer disabled:opacity-50 ${
@@ -272,6 +282,12 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                   type="button"
                   disabled={!canManageInputs}
                   data-testid={`audio-solo-${ch.id}`}
+                  aria-pressed={ch.solo}
+                  aria-label={
+                    isAr
+                      ? `استماع منفرد ${ch.labelAr}`
+                      : `Solo ${ch.labelEn}`
+                  }
                   onClick={() => onUpdateChannel(ch.id, { solo: !ch.solo })}
                   title={isAr ? 'استماع منفرد' : 'Solo'}
                   className={`min-h-[34px] rounded-md text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
@@ -290,6 +306,12 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 type="button"
                 disabled={!canManageInputs}
                 data-testid={`audio-monitor-${ch.id}`}
+                aria-pressed={ch.monitorEnabled}
+                aria-label={
+                  isAr
+                    ? `سماعة المراقبة ${ch.labelAr}`
+                    : `Headphone Monitor ${ch.labelEn}`
+                }
                 onClick={() => onUpdateChannel(ch.id, { monitorEnabled: !ch.monitorEnabled })}
                 title={isAr ? 'سماعة المراقبة' : 'Headphone Monitor'}
                 className={`min-h-[34px] rounded-md flex items-center justify-center cursor-pointer disabled:opacity-50 ${
@@ -302,6 +324,12 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
               <button
                 type="button"
                 data-testid={`audio-dsp-toggle-${ch.id}`}
+                aria-expanded={isExpanded}
+                aria-label={
+                  isAr
+                    ? `إعدادات المعالجة DSP ${ch.labelAr}`
+                    : `Channel DSP & Input ${ch.labelEn}`
+                }
                 onClick={() => setExpandedChannelId(isExpanded ? null : ch.id)}
                 title={isAr ? 'إعدادات المعالجة DSP' : 'Channel DSP & Input'}
                 className={`min-h-[34px] rounded-md flex items-center justify-center cursor-pointer ${
@@ -317,6 +345,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 type="button"
                 disabled={!canManageInputs}
                 data-testid={`audio-mute-${ch.id}`}
+                aria-pressed={ch.muted}
                 onClick={() => onUpdateChannel(ch.id, { muted: !ch.muted })}
                 className={`flex-1 min-h-[38px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
                   ch.muted ? 'bg-[var(--semantic-danger-solid)] text-white' : 'studio-btn-secondary'
@@ -328,6 +357,12 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
               <button
                 type="button"
                 data-testid={`audio-dsp-toggle-${ch.id}`}
+                aria-expanded={isExpanded}
+                aria-label={
+                  isAr
+                    ? `معالجة DSP ${ch.labelAr}`
+                    : `DSP settings for ${ch.labelEn}`
+                }
                 onClick={() => {
                   setShowAdvancedMixer(true);
                   setExpandedChannelId(ch.id);
@@ -346,13 +381,14 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
                 type="button"
                 disabled={!canManageInputs}
                 data-testid={`audio-connect-${ch.id}`}
+                aria-pressed={ch.connected}
                 onClick={() =>
                   ch.connected
                     ? onDisconnectChannelStream(ch.id)
                     : onConnectChannelStream(ch.id, ch.deviceId)
                 }
                 className={`flex-1 inline-flex items-center justify-center gap-1 min-h-[36px] px-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
-                  ch.connected ? 'bg-[var(--semantic-success)] text-white' : 'studio-btn-secondary'
+                  ch.connected ? 'bg-[#0B6E6A] hover:bg-[#095A57] text-white' : 'studio-btn-secondary'
                 }`}
               >
                 {ch.connected ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
@@ -403,6 +439,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
           <button
             type="button"
             data-testid="studio-mixer-advanced-toggle"
+            aria-expanded={showAdvancedMixer}
             onClick={() => setShowAdvancedMixer((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-semibold cursor-pointer ${
               showAdvancedMixer ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]' : 'studio-btn-secondary'
@@ -417,6 +454,7 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
               type="button"
               disabled={!canManageInputs}
               data-testid="mixer-add-channel-btn"
+              aria-expanded={showAddChannel}
               onClick={() => setShowAddChannel((v) => !v)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg studio-btn-secondary text-[11px] font-semibold cursor-pointer disabled:opacity-50"
             >
@@ -441,10 +479,11 @@ export const StudioProAudioMixer: React.FC<StudioProAudioMixerProps> = ({
               type="button"
               disabled={!canManageInputs}
               data-testid="mixer-master-mute-btn"
+              aria-pressed={masterChannel.muted}
               onClick={() => onUpdateChannel(masterChannel.id, { muted: !masterChannel.muted })}
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
                 masterChannel.muted
-                  ? 'bg-[var(--semantic-danger)] text-white'
+                  ? 'bg-[var(--semantic-danger-solid)] text-white'
                   : 'studio-btn-secondary'
               }`}
             >

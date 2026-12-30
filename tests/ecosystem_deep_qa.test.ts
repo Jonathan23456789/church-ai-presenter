@@ -429,9 +429,10 @@ test('F. Smart Worship & Lyrics: [Label] header preservation across continuation
     'سطر عربي خامس أخير',
   ].join('\n');
 
+  const s = await getSession();
   const res = await fetch(`${BASE}/api/lyrics/auto-split`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: s.headers,
     body: JSON.stringify({ lyrics: raw, maxLinesPerSlide: 3 }),
   });
   assert.equal(res.status, 200);

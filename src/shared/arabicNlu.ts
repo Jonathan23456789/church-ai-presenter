@@ -285,24 +285,33 @@ const ACTION_STRIP_WORDS = new Set([
 
 function stripCommandsAndNumbersForBookSearch(raw: string): string {
   const tokens = normalizeEgyptianDialect(raw)
+    .replace(/[.,!?;:،؛"'()[\]]+/g, ' ')
     .replace(/:\d+/g, ' ')
     .split(/\s+/)
     .filter((tk) => tk && !/^\d+$/.test(tk) && !ACTION_STRIP_WORDS.has(tk) && !(tk in ARABIC_ONES) && !(tk in ARABIC_TEENS) && !(tk in ARABIC_TENS));
   return tokens.join(' ').trim();
 }
 
+const ORDINAL_TOKENS = new Set([
+  '1', '2', '3', 'i', 'ii', 'iii', 'first', 'second', 'third',
+  'اول', 'الاول', 'اولي', 'الاولى', 'الاولي',
+  'تاني', 'التاني', 'ثاني', 'الثاني', 'تانيه', 'التانيه', 'ثانيه', 'الثانيه',
+  'تالت', 'التالت', 'ثالث', 'الثالث', 'تالته', 'التالته', 'ثالثه', 'الثالثه',
+]);
+
 /**
  * Matches Bible book names with tolerance for Egyptian spelling & typos (e.g. "مرااث ارميه 5" -> "مراثي إرميا").
  */
 export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMatchCandidate[] {
-  const normQuery = normalizeEgyptianDialect(query);
+  const normQuery = normalizeEgyptianDialect(query).replace(/[.,!?;:،؛"'()[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
   const phoneticQuery = normalizePhoneticArabic(normQuery);
   if (!normQuery || normQuery.length < 2) return [];
 
   const strippedBookPhrase = stripCommandsAndNumbersForBookSearch(query);
   const collapsedPhrase = collapseRepeatedChars(strippedBookPhrase);
-  const phraseWords = strippedBookPhrase.split(/\s+/).filter((w) => w.length >= 2 || /^\d+$/.test(w));
-  const collapsedWords = collapsedPhrase.split(/\s+/).filter((w) => w.length >= 2 || /^\d+$/.test(w));
+  const phraseWords = strippedBookPhrase.split(/\s+/).filter((w) => w.length >= 2 || ORDINAL_TOKENS.has(w));
+  const collapsedWords = collapsedPhrase.split(/\s+/).filter((w) => w.length >= 2 || ORDINAL_TOKENS.has(w));
+  const queryHasOrdinal = normQuery.split(/\s+/).some((w) => ORDINAL_TOKENS.has(w));
 
   const candidates: BookMatchCandidate[] = [];
 
@@ -362,7 +371,8 @@ export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMat
 
       // Compare stripped query phrase against normalized & collapsed alias
       const collapsedAlias = collapseRepeatedChars(normAlias);
-      const aliasWords = collapsedAlias.split(/\s+/).filter((w) => w.length >= 2 || /^\d+$/.test(w));
+      const aliasWords = collapsedAlias.split(/\s+/).filter((w) => w.length >= 2 || ORDINAL_TOKENS.has(w));
+      const aliasHasOrdinal = aliasWords.some((w) => ORDINAL_TOKENS.has(w));
 
       // Word-pair fuzzy similarity (critical for "مرااث ارميه" vs "مراثي ارميا")
       if (collapsedWords.length > 0 && aliasWords.length > 0) {
@@ -384,7 +394,10 @@ export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMat
         const wordAvg = sum / aliasWords.length;
         // Penalize extra or missing words (e.g., "1 john" vs "john")
         const coverage = Math.min(aliasWords.length, collapsedWords.length) / Math.max(aliasWords.length, collapsedWords.length);
-        const wordScore = wordAvg * (0.7 + 0.3 * coverage);
+        let wordScore = wordAvg * (0.7 + 0.3 * coverage);
+        if (aliasHasOrdinal && !queryHasOrdinal) {
+          wordScore *= 0.72;
+        }
         if (wordScore >= 0.68 && wordScore > bestConfidence) {
           bestConfidence = Math.min(0.92, Number(wordScore.toFixed(3)));
           bestReason = 'fuzzy_typo';
@@ -396,7 +409,10 @@ export function matchBibleBooksFuzzy(query: string, books: BibleBook[]): BookMat
       const wholeDist = damerauLevenshtein(collapsedPhrase, collapsedAlias);
       const wholeSim = 1 - wholeDist / Math.max(collapsedPhrase.length, collapsedAlias.length);
       const dice = trigramDice(collapsedPhrase, collapsedAlias);
-      const blended = Math.max(wholeSim, dice * 0.95);
+      let blended = Math.max(wholeSim, dice * 0.95);
+      if (aliasHasOrdinal && !queryHasOrdinal) {
+        blended *= 0.72;
+      }
       if (blended >= 0.64 && blended > bestConfidence) {
         bestConfidence = Math.min(0.91, Number(blended.toFixed(3)));
         bestReason = 'phonetic_ngram';
@@ -515,6 +531,7 @@ export interface ParsedNaturalQuery {
   wantsPreviewOnly: boolean;
   wantsAddToPlaylist: boolean;
   isDestructive: boolean;
+  isContextualDemonstrative?: boolean;
   confidence: number;
 }
 
@@ -1710,18 +1727,27 @@ export function parseNaturalAgentIntent(rawQuery: string): ParsedNaturalQuery {
 
   if (/(ترنيمه|ترانيم|تسبيحه|لحن|\bhymn\b|\bsong\b)/i.test(norm)) {
     const cleaned = norm
+      .replace(/[.,!?;:،؛"'()[\]]+/g, ' ')
       .replace(/^(هات|افتح|اعرض|شغل|ابحث|دور|جيب|ضيف|find|search|open|show|play)(?:\s+(?:لي|لنا))?(?:\s+(?:عن|علي|في))?\s+/i, '')
-      .replace(/(ترنيمه|الترنيمه|ترانيم|hymn|song)\s*/gi, '')
-      .replace(/^(عن|بخصوص|حول|في)\s+/i, '')
-      .replace(/(علي الشاشه|في المعاينه|لقائمه الخدمه|to playlist)/gi, '')
+      .replace(/\b(the|this|that|current|active)\b/gi, ' ')
+      .replace(/(ترنيمه|الترنيمه|ترانيم|hymn|song)/gi, ' ')
+      .replace(/(^|\s)(دي|ده|ديه|هذه|هذا|الحاليه|الحالي|التاليه|التالي)(?=\s|$)/gi, ' ')
+      .replace(/(علي الشاشه|في المعاينه|لقائمه الخدمه|to playlist)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^(عن|بخصوص|حول|في|about|regarding|on)\s+/i, '')
       .trim();
+    const isContextualDemonstrative =
+      cleaned.length === 0 &&
+      /\b(this|that|current|active)\b|(?:^|\s)(دي|ده|ديه|هذه|هذا|الحاليه|الحالي)(?=\s|$)/i.test(norm);
     return {
       kind: 'hymn_request',
-      cleanSearchText: cleaned || raw,
-      wantsLiveDisplay,
+      cleanSearchText: isContextualDemonstrative ? '' : cleaned || raw.replace(/[.,!?;:،؛]+$/g, '').trim(),
+      wantsLiveDisplay: wantsLiveDisplay || /^(شغل|اعرض|play|present|show)/i.test(norm),
       wantsPreviewOnly,
       wantsAddToPlaylist,
       isDestructive: false,
+      isContextualDemonstrative,
       confidence: 0.9,
     };
   }

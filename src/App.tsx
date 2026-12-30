@@ -1,6 +1,6 @@
 // © 2026 Jonathan. All Rights Reserved.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import {
   BookOpen,
   ChevronLeft,
@@ -17,7 +17,6 @@ import {
   Pause,
   Play,
   Presentation,
-  Radio,
   Search,
   Settings,
   Share2,
@@ -37,7 +36,8 @@ import {
 } from './hooks/usePresentationSync';
 import { useT } from './i18n';
 import { ThemeProvider, useUITheme } from './context/ThemeContext';
-import { ToastProvider } from './components/ui/ToastProvider';
+import { AudioMixerProvider, useMixerMediaElement } from './context/AudioMixerContext';
+import { ToastProvider, useToast } from './components/ui/ToastProvider';
 import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
 import { ChurchlyAppIcon } from './components/ui/ChurchlyAppIcon';
 import {
@@ -94,13 +94,8 @@ import type {
   UILanguage,
 } from './shared/types';
 
-const LiveStudioSection = lazy(() =>
-  import('./components/sections/LiveStudioSection').then((m) => ({ default: m.LiveStudioSection }))
-);
-
 type MainSectionKey =
   | 'live'
-  | 'liveStudio'
   | 'bibleHymns'
   | 'presentations'
   | 'connectStage'
@@ -174,9 +169,11 @@ export default function App() {
     <AppErrorBoundary surfaceName="studio">
       <ThemeProvider>
         <ToastProvider>
-          <MotionConfig reducedMotion="user">
-            <OperatorConsole />
-          </MotionConfig>
+          <AudioMixerProvider>
+            <MotionConfig reducedMotion="user">
+              <OperatorConsole />
+            </MotionConfig>
+          </AudioMixerProvider>
         </ToastProvider>
       </ThemeProvider>
     </AppErrorBoundary>
@@ -221,6 +218,7 @@ function OperatorConsole() {
 
   // Persistent background audio playback state across sections
   const bgAudioRef = useRef<HTMLAudioElement | null>(null);
+  const { attachNow: attachBgAudioToMixer } = useMixerMediaElement('media', bgAudioRef);
   const [activeAudioTrack, setActiveAudioTrack] = useState<ActiveAudioTrack | null>(null);
   const [audioQueue, setAudioQueue] = useState<ActiveAudioTrack[]>([]);
   const [audioPlaying, setAudioPlaying] = useState(false);
@@ -233,25 +231,46 @@ function OperatorConsole() {
   const [audioShuffle, setAudioShuffle] = useState(false);
   const [recentlyPlayedAudioKeys, setRecentlyPlayedAudioKeys] = useState<string[]>([]);
 
+  const prefersReduced = useReducedMotion();
+  const { pushToast } = useToast();
+  const playAudioTimerRef = useRef<number | null>(null);
   const t = useT(lang);
 
-  // Ctrl+K / Cmd+K shortcut for Global Search
+  // Ctrl+K / Cmd+K shortcut for Global Search + Escape closes open menus/drawers
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setGlobalSearchOpen((v) => !v);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setProjectorMenuOpen((open) => (open ? false : open));
+        setMobileMoreOpen((open) => (open ? false : open));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (playAudioTimerRef.current !== null) {
+        window.clearTimeout(playAudioTimerRef.current);
+        playAudioTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const playAudioTrack = (track: ActiveAudioTrack, queue: ActiveAudioTrack[]) => {
     setActiveAudioTrack(track);
     setAudioQueue(queue.length > 0 ? queue : [track]);
     setRecentlyPlayedAudioKeys((prev) => [track.key, ...prev.filter((k) => k !== track.key)].slice(0, 12));
-    window.setTimeout(() => {
+    if (playAudioTimerRef.current !== null) {
+      window.clearTimeout(playAudioTimerRef.current);
+    }
+    playAudioTimerRef.current = window.setTimeout(() => {
+      playAudioTimerRef.current = null;
       if (bgAudioRef.current) {
         bgAudioRef.current.volume = audioVolume;
         bgAudioRef.current.muted = audioMuted;
@@ -350,18 +369,49 @@ function OperatorConsole() {
           setMediaLibrarySubTab('planner');
           setActiveSection('mediaLibrary');
         }
+      } else {
+        pushToast(
+          lang === 'ar'
+            ? 'تعذر تنفيذ إجراء استعادة الجلسة. يرجى المحاولة مرة أخرى.'
+            : 'Unable to complete session recovery. Please try again.',
+          'error'
+        );
       }
+    } catch {
+      pushToast(
+        lang === 'ar'
+          ? 'تعذر الاتصال بالخادم لاستعادة الجلسة.'
+          : 'Could not reach the server to complete session recovery.',
+        'error'
+      );
     } finally {
       setResolvingRecovery(false);
     }
   };
 
   const persistSetting = async (updates: Record<string, string | boolean>) => {
-    await fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    });
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      if (!res.ok) {
+        pushToast(
+          lang === 'ar'
+            ? 'تعذر حفظ الإعداد على الخادم.'
+            : 'Failed to save setting on the server.',
+          'error'
+        );
+      }
+    } catch {
+      pushToast(
+        lang === 'ar'
+          ? 'تعذر حفظ الإعداد بسبب مشكلة في الاتصال.'
+          : 'Unable to save setting due to a connection issue.',
+        'error'
+      );
+    }
   };
 
   const handleOpenProjector = (
@@ -713,10 +763,9 @@ function OperatorConsole() {
     refresh();
   };
 
-  // Clean 8-section navigation organized into 3 calm studio groups
+  // Clean 7-section navigation organized into 3 calm studio groups
   const navItems: Array<{ id: MainSectionKey; label: string; shortLabel: string; icon: typeof LayoutDashboard; group: 'production' | 'content' | 'tools' }> = [
     { id: 'live', label: t.nav5.liveControl, shortLabel: lang === 'ar' ? 'التحكم' : 'Control', icon: LayoutDashboard, group: 'production' },
-    { id: 'liveStudio', label: t.nav5.liveStudio, shortLabel: lang === 'ar' ? 'الاستوديو' : 'Studio', icon: Radio, group: 'production' },
     { id: 'bibleHymns', label: t.nav5.bibleHymns, shortLabel: lang === 'ar' ? 'الكتاب' : 'Bible', icon: BookOpen, group: 'content' },
     { id: 'presentations', label: t.nav5.presentations, shortLabel: lang === 'ar' ? 'العروض' : 'Slides', icon: Presentation, group: 'content' },
     { id: 'mediaLibrary', label: t.nav5.mediaLibrary, shortLabel: lang === 'ar' ? 'المكتبة' : 'Library', icon: FolderOpen, group: 'content' },
@@ -730,8 +779,8 @@ function OperatorConsole() {
     { key: 'tools', label: lang === 'ar' ? 'الجمهور والأدوات' : 'Connect & Tools' },
   ];
 
-  // Primary 5 mobile bottom nav items + More overflow sheet for Presentations & Settings
-  const mobilePrimaryNavIds: MainSectionKey[] = ['live', 'liveStudio', 'bibleHymns', 'mediaLibrary', 'aiAssistant'];
+  // Primary 4 mobile bottom nav items + More overflow sheet for Presentations, Connect & Settings
+  const mobilePrimaryNavIds: MainSectionKey[] = ['live', 'bibleHymns', 'mediaLibrary', 'aiAssistant'];
 
   const handleNavigateAppView = (
     section: MainSectionKey | string,
@@ -793,7 +842,8 @@ function OperatorConsole() {
         subTab === 'planner' ||
         subTab === 'calendar' ||
         subTab === 'savedHymns' ||
-        subTab === 'history'
+        subTab === 'history' ||
+        subTab === 'audioMixer'
       ) {
         setMediaLibrarySubTab(subTab);
       }
@@ -812,9 +862,6 @@ function OperatorConsole() {
         setSettingsSubTab(subTab);
       }
       return;
-    }
-    if (section === 'liveStudio') {
-      setActiveSection('liveStudio');
     }
     if (section === 'connectStage') {
       setActiveSection('connectStage');
@@ -866,7 +913,10 @@ function OperatorConsole() {
           )}
         </div>
 
-        <nav className="flex-1 space-y-3 overflow-y-auto no-scrollbar" aria-label="Primary Navigation">
+        <nav
+          className="flex-1 space-y-3 overflow-y-auto no-scrollbar"
+          aria-label={lang === 'ar' ? 'القائمة الرئيسية' : 'Primary Navigation'}
+        >
           {navGroups.map((group, gIdx) => {
             const items = navItems.filter((n) => n.group === group.key);
             return (
@@ -885,6 +935,7 @@ function OperatorConsole() {
                         key={item.id}
                         type="button"
                         data-testid={`nav-section-${item.id}`}
+                        aria-current={active ? 'page' : undefined}
                         title={sidebarCollapsed ? item.label : undefined}
                         onClick={() => {
                           setActiveSection(item.id);
@@ -903,7 +954,7 @@ function OperatorConsole() {
                         {active && (
                           <motion.span
                             layoutId="churchly-sidebar-indicator"
-                            transition={INDICATOR_SPRING}
+                            transition={prefersReduced ? { duration: 0 } : INDICATOR_SPRING}
                             aria-hidden="true"
                             className="absolute inset-0 rounded-lg bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-primary-hover)] border border-[color-mix(in_srgb,var(--accent-aqua)_34%,transparent)] shadow-[var(--shadow-sm)]"
                           >
@@ -1093,6 +1144,8 @@ function OperatorConsole() {
             <button
               type="button"
               data-testid="topbar-projector-menu-btn"
+              aria-expanded={projectorMenuOpen}
+              aria-haspopup="menu"
               onClick={() => setProjectorMenuOpen((v) => !v)}
               aria-label={lang === 'ar' ? 'خيارات نافذة العرض' : 'Projector window controls'}
               title={lang === 'ar' ? 'ملء الشاشة / إغلاق العرض' : 'Fullscreen / Close Projector'}
@@ -1104,10 +1157,11 @@ function OperatorConsole() {
             <AnimatePresence>
               {projectorMenuOpen && (
                 <motion.div
-                  initial={{ opacity: 0, y: 4, scale: 0.97 }}
+                  initial={prefersReduced ? false : { opacity: 0, y: 4, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 4, scale: 0.97 }}
-                  transition={{ duration: 0.14, ease: EDITORIAL_EASE }}
+                  exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.97 }}
+                  transition={{ duration: prefersReduced ? 0 : 0.14, ease: EDITORIAL_EASE }}
+                  role="menu"
                   className="absolute top-full end-0 mt-1.5 w-56 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-modal)] p-1.5 z-50 space-y-1"
                 >
                   <button
@@ -1220,24 +1274,6 @@ function OperatorConsole() {
               }}
               onOpenAiAssistant={() => setActiveSection('aiAssistant')}
             />
-          ) : activeSection === 'liveStudio' ? (
-            <Suspense
-              fallback={
-                <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[var(--text-secondary)]">
-                  <div className="w-7 h-7 rounded-full border-2 border-[var(--accent-turquoise)] border-t-transparent animate-spin" />
-                  <span>{lang === 'ar' ? 'جاري تحميل استوديو البث...' : 'Loading Live Studio...'}</span>
-                </div>
-              }
-            >
-              <LiveStudioSection
-                lang={lang}
-                state={state}
-                onNext={() => sendWs('slide:next')}
-                onPrev={() => sendWs('slide:prev')}
-                onUpdateControls={handleUpdateControls}
-                onOpenProjector={() => handleOpenProjector('primary')}
-              />
-            </Suspense>
           ) : activeSection === 'bibleHymns' ? (
             <BibleHymnsSection
               lang={lang}
@@ -1548,7 +1584,10 @@ function OperatorConsole() {
           src={activeAudioTrack?.streamUrl || undefined}
           onLoadedMetadata={(e) => setAudioDuration(e.currentTarget.duration || 0)}
           onTimeUpdate={(e) => setAudioTime(e.currentTarget.currentTime)}
-          onPlay={() => setAudioPlaying(true)}
+          onPlay={() => {
+            attachBgAudioToMixer();
+            setAudioPlaying(true);
+          }}
           onPause={() => setAudioPlaying(false)}
           onEnded={() => {
             if (audioRepeat === 'one' && bgAudioRef.current) {
@@ -1681,6 +1720,7 @@ function OperatorConsole() {
                   <button
                     type="button"
                     data-testid="mobile-nav-presentations"
+                    aria-current={activeSection === 'presentations' ? 'page' : undefined}
                     onClick={() => {
                       setActiveSection('presentations');
                       setMobileMoreOpen(false);
@@ -1698,6 +1738,7 @@ function OperatorConsole() {
                   <button
                     type="button"
                     data-testid="mobile-nav-connectStage"
+                    aria-current={activeSection === 'connectStage' ? 'page' : undefined}
                     onClick={() => {
                       setActiveSection('connectStage');
                       setMobileMoreOpen(false);
@@ -1715,6 +1756,7 @@ function OperatorConsole() {
                   <button
                     type="button"
                     data-testid="mobile-nav-settings"
+                    aria-current={activeSection === 'settings' ? 'page' : undefined}
                     onClick={() => {
                       setActiveSection('settings');
                       setMobileMoreOpen(false);
@@ -1774,10 +1816,10 @@ function OperatorConsole() {
         {/* Fixed Mobile Bottom Navigation Bar */}
         <nav
           data-testid="mobile-bottom-nav"
-          aria-label="Mobile Bottom Navigation"
+          aria-label={lang === 'ar' ? 'شريط التنقل السفلي' : 'Mobile Bottom Navigation'}
           className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-safe shadow-[0_-4px_16px_rgba(0,0,0,0.08)]"
         >
-          <div className="grid grid-cols-6 items-stretch h-[56px]">
+          <div className="grid grid-cols-5 items-stretch h-[56px]">
             {mobilePrimaryNavIds.map((id) => {
               const item = navItems.find((n) => n.id === id)!;
               const Icon = item.icon;
@@ -1787,6 +1829,7 @@ function OperatorConsole() {
                   key={id}
                   type="button"
                   data-testid={`mobile-nav-${id}`}
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => {
                     setActiveSection(id);
                     setMobileMoreOpen(false);
@@ -1815,6 +1858,7 @@ function OperatorConsole() {
             <button
               type="button"
               data-testid="mobile-nav-more"
+              aria-expanded={mobileMoreOpen}
               onClick={() => setMobileMoreOpen((v) => !v)}
               className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] transition-colors cursor-pointer ${
                 mobileMoreOpen || activeSection === 'presentations' || activeSection === 'settings' || activeSection === 'connectStage'

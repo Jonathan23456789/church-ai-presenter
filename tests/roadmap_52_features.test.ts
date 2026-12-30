@@ -507,7 +507,7 @@ test('Group 4: Editor settings, real FFmpeg trim & convert, auto WebVTT subtitle
       assert.equal(annUpd.status, 200);
 
       // Inspect snapshot vs live
-      const detRes = await fetch(`${BASE}/api/versions/${versionId}`);
+      const detRes = await fetch(`${BASE}/api/versions/${versionId}`, { headers });
       assert.equal(detRes.status, 200);
       const det = (await detRes.json()) as { snapshot: { title: string }; currentRecord: { title: string } };
       assert.equal(det.snapshot.title, 'QA_VER_ANN_V1');
@@ -599,7 +599,7 @@ test('Group 7 & 8: Notes library search/pin, reference validator, calibration cl
     // Reference validator (#42)
     const refRes = await fetch(`${BASE}/api/content-ai/correct-reference`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ query: 'jhn 3:16' }),
     });
     assert.equal(refRes.status, 200);

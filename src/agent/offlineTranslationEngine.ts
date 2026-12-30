@@ -1,7 +1,10 @@
 // © 2026 Jonathan. All Rights Reserved.
 import type {
   LocalTranslationResult,
+  MarianAssetVerificationResult,
   MarianModelId,
+  OfflineTranslationReadinessSnapshot,
+  OfflineTranslationReadinessState,
   TranslationDirection,
   TranslationEngineStatus,
 } from '../shared/agentTypes';
@@ -12,6 +15,34 @@ import {
   normalizeEgyptianToMsaForMt,
   splitIntoTranslationChunks,
 } from '../shared/churchTranslationLexicon';
+import {
+  evaluateOfflineTranslationReadiness,
+  verifyMarianModelAssets,
+} from './offlineModelManager';
+
+export class OfflineTranslationUnavailableError extends Error {
+  readonly code: OfflineTranslationReadinessState;
+  readonly modelId: MarianModelId;
+  readonly missingFiles: string[];
+  readonly messageAr: string;
+  readonly messageEn: string;
+
+  constructor(params: {
+    code: OfflineTranslationReadinessState;
+    modelId: MarianModelId;
+    missingFiles: string[];
+    messageAr: string;
+    messageEn: string;
+  }) {
+    super(params.messageEn);
+    this.name = 'OfflineTranslationUnavailableError';
+    this.code = params.code;
+    this.modelId = params.modelId;
+    this.missingFiles = params.missingFiles;
+    this.messageAr = params.messageAr;
+    this.messageEn = params.messageEn;
+  }
+}
 
 interface TranslationWorkerJob {
   resolve: (data: any) => void;
@@ -23,7 +54,48 @@ interface TranslationWorkerJob {
 let translationWorker: Worker | null = null;
 const activeTranslationJobs = new Map<string, TranslationWorkerJob>();
 const loadedTranslationModels = new Set<MarianModelId>();
+const modelLoadFailures = new Set<MarianModelId>();
+const assetCheckCache = new Map<MarianModelId, MarianAssetVerificationResult>();
 let translationRequestSeq = 0;
+
+export function resetTranslationReadinessCache(): void {
+  assetCheckCache.clear();
+  modelLoadFailures.clear();
+}
+
+export async function getTranslationModelReadinessSnapshot(options?: {
+  forceRefresh?: boolean;
+  groundedAvailable?: boolean;
+}): Promise<OfflineTranslationReadinessSnapshot> {
+  if (options?.forceRefresh) {
+    assetCheckCache.clear();
+  }
+  const snap = await evaluateOfflineTranslationReadiness({
+    groundedAvailable: options?.groundedAvailable,
+    loadFailures: {
+      'Xenova/opus-mt-ar-en': modelLoadFailures.has('Xenova/opus-mt-ar-en'),
+      'Xenova/opus-mt-en-ar': modelLoadFailures.has('Xenova/opus-mt-en-ar'),
+    },
+  });
+  assetCheckCache.set('Xenova/opus-mt-ar-en', snap.models['Xenova/opus-mt-ar-en']);
+  assetCheckCache.set('Xenova/opus-mt-en-ar', snap.models['Xenova/opus-mt-en-ar']);
+  return snap;
+}
+
+async function ensureModelAssetsVerified(modelId: MarianModelId): Promise<MarianAssetVerificationResult> {
+  const cached = assetCheckCache.get(modelId);
+  if (cached && cached.state !== 'NOT_VERIFIED') {
+    if (modelLoadFailures.has(modelId) && cached.state === 'NEURAL_READY') {
+      return { ...cached, state: 'MODEL_LOAD_FAILED' };
+    }
+    return cached;
+  }
+  const checked = await verifyMarianModelAssets(modelId, {
+    loadFailed: modelLoadFailures.has(modelId),
+  });
+  assetCheckCache.set(modelId, checked);
+  return checked;
+}
 
 function ensureTranslationWorker(): Worker {
   if (typeof Worker === 'undefined') {
@@ -93,17 +165,23 @@ export function isTranslationModelLoaded(direction: TranslationDirection): boole
 }
 
 export async function warmUpTranslationModel(direction: TranslationDirection = 'ar-en'): Promise<boolean> {
+  const modelId = getMarianModelForDirection(direction);
   try {
-    const modelId = getMarianModelForDirection(direction);
     if (loadedTranslationModels.has(modelId)) return true;
+    const verification = await ensureModelAssetsVerified(modelId);
+    if (verification.state !== 'NEURAL_READY') {
+      return false;
+    }
     const w = ensureTranslationWorker();
     const id = `tr_warm_${Date.now()}`;
     await new Promise<void>((resolve, reject) => {
       activeTranslationJobs.set(id, { resolve, reject });
       w.postMessage({ id, type: 'load', modelId });
     });
+    modelLoadFailures.delete(modelId);
     return true;
   } catch {
+    modelLoadFailures.add(modelId);
     return false;
   }
 }
@@ -210,7 +288,23 @@ export async function translateTextLocally(params: {
     }
   }
 
-  // 2) Neural MarianMT local inference via Web Worker
+  // 2) Verify local ONNX neural model assets BEFORE spawning worker (never auto-download or silently fall back to cloud)
+  const verification = await ensureModelAssetsVerified(modelId);
+  if (mySeq !== translationRequestSeq) {
+    throw new Error('CANCELLED_BY_NEWER_JOB');
+  }
+  if (verification.state !== 'NEURAL_READY') {
+    params.onStatus?.('error', verification.messageEn);
+    throw new OfflineTranslationUnavailableError({
+      code: verification.state,
+      modelId,
+      missingFiles: verification.missingWeightFiles.length > 0 ? verification.missingWeightFiles : verification.missingFiles,
+      messageAr: verification.messageAr,
+      messageEn: verification.messageEn,
+    });
+  }
+
+  // 3) Neural MarianMT local inference via Web Worker
   const preparedInput = direction === 'ar-en' ? normalizeEgyptianToMsaForMt(raw) : raw;
   const chunks = splitIntoTranslationChunks(preparedInput);
 
@@ -223,24 +317,41 @@ export async function translateTextLocally(params: {
   const worker = ensureTranslationWorker();
   const jobId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
-  const res = await new Promise<{ translatedText: string; durationMs: number }>((resolve, reject) => {
-    activeTranslationJobs.set(jobId, {
-      resolve,
-      reject,
-      onStatus: params.onStatus,
-      onPartialResult: (partial, idx, total) => {
-        params.onStatus?.('translating');
-        const polishedPartial = applyChurchGlossaryPostFix(partial, direction);
-        params.onPartialResult?.(polishedPartial, idx, total);
-      },
+  let res: { translatedText: string; durationMs: number };
+  try {
+    res = await new Promise<{ translatedText: string; durationMs: number }>((resolve, reject) => {
+      activeTranslationJobs.set(jobId, {
+        resolve,
+        reject,
+        onStatus: params.onStatus,
+        onPartialResult: (partial, idx, total) => {
+          params.onStatus?.('translating');
+          const polishedPartial = applyChurchGlossaryPostFix(partial, direction);
+          params.onPartialResult?.(polishedPartial, idx, total);
+        },
+      });
+      worker.postMessage({
+        id: jobId,
+        type: 'translate',
+        modelId,
+        chunks,
+      });
     });
-    worker.postMessage({
-      id: jobId,
-      type: 'translate',
+    modelLoadFailures.delete(modelId);
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('CANCELLED_')) {
+      throw err;
+    }
+    modelLoadFailures.add(modelId);
+    params.onStatus?.('error', err instanceof Error ? err.message : String(err));
+    throw new OfflineTranslationUnavailableError({
+      code: 'MODEL_LOAD_FAILED',
       modelId,
-      chunks,
+      missingFiles: [],
+      messageAr: `فشل تحميل أو تشغيل النموذج العصبي المحلي (${modelId}). الترجمة المرجعية للكتاب المقدس والترانيم فقط متاحة أوفلاين حالياً.`,
+      messageEn: `Local neural model (${modelId}) failed to load or execute. Grounded Scripture and hymn lookup remains available offline.`,
     });
-  });
+  }
 
   if (mySeq !== translationRequestSeq) {
     throw new Error('CANCELLED_BY_NEWER_JOB');

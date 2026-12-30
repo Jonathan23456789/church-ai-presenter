@@ -21,6 +21,7 @@ import {
   Plus,
   Presentation,
   Search,
+  ShieldCheck,
   Sliders,
   Star,
   Trash2,
@@ -186,6 +187,12 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
   const [renamingFolder, setRenamingFolder] = useState<MediaFolder | null>(null);
   const [renameFolderText, setRenameFolderText] = useState('');
 
+  // Server FFmpeg capability status (reusing existing /api/system/health endpoint)
+  const [ffmpegStatus, setFfmpegStatus] = useState<{
+    state: 'checking' | 'installed' | 'unavailable' | 'verification_failed';
+    versionLabel?: string;
+  }>({ state: 'checking' });
+
   const loadAll = async () => {
     try {
       const [mediaRes, folderRes, statsRes, playlistRes] = await Promise.all([
@@ -218,6 +225,27 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
         })
         .catch(() => {});
     }
+    let alive = true;
+    studioFetch<{ ffmpeg?: { available?: boolean; version?: string | null } }>('/api/system/health')
+      .then((diag) => {
+        if (!alive) return;
+        if (diag && typeof diag.ffmpeg?.available === 'boolean') {
+          const rawVer = typeof diag.ffmpeg.version === 'string' ? diag.ffmpeg.version : '';
+          const verMatch = rawVer.match(/\b(\d+\.\d+(?:\.\d+)?)\b/);
+          setFfmpegStatus({
+            state: diag.ffmpeg.available ? 'installed' : 'unavailable',
+            versionLabel: verMatch ? verMatch[1] : undefined,
+          });
+        } else {
+          setFfmpegStatus({ state: 'verification_failed' });
+        }
+      })
+      .catch(() => {
+        if (alive) setFfmpegStatus({ state: 'verification_failed' });
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -707,6 +735,53 @@ export const MediaCenterView: React.FC<MediaCenterViewProps> = ({
               ? 'إدارة وتشغيل وعرض ملفات الباوربوينت والصور والفيديوهات والصوتيات محلياً بالكامل.'
               : 'Upload, organize, play, and project PowerPoint decks, images, videos, and audio files locally.'}
           </p>
+          <div
+            data-testid="media-ffmpeg-capability"
+            role="status"
+            aria-label={
+              ffmpegStatus.state === 'installed'
+                ? lang === 'ar'
+                  ? 'أداة FFmpeg متاحة للقص والتحويل'
+                  : 'FFmpeg available for video trimming and format conversion'
+                : ffmpegStatus.state === 'unavailable'
+                ? lang === 'ar'
+                  ? 'أداة FFmpeg غير متاحة؛ القص والتحويل غير متاحين'
+                  : 'FFmpeg unavailable; trim and convert operations are disabled'
+                : ffmpegStatus.state === 'verification_failed'
+                ? lang === 'ar'
+                  ? 'تعذر التحقق من توفر FFmpeg'
+                  : 'Unable to verify FFmpeg availability'
+                : lang === 'ar'
+                ? 'جاري التحقق من FFmpeg'
+                : 'Checking FFmpeg availability'
+            }
+            className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]"
+          >
+            {ffmpegStatus.state === 'installed' ? (
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--semantic-success)] shrink-0" />
+            ) : ffmpegStatus.state === 'unavailable' ? (
+              <AlertTriangle className="w-3.5 h-3.5 text-[var(--semantic-warning)] shrink-0" />
+            ) : (
+              <AlertCircle className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+            )}
+            <span>
+              {ffmpegStatus.state === 'installed'
+                ? lang === 'ar'
+                  ? `معالجة الفيديو (FFmpeg${ffmpegStatus.versionLabel ? ` ${ffmpegStatus.versionLabel}` : ''}) متاحة للقص والتحويل`
+                  : `Video processing (FFmpeg${ffmpegStatus.versionLabel ? ` ${ffmpegStatus.versionLabel}` : ''}) ready for trim & convert`
+                : ffmpegStatus.state === 'unavailable'
+                ? lang === 'ar'
+                  ? 'أداة FFmpeg غير مثبتة — عمليات قص وتحويل الفيديو غير متاحة حالياً'
+                  : 'FFmpeg unavailable — server-side trim and format conversion are currently unavailable'
+                : ffmpegStatus.state === 'verification_failed'
+                ? lang === 'ar'
+                  ? 'تعذر التحقق من حالة FFmpeg للقص والتحويل'
+                  : 'Could not verify FFmpeg status for trim & convert'
+                : lang === 'ar'
+                ? 'جاري فحص جاهزية معالجة الفيديو...'
+                : 'Checking video processing readiness...'}
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

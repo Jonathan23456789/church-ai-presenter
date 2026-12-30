@@ -13,6 +13,7 @@ import {
   GripVertical,
   Layers,
   ListChecks,
+  ListMusic,
   Megaphone,
   Monitor,
   Music,
@@ -50,6 +51,7 @@ import type {
   ServiceCueKind,
   ServiceSectionType,
   UILanguage,
+  WorshipSet,
 } from '../shared/types';
 
 interface ServicePlannerViewProps {
@@ -109,18 +111,33 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [readiness, setReadiness] = useState<{
     planId: number;
+    status?: 'READY' | 'READY_WITH_WARNINGS' | 'NEEDS_REVIEW';
     readinessPct: number;
     readyForLive: boolean;
     totalSections: number;
     sectionsWithContent: number;
+    preparedItems?: number;
     emptySections: Array<{ id: string; title: string; sectionType: string }>;
     missingMedia: Array<{ sectionTitle: string; title: string; reason: string }>;
+    unavailableItems?: Array<{
+      sectionId: string;
+      sectionTitle: string;
+      itemType: string;
+      title: string;
+      reason: string;
+      actionAr: string;
+      actionEn: string;
+    }>;
+    worshipSetsSummary?: Array<{ setId: number; name: string; totalHymns: number; missingHymns: number }>;
+    nextActionAr?: string;
+    nextActionEn?: string;
   } | null>(null);
   const [checkingReadiness, setCheckingReadiness] = useState(false);
 
   // Resource linker state
   const [linkingSectionId, setLinkingSectionId] = useState<string | null>(null);
   const [hymnsList, setHymnsList] = useState<Hymn[]>([]);
+  const [worshipSetsList, setWorshipSetsList] = useState<WorshipSet[]>([]);
   const [booksList, setBooksList] = useState<BibleBook[]>([]);
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
   const [announcementsList, setAnnouncementsList] = useState<AnnouncementItem[]>([]);
@@ -256,8 +273,9 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
 
   const loadLinkResources = useCallback(async () => {
     try {
-      const [hRes, bRes, mRes, aRes] = await Promise.all([
+      const [hRes, wsRes, bRes, mRes, aRes] = await Promise.all([
         fetch('/api/hymns?limit=80'),
+        fetch('/api/worship-sets'),
         fetch('/api/bible/books'),
         fetch('/api/media'),
         fetch('/api/announcements'),
@@ -265,6 +283,10 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       if (hRes.ok) {
         const hd = await hRes.json();
         setHymnsList(Array.isArray(hd) ? hd : hd.hymns || []);
+      }
+      if (wsRes.ok) {
+        const wsd = await wsRes.json();
+        if (Array.isArray(wsd)) setWorshipSetsList(wsd);
       }
       if (bRes.ok) setBooksList(await bRes.json());
       if (mRes.ok) setMediaList(await mRes.json());
@@ -467,6 +489,58 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
     setLinkingSectionId(null);
   };
 
+  const attachWorshipSetToSection = (secId: string, ws: WorshipSet) => {
+    const available = ws.items.filter((it) => it.is_available !== false);
+    if (available.length === 0) {
+      pushToast(
+        isAr ? 'قائمة التسبيح المختارة لا تحتوي على ترانيم متاحة.' : 'Selected worship set has no available hymns.',
+        'warning'
+      );
+      return;
+    }
+    const wsSections: ServicePlanSection[] = available.map((it, idx) => ({
+      id: `sec-ws-${ws.id}-${it.hymn_id}-${Date.now()}-${idx}`,
+      sectionType: 'hymns',
+      title: it.hymn_title,
+      subtitle: `${ws.name} · #${idx + 1}${it.target_bpm > 0 ? ` · ${it.target_bpm} BPM` : ''}`,
+      durationSec: 240,
+      cueKind: 'stage',
+      cueNote: it.notes || undefined,
+      notes: it.notes || undefined,
+      worshipSetId: ws.id,
+      worshipSetName: ws.name,
+      cue: {
+        itemType: 'hymn',
+        title: it.hymn_title,
+        subtitle: `${ws.name} · #${idx + 1}${it.target_bpm > 0 ? ` · ${it.target_bpm} BPM` : ''}`,
+        hymnId: it.hymn_id,
+        worshipSetId: ws.id,
+        worshipSetName: ws.name,
+        cueKind: 'stage',
+        cueNote: it.notes || undefined,
+      },
+    }));
+
+    const targetIdx = selectedPlan.sections.findIndex((s) => s.id === secId);
+    const cleaned = selectedPlan.sections.filter(
+      (s) => s.worshipSetId !== ws.id && s.id !== secId
+    );
+    const insertAt = targetIdx >= 0 ? Math.min(targetIdx, cleaned.length) : cleaned.length;
+    const nextSections = [
+      ...cleaned.slice(0, insertAt),
+      ...wsSections,
+      ...cleaned.slice(insertAt),
+    ];
+    updateSections(nextSections);
+    setLinkingSectionId(null);
+    pushToast(
+      isAr
+        ? `تم إدراج ${wsSections.length} ترنيمة من "${ws.name}" في خطة الخدمة.`
+        : `Inserted ${wsSections.length} ordered hymns from "${ws.name}" into plan.`,
+      'success'
+    );
+  };
+
   const handleLaunchLive = async () => {
     const saved = await savePlanToServer(selectedPlan, true);
     const id = saved?.id || selectedPlan.id;
@@ -477,11 +551,21 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       body: JSON.stringify({ presentFirst: true }),
     });
     if (res.ok) {
-      const msg = isAr
-        ? 'تم إطلاق الخدمة على البث المباشر وتحديث شاشة المنصة وسجل الخدمات'
-        : 'Service launched live! Stage Display & Service History updated.';
-      setStatusMessage(msg);
-      pushToast(msg, 'success');
+      const data = await res.json();
+      const unavailableCount = Number(data?.playlistReadiness?.unavailableCount || 0);
+      if (unavailableCount > 0) {
+        const warnMsg = isAr
+          ? `تم إطلاق الخدمة مع تنبيه: يوجد ${unavailableCount} عنصر غير متاح (${data.playlistReadiness.summaryAr}).`
+          : `Service launched with warning: ${unavailableCount} unavailable item(s) (${data.playlistReadiness.summaryEn}).`;
+        setStatusMessage(warnMsg);
+        pushToast(warnMsg, 'warning');
+      } else {
+        const msg = isAr
+          ? 'تم إطلاق الخدمة على البث المباشر وتحديث شاشة المنصة وسجل الخدمات'
+          : 'Service launched live! Stage Display & Service History updated.';
+        setStatusMessage(msg);
+        pushToast(msg, 'success');
+      }
       onRefreshPresentation();
       loadPlans();
     }
@@ -497,9 +581,19 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
       body: JSON.stringify({ replaceExisting: true }),
     });
     if (res.ok) {
-      const msg = isAr ? 'تم تحميل الفقرات إلى قائمة تشغيل الخدمة' : 'Loaded sections to Live Service Playlist';
-      setStatusMessage(msg);
-      pushToast(msg, 'success');
+      const data = await res.json();
+      const unavailableCount = Number(data?.playlistReadiness?.unavailableCount || 0);
+      if (unavailableCount > 0) {
+        const warnMsg = isAr
+          ? `تم التحميل لقائمة العرض مع وجود ${unavailableCount} عنصر غير متاح — راجع قائمة الخدمة.`
+          : `Loaded to playlist with ${unavailableCount} unavailable item(s) — check Service Queue warnings.`;
+        setStatusMessage(warnMsg);
+        pushToast(warnMsg, 'warning');
+      } else {
+        const msg = isAr ? 'تم تحميل الفقرات إلى قائمة تشغيل الخدمة' : 'Loaded sections to Live Service Playlist';
+        setStatusMessage(msg);
+        pushToast(msg, 'success');
+      }
       onRefreshPresentation();
     }
   };
@@ -784,10 +878,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
           {/* Metadata Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-6">
-              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="planner-plan-title" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'عنوان خطة الخدمة' : 'Service Plan Title'}
               </label>
               <input
+                id="planner-plan-title"
                 data-testid="planner-title-input"
                 type="text"
                 value={selectedPlan.name}
@@ -796,10 +891,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="planner-plan-date" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'تاريخ الخدمة' : 'Service Date'}
               </label>
               <input
+                id="planner-plan-date"
                 type="date"
                 value={selectedPlan.scheduled_date || ''}
                 onChange={(e) => setSelectedPlan((p) => ({ ...p, scheduled_date: e.target.value }))}
@@ -807,10 +903,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="planner-plan-status" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'الحالة' : 'Status'}
               </label>
               <select
+                id="planner-plan-status"
                 value={selectedPlan.status}
                 onChange={(e) =>
                   setSelectedPlan((p) => ({ ...p, status: e.target.value as ServicePlanStatus }))
@@ -824,10 +921,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
             </div>
 
             <div className="sm:col-span-6">
-              <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="planner-plan-theme" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                 {isAr ? 'موضوع الخدمة / الشعار' : 'Service Theme / Topic'}
               </label>
               <input
+                id="planner-plan-theme"
                 type="text"
                 value={selectedPlan.theme_topic || ''}
                 onChange={(e) => setSelectedPlan((p) => ({ ...p, theme_topic: e.target.value }))}
@@ -864,10 +962,11 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+            <label htmlFor="planner-plan-notes" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
               {isAr ? 'ملاحظات المتكلم والمنصة (تظهر على شاشة المنصة فقط)' : 'Speaker & Stage Notes (Shown on Stage Display only)'}
             </label>
             <textarea
+              id="planner-plan-notes"
               rows={2}
               value={selectedPlan.notes || ''}
               onChange={(e) => setSelectedPlan((p) => ({ ...p, notes: e.target.value }))}
@@ -975,7 +1074,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 type="button"
                 data-testid="planner-launch-live-btn"
                 onClick={handleLaunchLive}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--semantic-success)] text-white font-semibold text-xs hover:opacity-90 transition-opacity cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B6E6A] hover:bg-[#095A57] text-white font-semibold text-xs transition-colors cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5" />
                 <span>{isAr ? 'إطلاق الخدمة مباشرة' : 'Launch Service Live'}</span>
@@ -1069,7 +1168,8 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 <span className="text-[var(--text-primary)]">
                   {isAr ? 'جاهزية خطة الخدمة:' : 'Service Readiness:'}{' '}
                   <span className="font-mono-tabular text-[var(--accent-ink)]">{readiness.readinessPct}%</span>{' '}
-                  ({readiness.sectionsWithContent}/{readiness.totalSections})
+                  ({readiness.preparedItems ?? readiness.sectionsWithContent}/{readiness.totalSections}{' '}
+                  {isAr ? 'جاهز' : 'prepared'})
                 </span>
                 <span
                   className={
@@ -1078,7 +1178,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                 >
                   {readiness.readyForLive
                     ? isAr
-                      ? 'جاهزة للبث'
+                      ? 'جاهزة للعرض المباشر'
                       : 'Ready for Live'
                     : isAr
                     ? 'تحتاج مراجعة'
@@ -1091,10 +1191,32 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                   {readiness.emptySections.map((s) => s.title).join(' · ')}
                 </div>
               )}
-              {readiness.missingMedia.length > 0 && (
-                <div className="text-[11px] text-[var(--semantic-danger)]">
-                  {isAr ? 'وسائط مفقودة:' : 'Missing media:'}{' '}
-                  {readiness.missingMedia.map((m) => `${m.title} (${m.reason})`).join(' · ')}
+              {readiness.unavailableItems && readiness.unavailableItems.length > 0 ? (
+                <div className="space-y-1 text-[11px] text-[var(--semantic-danger)]">
+                  <div className="font-semibold">
+                    {isAr ? 'عناصر غير متاحة:' : 'Unavailable items:'}
+                  </div>
+                  {readiness.unavailableItems.map((item, uIdx) => (
+                    <div key={`${item.sectionId}-${uIdx}`}>
+                      • {item.title} ({item.reason}) —{' '}
+                      <span className="text-[var(--text-secondary)]">
+                        {isAr ? item.actionAr : item.actionEn}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                readiness.missingMedia.length > 0 && (
+                  <div className="text-[11px] text-[var(--semantic-danger)]">
+                    {isAr ? 'وسائط مفقودة:' : 'Missing media:'}{' '}
+                    {readiness.missingMedia.map((m) => `${m.title} (${m.reason})`).join(' · ')}
+                  </div>
+                )
+              )}
+              {(readiness.nextActionAr || readiness.nextActionEn) && (
+                <div className="text-[11px] text-[var(--text-primary)] pt-1 border-t border-[var(--border-hairline)]">
+                  <strong>{isAr ? 'الخطوة التالية:' : 'Next Action:'}</strong>{' '}
+                  {isAr ? readiness.nextActionAr : readiness.nextActionEn}
                 </div>
               )}
             </div>
@@ -1113,6 +1235,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
 
             <div className="flex items-center gap-2">
               <select
+                aria-label={isAr ? 'نوع الفقرة الجديدة' : 'New section type'}
                 value={newSectionType}
                 onChange={(e) => setNewSectionType(e.target.value as ServiceSectionType)}
                 className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)]"
@@ -1160,6 +1283,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                   <span className="text-xs font-mono-tabular font-semibold text-[var(--accent-ink)] w-5">{idx + 1}.</span>
 
                   <select
+                    aria-label={isAr ? `نوع الفقرة ${idx + 1}` : `Section ${idx + 1} type`}
                     value={sec.sectionType}
                     onChange={(e) =>
                       handleUpdateSection(sec.id, { sectionType: e.target.value as ServiceSectionType })
@@ -1174,6 +1298,7 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                   </select>
 
                   <input
+                    aria-label={isAr ? `عنوان الفقرة ${idx + 1}` : `Section ${idx + 1} title`}
                     type="text"
                     value={sec.title}
                     onChange={(e) => handleUpdateSection(sec.id, { title: e.target.value })}
@@ -1237,9 +1362,10 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={Boolean(sec.skipped)}
                       onClick={() => handleUpdateSection(sec.id, { skipped: !sec.skipped })}
                       title={sec.skipped ? (isAr ? 'إلغاء التخطي' : 'Include section') : isAr ? 'تخطي الفقرة' : 'Skip section'}
-                      aria-label="Toggle skip section"
+                      aria-label={isAr ? 'تخطي أو تضمين الفقرة' : 'Toggle skip section'}
                       className={`p-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer ${
                         sec.skipped ? 'text-[var(--semantic-warning)] border-[var(--semantic-warning)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
@@ -1471,6 +1597,32 @@ export const ServicePlannerView: React.FC<ServicePlannerViewProps> = ({
                             </button>
                           </div>
                         </div>
+
+                        {/* Saved Worship Sets Quick Import */}
+                        {worshipSetsList.length > 0 && (
+                          <div className="p-2.5 rounded-lg studio-well space-y-2">
+                            <div className="text-[11px] font-semibold text-[var(--accent-ink)] flex items-center gap-1.5">
+                              <ListMusic className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'استيراد قائمة تسبيح محفوظة (بالترتيب)' : 'Attach Saved Worship Set (Ordered)'}</span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {worshipSetsList.map((ws) => (
+                                <button
+                                  key={ws.id}
+                                  type="button"
+                                  data-testid={`planner-attach-worship-set-${ws.id}`}
+                                  onClick={() => attachWorshipSetToSection(sec.id, ws)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-[11px] text-[var(--text-primary)] cursor-pointer flex items-center gap-1.5"
+                                >
+                                  <span className="font-semibold">{ws.name}</span>
+                                  <span className="text-[var(--text-muted)] font-mono-tabular">
+                                    ({ws.items.filter((i) => i.is_available !== false).length})
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Hymns + Media + Announcements Quick Picks */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
