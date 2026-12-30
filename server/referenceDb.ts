@@ -408,6 +408,10 @@ export function getReferenceReadDb(getFallbackDb: () => DatabaseSync): DatabaseS
   if (isCustomMutableDbPath() && !hasCustomRef) {
     return getFallbackDb();
   }
+  const explicitStrict = process.env.CHURCHLY_STRICT_REFERENCE_DB === '1';
+  if (!explicitStrict && !hasCustomRef && !fs.existsSync(getReferenceDbPath())) {
+    return getFallbackDb();
+  }
   try {
     return getReferenceDb();
   } catch (err) {

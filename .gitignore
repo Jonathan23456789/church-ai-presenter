@@ -7,4 +7,5 @@ coverage/
 .env*
 !.env.example
 dist-package/
-data/backups/
+data/backups/*
+!data/backups/churchly_full_verified_2026-12-28.sqlite

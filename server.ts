@@ -21,7 +21,7 @@ import {
   getDb,
   replaceDatabaseFile,
 } from './server/db';
-import { closeReferenceDb, getReferenceDbStatus } from './server/referenceDb';
+import { closeReferenceDb, getReferenceDbPath, getReferenceDbStatus } from './server/referenceDb';
 import { closeCloudSqlPool } from './src/db/index.ts';
 import {
   evaluateCloudSqlHealth,
@@ -42,8 +42,10 @@ import {
 import {
   bootstrapCloudSqlHydration,
   createCloudBackupSnapshot,
+  createCloudReadinessMiddleware,
   deleteHymnFromCloudSql,
   getCloudDiagnostics,
+  getCloudHydrationState,
   mirrorMediaItemsToCloudSql,
   syncHymnAndSlidesToCloudSql,
   syncTablesToCloudSql,
@@ -423,14 +425,19 @@ function getLocalLanIp(): string {
 }
 
 async function startServer() {
-  if (isCloudSqlActive()) {
-    try {
-      const hyd = await bootstrapCloudSqlHydration();
-      console.log(`[CloudSQL] Hydrated ${hyd.tablesHydrated} tables (${hyd.rowsHydrated} rows) from PostgreSQL.`);
-    } catch (err) {
-      console.error('[CloudSQL] Startup hydration failed (server will report degraded/503 until Cloud SQL recovers):', (err as Error).message);
+  let cloudThemeLoadedOnHydration = false;
+  const ensureCloudHydratedWithTheme = async (opts?: { forceRetry?: boolean }) => {
+    const hyd = await bootstrapCloudSqlHydration(opts);
+    if (hyd.hydrated && hyd.status === 'ready' && !cloudThemeLoadedOnHydration) {
+      cloudThemeLoadedOnHydration = true;
+      try {
+        loadPersistedThemeOnBoot();
+      } catch (err) {
+        console.warn('[CloudSQL] Theme reload warning after hydration:', (err as Error).message);
+      }
     }
-  }
+    return hyd;
+  };
   loadPersistedThemeOnBoot();
   try {
     ensureMediaDirs();
@@ -495,6 +502,15 @@ async function startServer() {
   });
   app.use(express.json({ limit: '25mb' }));
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+  app.use(
+    '/api',
+    createCloudReadinessMiddleware({
+      isCloudActive: isCloudSqlActive,
+      ensureHydrated: ensureCloudHydratedWithTheme,
+      getState: getCloudHydrationState,
+      bypassPaths: ['/health', '/health/details', '/studio/session', '/cloud/diagnostics'],
+    })
+  );
 
   // --- Fail-Closed Cloud SQL Commit-Sync Middleware for Legacy Mutable Endpoints ---
   // Intercepts successful mutating /api/* responses (excluding routes that already write directly to Cloud SQL)
@@ -1150,14 +1166,27 @@ async function startServer() {
       process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
       refMode === 'read_only_reference';
     const referenceDbOk = refOk && (!manifestRequired || manifestVerified);
+    const refRequiredForHealth =
+      process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
+      Boolean(process.env.CHURCHLY_REFERENCE_DB_PATH) ||
+      fs.existsSync(getReferenceDbPath());
 
     if (cloudActive) {
+      let hyd = getCloudHydrationState();
+      if (!hyd.hydrated || hyd.status !== 'ready') {
+        hyd = await ensureCloudHydratedWithTheme();
+      }
       const cloudHealth = await getCoalescedCloudHealth();
-      const ok = cloudHealth.connected && cloudHealth.canonicalComplete && referenceDbOk;
+      const hydratedReady = hyd.hydrated && hyd.status === 'ready';
+      const ok = cloudHealth.connected && cloudHealth.canonicalComplete && hydratedReady && (!refRequiredForHealth || referenceDbOk);
       res.status(ok ? 200 : 503).json({
         ok,
         status: ok ? 'ready' : 'degraded',
         authoritativeStore: 'cloud_sql_postgresql',
+        hydrating: hyd.status === 'hydrating',
+        hydrated: hydratedReady,
+        hydrationStatus: hyd.status,
+        hydrationAttemptCount: hyd.attemptCount,
         dbOk: cloudHealth.connected,
         activeDbComplete: cloudHealth.canonicalComplete,
         schemaVersion: cloudHealth.schemaVersion,
@@ -1181,7 +1210,7 @@ async function startServer() {
     }
 
     const activeHealth = evaluateActiveDbHealth();
-    const ok = activeHealth.dbOk && activeHealth.activeDbComplete && referenceDbOk;
+    const ok = activeHealth.dbOk && activeHealth.activeDbComplete && (!refRequiredForHealth || referenceDbOk);
     res.status(ok ? 200 : 503).json({
       ok,
       status: ok ? 'ready' : 'degraded',
@@ -1215,10 +1244,15 @@ async function startServer() {
       process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
       refStatus.mode === 'read_only_reference';
     const referenceDbOk = refStatus.ok && (!manifestRequired || refStatus.checksumVerified);
+    const refRequiredForHealth =
+      process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
+      Boolean(process.env.CHURCHLY_REFERENCE_DB_PATH) ||
+      fs.existsSync(getReferenceDbPath());
+    const hyd = cloudActive ? getCloudHydrationState() : null;
     const cloudHealth = cloudActive ? await evaluateCloudSqlHealth() : null;
     const ok = cloudActive
-      ? Boolean(cloudHealth?.connected && cloudHealth?.canonicalComplete && referenceDbOk)
-      : activeHealth.dbOk && activeHealth.activeDbComplete && referenceDbOk;
+      ? Boolean(cloudHealth?.connected && cloudHealth?.canonicalComplete && hyd?.hydrated && hyd?.status === 'ready' && (!refRequiredForHealth || referenceDbOk))
+      : activeHealth.dbOk && activeHealth.activeDbComplete && (!refRequiredForHealth || referenceDbOk);
     const safeBootProtection = rawBoot
       ? {
           status: rawBoot.status,
@@ -1242,6 +1276,7 @@ async function startServer() {
       status: ok ? 'ready' : 'degraded',
       authoritativeStore: cloudActive ? 'cloud_sql_postgresql' : 'local_sqlite',
       cloudSql: cloudHealth,
+      cloudHydration: hyd,
       state: getState(),
       activeDb: activeHealth,
       bootProtection: safeBootProtection,
@@ -5089,11 +5124,22 @@ async function startServer() {
   registerPhase3Routes(app);
   checkpointDb();
   const refStatus = getReferenceDbStatus();
+  const explicitStrictRef =
+    process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
+    Boolean(process.env.CHURCHLY_REFERENCE_DB_PATH);
+  const refFileExists = fs.existsSync(refStatus.path);
   if (!refStatus.ok) {
     console.error(`[REFERENCE DB] Validation failed at startup: ${refStatus.error}`);
-    if (process.env.NODE_ENV === 'production' && process.env.CHURCHLY_USE_REFERENCE_DB !== '0') {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.CHURCHLY_USE_REFERENCE_DB !== '0' &&
+      (explicitStrictRef || refFileExists)
+    ) {
       throw new Error(`Refusing to start in production without a valid immutable reference database: ${refStatus.error}`);
     }
+    console.warn(
+      '[REFERENCE DB] Continuing startup without optional read-only reference DB file; active database fallback is enabled.'
+    );
   } else if (refStatus.mode === 'read_only_reference' && !refStatus.audioFiles.ok) {
     console.error(
       `[REFERENCE AUDIO] Packaged hymn audio verification issues: missing=${refStatus.audioFiles.missing.join(',') || 'none'}, mismatched=${refStatus.audioFiles.mismatched.join(',') || 'none'}`
@@ -5157,6 +5203,17 @@ async function startServer() {
       : 3000;
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Churchly running on http://0.0.0.0:${PORT}`);
+    if (isCloudSqlActive()) {
+      void ensureCloudHydratedWithTheme({ forceRetry: true }).then((hyd) => {
+        if (hyd.hydrated && hyd.status === 'ready') {
+          console.log(`[CloudSQL] Hydrated ${hyd.tablesHydrated} tables (${hyd.rowsHydrated} rows) from PostgreSQL.`);
+        } else {
+          console.error(
+            `[CloudSQL] Startup hydration failed (${hyd.lastSyncError || 'unknown'}); returning 503 fail-closed until Cloud SQL recovers.`
+          );
+        }
+      });
+    }
   });
 
   const gracefulShutdown = () => {
