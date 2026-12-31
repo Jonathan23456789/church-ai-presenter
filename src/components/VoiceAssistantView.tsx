@@ -620,6 +620,7 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
         const result = (await res.json()) as AgentExecutionResult;
         if (result.permissions) setPermissions(result.permissions);
         if (result.undoId) setLastUndoId(result.undoId);
+        else if (result.success && result.reversible === false) setLastUndoId(null);
 
         // Capture online hymn search or retrieved hymn data returned from backend tool execution
         if (result.data && (result.data as any).universalSearch) {
@@ -652,14 +653,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                     resultSummary: result.resultSummary,
                     error: result.error,
                     undoId: result.undoId,
-                    reversible: result.reversible,
-                    undoStatus: result.undoStatus,
-                    undoReversibility: result.undoReversibility,
-                    undoExpiresAt: result.undoExpiresAt,
-                    undoScopeLabelAr: result.undoScopeLabelAr,
-                    undoScopeLabelEn: result.undoScopeLabelEn,
-                    undoUnavailableReasonAr: result.undoUnavailableReasonAr,
-                    undoUnavailableReasonEn: result.undoUnavailableReasonEn,
                     executedAt: result.executedAt,
                     durationMs: result.durationMs,
                     payload:
@@ -1183,11 +1176,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                   error: r.error,
                   undoId: r.undoId,
                   reversible: r.reversible,
-                  undoStatus: r.undoStatus,
-                  undoReversibility: r.undoReversibility,
-                  undoExpiresAt: r.undoExpiresAt,
-                  undoScopeLabelAr: r.undoScopeLabelAr,
-                  undoScopeLabelEn: r.undoScopeLabelEn,
                   undoUnavailableReasonAr: r.undoUnavailableReasonAr,
                   undoUnavailableReasonEn: r.undoUnavailableReasonEn,
                   executedAt: r.executedAt,
@@ -1216,85 +1204,25 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
     }
   };
 
-  const syncUndoStackTip = async () => {
-    try {
-      const hRes = await fetch('/api/agent/v2/undo-history');
-      if (hRes.ok) {
-        const hData = (await hRes.json()) as { latestUndoId?: string | null };
-        setLastUndoId(hData.latestUndoId || null);
-      }
-    } catch {
-      // keep existing UI state if offline
-    }
-  };
-
   const handleUndo = async () => {
     if (!lastUndoId || undoing) return;
-    const requestedUndoId = lastUndoId;
     setUndoing(true);
     try {
       const res = await fetch('/api/agent/v2/undo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ undoId: requestedUndoId }),
+        body: JSON.stringify({ undoId: lastUndoId }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        const msg = isAr
-          ? data.summaryAr || 'تم التراجع عن العملية بنجاح واستعادة الحالة السابقة.'
-          : data.summaryEn || 'Undo completed successfully.';
-        pushToast(msg, data.partialReversal ? 'info' : 'success');
-        setActivePlan((prev) =>
-          prev
-            ? {
-                ...prev,
-                actions: prev.actions.map((a) =>
-                  a.undoId === requestedUndoId ? { ...a, undoStatus: 'undone' } : a
-                ),
-              }
-            : prev
-        );
-        setLastUndoId(data.nextUndoId ?? null);
+        pushToast(data.summary || (isAr ? 'تم الرجوع عن آخر خطوة' : 'Undid last action'), 'success');
+        setLastUndoId(null);
         refreshAgentServerData();
       } else {
-        const errStatus = data.status as
-          | 'expired'
-          | 'conflict'
-          | 'forbidden'
-          | 'not_found'
-          | 'failed'
-          | undefined;
-        const msg = isAr
-          ? data.summaryAr || data.error || 'تعذر تنفيذ التراجع أو انتهت صلاحيته.'
-          : data.summaryEn || data.error || 'Undo failed or is no longer available.';
-        pushToast(msg, 'error');
-        if (errStatus === 'expired' || errStatus === 'not_found' || res.status === 410 || res.status === 404) {
-          setActivePlan((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  actions: prev.actions.map((a) =>
-                    a.undoId === requestedUndoId ? { ...a, undoStatus: 'expired' } : a
-                  ),
-                }
-              : prev
-          );
-          await syncUndoStackTip();
-        } else if (errStatus === 'conflict' || res.status === 409) {
-          setActivePlan((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  actions: prev.actions.map((a) =>
-                    a.undoId === requestedUndoId ? { ...a, undoStatus: 'conflict' } : a
-                  ),
-                }
-              : prev
-          );
-        }
+        pushToast(data.error || (isAr ? 'انتهت صلاحية التراجع أو تعذر تنفيذه' : 'Undo unavailable or expired'), 'error');
       }
     } catch {
-      pushToast(isAr ? 'تعذر الاتصال بالخادم لتنفيذ التراجع.' : 'Could not reach server to perform undo.', 'error');
+      pushToast(isAr ? 'التراجع غير متاح حالياً' : 'Undo unavailable', 'error');
     } finally {
       setUndoing(false);
     }
@@ -1540,11 +1468,10 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                 type="button"
                 data-testid="agent-undo-btn"
                 onClick={handleUndo}
-                disabled={undoing}
-                className="studio-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-xl cursor-pointer min-h-[38px] disabled:opacity-60 disabled:cursor-not-allowed"
+                className="studio-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-xl cursor-pointer min-h-[38px]"
               >
                 <Undo2 className="w-4 h-4 text-[var(--accent-ink)]" />
-                <span>{undoing ? (isAr ? 'جارٍ التراجع...' : 'Undoing...') : (isAr ? 'تراجع' : 'Undo')}</span>
+                <span>{isAr ? 'تراجع' : 'Undo'}</span>
               </button>
             )}
 
@@ -2191,34 +2118,6 @@ export const VoiceAssistantView: React.FC<VoiceAssistantViewProps> = ({
                                         <p className="text-xs font-medium text-[var(--semantic-success)] flex items-center gap-1.5 pt-1">
                                           <CheckCircle2 className="w-4 h-4 shrink-0" />
                                           <span>{act.resultSummary}</span>
-                                        </p>
-                                      )}
-                                      {act.undoStatus === 'available' && act.reversible && (
-                                        <p className="text-[11px] text-[var(--accent-ink)] pt-0.5">
-                                          {isAr
-                                            ? act.undoReversibility === 'conditional'
-                                              ? `تراجع جزئي متاح (${act.undoScopeLabelAr || 'حالة العرض'}).`
-                                              : `التراجع متاح (${act.undoScopeLabelAr || 'الحالة السابقة'}).`
-                                            : act.undoReversibility === 'conditional'
-                                            ? `Partial undo available (${act.undoScopeLabelEn || 'display state'}).`
-                                            : `Undo available (${act.undoScopeLabelEn || 'previous state'}).`}
-                                        </p>
-                                      )}
-                                      {act.undoStatus === 'undone' && (
-                                        <p className="text-[11px] text-[var(--semantic-success)] pt-0.5">
-                                          {isAr ? 'تم التراجع عن هذه العملية بنجاح.' : 'Operation undone successfully.'}
-                                        </p>
-                                      )}
-                                      {act.undoStatus === 'conflict' && (
-                                        <p className="text-[11px] text-[var(--semantic-warning)] pt-0.5">
-                                          {isAr
-                                            ? 'تعذر التراجع لأن تغييرات أحدث طرأت على نفس البيانات.'
-                                            : 'Undo blocked because newer changes modified the same data.'}
-                                        </p>
-                                      )}
-                                      {act.undoStatus === 'expired' && (
-                                        <p className="text-[11px] text-[var(--text-muted)] pt-0.5">
-                                          {isAr ? 'انتهت صلاحية سجل التراجع أو تم استخدامه.' : 'Undo record expired or already used.'}
                                         </p>
                                       )}
                                       {act.reversible === false && (act.undoUnavailableReasonAr || act.undoUnavailableReasonEn) && (

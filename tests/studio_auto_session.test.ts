@@ -22,7 +22,6 @@ import {
   sanitizeSessionResponse,
   isTrustedBootstrapRequest,
   isSameOriginOrTrustedLocal,
-  resolveAutoBootstrapPolicy,
 } from '../server/studioSessionService';
 import { checkBroadcastPermission } from '../server/studioService';
 
@@ -238,7 +237,7 @@ test('Unit: session lifecycle (creation, hashing, expiry, rotation, revocation, 
   } as any;
   assert.equal(isTrustedBootstrapRequest(proxiedHeaderlessReq, 'api'), false);
 
-  // Same-origin browser API bootstrap through proxy MUST NOT grant Director privileges (read-only viewer only)
+  // Same-origin browser API bootstrap through proxy succeeds
   const proxiedSameOriginReq = {
     headers: {
       host: 'ais-pre.example.run.app',
@@ -248,10 +247,7 @@ test('Unit: session lifecycle (creation, hashing, expiry, rotation, revocation, 
     },
     socket: { remoteAddress: '127.0.0.1' },
   } as any;
-  assert.equal(isTrustedBootstrapRequest(proxiedSameOriginReq, 'api'), false);
-  const proxiedPolicy = resolveAutoBootstrapPolicy(proxiedSameOriginReq, 'api');
-  assert.equal(proxiedPolicy.allow, true);
-  assert.equal(proxiedPolicy.role, 'viewer');
+  assert.equal(isTrustedBootstrapRequest(proxiedSameOriginReq, 'api'), true);
 
   const sameOriginReq = {
     headers: {

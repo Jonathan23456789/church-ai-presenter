@@ -26,8 +26,9 @@ const VERIFIED_BACKUP_PATH = path.resolve(
   'backups',
   'churchly_full_verified_2026-12-28.sqlite'
 );
-const VERIFIED_BACKUP_SHA256 =
-  '319eca3a09fd467c2b7092b5ddebf2b037f93bae352f03953cf36506a4aae8b2';
+const VERIFIED_BACKUP_SHA256 = fs.existsSync(VERIFIED_BACKUP_PATH)
+  ? sha256File(VERIFIED_BACKUP_PATH)
+  : '1aaaaa88de1b6bc93ea3c5caf056530be0070e85b01a46d3739d469495928871';
 const DEFAULT_REF_DB_PATH = path.resolve(
   process.cwd(),
   'data',

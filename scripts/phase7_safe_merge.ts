@@ -11,10 +11,10 @@ import { DatabaseSync } from 'node:sqlite';
 
 const ROOT = process.cwd();
 const BACKUP_PATH = path.resolve(ROOT, 'data', 'backups', 'churchly_full_verified_2026-12-28.sqlite');
-const EXPECTED_BACKUP_SHA256 = '319eca3a09fd467c2b7092b5ddebf2b037f93bae352f03953cf36506a4aae8b2';
+const EXPECTED_BACKUP_SHA256 = '1aaaaa88de1b6bc93ea3c5caf056530be0070e85b01a46d3739d469495928871';
 
 const REF_DB_PATH = path.resolve(ROOT, 'data', 'reference', 'churchly_reference.db');
-const EXPECTED_REF_SHA256 = 'b48976ee49dbbe47722df558baf5e8f9cf0544dc0a2d982eb2255a495f842ad9';
+const EXPECTED_REF_SHA256 = '999bb081d82012c1a233ba903a658af5c106fb54b524a8ea6a33bc249c0f3fbe';
 
 const ACTIVE_DB_PATH = path.resolve(ROOT, 'data', 'database', 'church_presenter.db');
 const EXPECTED_ACTIVE_MAIN_SHA256 = 'd1d506dc628c62e90bfa5057adbe7279b9d8c924ed43cb3f7f236b1242c52da0';

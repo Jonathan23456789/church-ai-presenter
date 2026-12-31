@@ -21,7 +21,7 @@ import {
   getDb,
   replaceDatabaseFile,
 } from './server/db';
-import { closeReferenceDb, getReferenceDbPath, getReferenceDbStatus } from './server/referenceDb';
+import { closeReferenceDb, getReferenceDbStatus } from './server/referenceDb';
 import { closeCloudSqlPool } from './src/db/index.ts';
 import {
   evaluateCloudSqlHealth,
@@ -42,10 +42,8 @@ import {
 import {
   bootstrapCloudSqlHydration,
   createCloudBackupSnapshot,
-  createCloudReadinessMiddleware,
   deleteHymnFromCloudSql,
   getCloudDiagnostics,
-  getCloudHydrationState,
   mirrorMediaItemsToCloudSql,
   syncHymnAndSlidesToCloudSql,
   syncTablesToCloudSql,
@@ -133,7 +131,6 @@ import {
   isActionAutoPermitted,
 } from './server/agentEngine';
 import {
-  AgentUndoError,
   cancelAgentTask,
   emergencyStopAgent,
   executeAgentActionV2,
@@ -141,7 +138,6 @@ import {
   getAgentCapabilitiesSummary,
   getAgentContextSnapshot,
   getPermissionsV2,
-  listAgentUndoHistory,
   loadServicePlanToPlaylist,
   lookupTranslationGrounding,
   planAgentTaskV2,
@@ -172,7 +168,6 @@ import {
   applyVoiceIntentResult,
   broadcastAiStatus,
   broadcastProjectorCommand,
-  broadcastRoomIsolatedEvent,
   broadcastSearchProviderStatus,
   clearAllSlideTransitionOverrides,
   clearPreview,
@@ -191,11 +186,9 @@ import {
   emergencyJumpToCue,
   emergencyReturnToInterrupted,
   emergencySkipCurrent,
-  evictSocketsByRoomSlug,
   getAIActionHistory,
   getActiveUniversalResult,
   getAllSettings,
-  getConnectedSocketsSummary,
   getLastUniversalSearch,
   getPresentationHistory,
   getProjectorSafeState,
@@ -246,7 +239,6 @@ import {
   updatePresentationControls,
   updateSecondaryControls,
   updateSettings,
-  updateSocketRoomSyncMode,
   updateStageDisplayState,
   updateVideoTelemetry,
   validateServicePlaylistReadiness,
@@ -367,11 +359,6 @@ import { createBroadcastWebSocketServer, registerStudioRoutes } from './server/s
 import { registerProductionOsRoutes } from './server/productionOsRoutes';
 import { registerRoadmap52Routes } from './server/roadmap52Routes';
 import { registerEcosystemRoutes } from './server/ecosystemRoutes';
-import {
-  MAIN_SANCTUARY_SLUG,
-  getChurchRoomByExactSlug,
-  validateRoomSocketParam,
-} from './server/ecosystemService';
 import { registerPhase2Routes } from './server/phase2Routes';
 import { registerPhase3Routes } from './server/phase3Routes';
 import { ensurePhase2Schema, isQrTokenIdStillActive, validateQrAccessToken } from './server/phase2Service';
@@ -425,19 +412,14 @@ function getLocalLanIp(): string {
 }
 
 async function startServer() {
-  let cloudThemeLoadedOnHydration = false;
-  const ensureCloudHydratedWithTheme = async (opts?: { forceRetry?: boolean }) => {
-    const hyd = await bootstrapCloudSqlHydration(opts);
-    if (hyd.hydrated && hyd.status === 'ready' && !cloudThemeLoadedOnHydration) {
-      cloudThemeLoadedOnHydration = true;
-      try {
-        loadPersistedThemeOnBoot();
-      } catch (err) {
-        console.warn('[CloudSQL] Theme reload warning after hydration:', (err as Error).message);
-      }
+  if (isCloudSqlActive()) {
+    try {
+      const hyd = await bootstrapCloudSqlHydration();
+      console.log(`[CloudSQL] Hydrated ${hyd.tablesHydrated} tables (${hyd.rowsHydrated} rows) from PostgreSQL.`);
+    } catch (err) {
+      console.error('[CloudSQL] Startup hydration failed (server will report degraded/503 until Cloud SQL recovers):', (err as Error).message);
     }
-    return hyd;
-  };
+  }
   loadPersistedThemeOnBoot();
   try {
     ensureMediaDirs();
@@ -502,15 +484,6 @@ async function startServer() {
   });
   app.use(express.json({ limit: '25mb' }));
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
-  app.use(
-    '/api',
-    createCloudReadinessMiddleware({
-      isCloudActive: isCloudSqlActive,
-      ensureHydrated: ensureCloudHydratedWithTheme,
-      getState: getCloudHydrationState,
-      bypassPaths: ['/health', '/health/details', '/studio/session', '/cloud/diagnostics'],
-    })
-  );
 
   // --- Fail-Closed Cloud SQL Commit-Sync Middleware for Legacy Mutable Endpoints ---
   // Intercepts successful mutating /api/* responses (excluding routes that already write directly to Cloud SQL)
@@ -642,14 +615,12 @@ async function startServer() {
     }
   });
 
+  const ecosystemSocketMeta = new Map<WsWebSocket, { role: string; room: string }>();
+
   const requireStudioRead = (req: express.Request, res: express.Response): boolean => {
     const session = getStudioSessionFromRequest(req);
     if (!session) {
       res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
-      return false;
-    }
-    if (session.role === 'viewer') {
-      res.status(403).json({ error: 'Read-only viewer session cannot access private studio data', code: 'STUDIO_FORBIDDEN' });
       return false;
     }
     return true;
@@ -664,10 +635,6 @@ async function startServer() {
     const csrf = verifyCsrfForMutation(req, session);
     if (!csrf.ok) {
       res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token', code: 'CSRF_INVALID' });
-      return false;
-    }
-    if (session.role === 'viewer') {
-      res.status(403).json({ error: 'Read-only viewer session cannot perform mutations', code: 'STUDIO_FORBIDDEN' });
       return false;
     }
     return true;
@@ -744,49 +711,17 @@ async function startServer() {
     req: express.Request,
     res: express.Response,
     allowedQrTypes: readonly ('stage_worship' | 'stage_speaker')[]
-  ): { scope: 'operator' | 'worship_leader' | 'speaker'; roomSlug: string } | null => {
-    const isMutation = req.method !== 'GET' && req.method !== 'HEAD';
-    const rawRoomHeader = typeof req.headers['x-room-slug'] === 'string' ? req.headers['x-room-slug'] : undefined;
-    const rawRoomQuery = req.query.room !== undefined ? String(req.query.room) : undefined;
-    const rawRoomBody =
-      isMutation && req.body && typeof req.body === 'object' && 'roomSlug' in req.body && req.body.roomSlug !== undefined
-        ? String(req.body.roomSlug)
-        : undefined;
-    const rawRoom = rawRoomQuery !== undefined ? rawRoomQuery : rawRoomHeader !== undefined ? rawRoomHeader : rawRoomBody;
-    const requestedRoomCheck = rawRoom !== undefined ? validateRoomSocketParam(rawRoom) : null;
-    if (requestedRoomCheck && !requestedRoomCheck.ok) {
-      res.status(requestedRoomCheck.code === 'ROOM_NOT_FOUND' ? 404 : 400).json({
-        error: requestedRoomCheck.reason,
-        code: requestedRoomCheck.code,
-      });
-      return null;
-    }
-    const requestedRoomSlug = requestedRoomCheck?.ok ? requestedRoomCheck.slug : MAIN_SANCTUARY_SLUG;
-
+  ): { scope: 'operator' | 'worship_leader' | 'speaker' } | null => {
     const studioSession = getStudioSessionFromRequest(req);
     if (studioSession) {
-      if (studioSession.role === 'viewer') {
-        res.status(403).json({
-          error: 'Read-only viewer session cannot access Stage controls.',
-          code: 'STAGE_FORBIDDEN',
-        });
-        return null;
-      }
-      if (isMutation) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
         const csrf = verifyCsrfForMutation(req, studioSession);
         if (!csrf.ok) {
           res.status(403).json({ error: csrf.reason || 'Invalid or missing CSRF token', code: 'CSRF_INVALID' });
           return null;
         }
-        if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
-          res.status(403).json({
-            error: `Secondary room "${requestedRoomSlug}" cannot mutate Main Sanctuary stage state.`,
-            code: 'STAGE_ROOM_ISOLATED',
-          });
-          return null;
-        }
       }
-      return { scope: 'operator', roomSlug: requestedRoomSlug };
+      return { scope: 'operator' };
     }
     const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || req.query.token || '').trim();
     if (!rawQr) {
@@ -812,34 +747,13 @@ async function startServer() {
       });
       return null;
     }
-    const tokenRoom = check.token.room_slug || MAIN_SANCTUARY_SLUG;
-    if (rawRoom !== undefined && tokenRoom !== requestedRoomSlug) {
-      res.status(403).json({
-        error: 'Stage QR token is scoped to a different room.',
-        code: 'STAGE_QR_ROOM_MISMATCH',
-      });
-      return null;
-    }
-    if (isMutation && (tokenRoom !== MAIN_SANCTUARY_SLUG || requestedRoomSlug !== MAIN_SANCTUARY_SLUG)) {
-      res.status(403).json({
-        error: `Secondary room "${tokenRoom}" cannot mutate Main Sanctuary stage state.`,
-        code: 'STAGE_ROOM_ISOLATED',
-      });
-      return null;
-    }
-    return { scope: check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker', roomSlug: tokenRoom };
+    return { scope: check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker' };
   };
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', 'http://localhost');
     const roleParam = url.searchParams.get('role');
-    const roomCheck = validateRoomSocketParam(url.searchParams.get('room'));
-    if (!roomCheck.ok) {
-      ws.send(JSON.stringify({ type: 'error', code: roomCheck.code, message: roomCheck.reason }));
-      ws.close(roomCheck.code === 'ROOM_NOT_FOUND' ? 4004 : 4000, roomCheck.reason);
-      return;
-    }
-    const roomParam = roomCheck.slug;
+    const roomParam = (url.searchParams.get('room') || 'main-sanctuary').trim().toLowerCase().slice(0, 48) || 'main-sanctuary';
     const rawStudioToken = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
     const studioSession = validateStudioSessionToken(rawStudioToken);
 
@@ -850,7 +764,7 @@ async function startServer() {
 
     if (roleParam === 'projector') {
       role = 'projector';
-      if (studioSession && studioSession.role !== 'viewer') {
+      if (studioSession) {
         subRole = 'operator';
         boundStudioToken = rawStudioToken;
       } else {
@@ -896,35 +810,13 @@ async function startServer() {
           ws.close(check.reason === 'scope_mismatch' ? 4003 : 4001, 'Unauthorized Stage QR');
           return;
         }
-        const tokenRoom = check.token.room_slug || MAIN_SANCTUARY_SLUG;
-        if (tokenRoom !== roomParam) {
-          ws.send(
-            JSON.stringify({
-              type: 'error',
-              code: 'STAGE_QR_ROOM_MISMATCH',
-              message: 'Stage QR token is scoped to a different room',
-            })
-          );
-          ws.close(4003, 'Stage QR room mismatch');
-          return;
-        }
         role = 'stage';
         subRole = check.token.access_type === 'stage_worship' ? 'worship_leader' : 'speaker';
         qrTokenId = check.token.id;
-      } else if (studioSession && studioSession.role !== 'viewer') {
+      } else if (studioSession) {
         role = 'stage';
         subRole = 'operator';
         boundStudioToken = rawStudioToken;
-      } else if (studioSession && studioSession.role === 'viewer') {
-        ws.send(
-          JSON.stringify({
-            type: 'error',
-            code: 'STAGE_FORBIDDEN',
-            message: 'Read-only viewer session cannot access Stage control WebSocket',
-          })
-        );
-        ws.close(4003, 'Forbidden: read-only session');
-        return;
       } else {
         ws.send(
           JSON.stringify({
@@ -937,7 +829,7 @@ async function startServer() {
         return;
       }
     } else {
-      // Never default unauthenticated or read-only viewer sockets to operator!
+      // Never default unauthenticated sockets to operator!
       if (!studioSession) {
         ws.send(
           JSON.stringify({
@@ -949,17 +841,6 @@ async function startServer() {
         ws.close(4001, 'Studio authentication required');
         return;
       }
-      if (studioSession.role === 'viewer') {
-        ws.send(
-          JSON.stringify({
-            type: 'error',
-            code: 'STUDIO_FORBIDDEN',
-            message: 'Read-only viewer session cannot access operator WebSocket',
-          })
-        );
-        ws.close(4003, 'Forbidden: read-only session');
-        return;
-      }
       role = 'operator';
       subRole = 'operator';
       boundStudioToken = rawStudioToken;
@@ -968,14 +849,10 @@ async function startServer() {
     const deviceName = url.searchParams.get('device') || (role === 'remote' ? 'Mobile Phone' : role);
     const meta = registerSocket(ws, role, deviceName, {
       subRole,
-      roomSlug: roomParam,
-      roomSyncMode: roomCheck.syncMode,
       qrTokenId,
       studioSessionToken: boundStudioToken,
     });
-    if (roomParam !== MAIN_SANCTUARY_SLUG && roomCheck.syncMode === 'independent' && roomCheck.state) {
-      ws.send(JSON.stringify({ type: 'room:state', room: roomParam, state: roomCheck.state }));
-    }
+    ecosystemSocketMeta.set(ws, { role, room: roomParam });
 
     const revalidateSocketAuth = (): boolean => {
       if (meta.qrTokenId) {
@@ -1025,6 +902,7 @@ async function startServer() {
 
     ws.on('close', () => {
       if (revalidationInterval) clearInterval(revalidationInterval);
+      ecosystemSocketMeta.delete(ws);
       unregisterSocket(meta);
     });
 
@@ -1077,18 +955,6 @@ async function startServer() {
               type: 'error',
               code: 'WS_FORBIDDEN',
               message: `Forbidden: "${role}${role === 'stage' ? `/${subRole}` : ''}" socket cannot dispatch "${msgType || 'unknown'}"`,
-            })
-          );
-          return;
-        }
-
-        // Room identity is immutable after WS upgrade; secondary room sockets cannot mutate Main Sanctuary state.
-        if (meta.roomSlug !== MAIN_SANCTUARY_SLUG) {
-          ws.send(
-            JSON.stringify({
-              type: 'error',
-              code: 'WS_ROOM_ISOLATED',
-              message: `Forbidden: secondary room socket "${meta.roomSlug}" cannot dispatch Main Sanctuary action "${msgType || 'unknown'}"`,
             })
           );
           return;
@@ -1166,27 +1032,14 @@ async function startServer() {
       process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
       refMode === 'read_only_reference';
     const referenceDbOk = refOk && (!manifestRequired || manifestVerified);
-    const refRequiredForHealth =
-      process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
-      Boolean(process.env.CHURCHLY_REFERENCE_DB_PATH) ||
-      fs.existsSync(getReferenceDbPath());
 
     if (cloudActive) {
-      let hyd = getCloudHydrationState();
-      if (!hyd.hydrated || hyd.status !== 'ready') {
-        hyd = await ensureCloudHydratedWithTheme();
-      }
       const cloudHealth = await getCoalescedCloudHealth();
-      const hydratedReady = hyd.hydrated && hyd.status === 'ready';
-      const ok = cloudHealth.connected && cloudHealth.canonicalComplete && hydratedReady && (!refRequiredForHealth || referenceDbOk);
+      const ok = cloudHealth.connected && cloudHealth.canonicalComplete && referenceDbOk;
       res.status(ok ? 200 : 503).json({
         ok,
         status: ok ? 'ready' : 'degraded',
         authoritativeStore: 'cloud_sql_postgresql',
-        hydrating: hyd.status === 'hydrating',
-        hydrated: hydratedReady,
-        hydrationStatus: hyd.status,
-        hydrationAttemptCount: hyd.attemptCount,
         dbOk: cloudHealth.connected,
         activeDbComplete: cloudHealth.canonicalComplete,
         schemaVersion: cloudHealth.schemaVersion,
@@ -1210,7 +1063,7 @@ async function startServer() {
     }
 
     const activeHealth = evaluateActiveDbHealth();
-    const ok = activeHealth.dbOk && activeHealth.activeDbComplete && (!refRequiredForHealth || referenceDbOk);
+    const ok = activeHealth.dbOk && activeHealth.activeDbComplete && referenceDbOk;
     res.status(ok ? 200 : 503).json({
       ok,
       status: ok ? 'ready' : 'degraded',
@@ -1244,15 +1097,10 @@ async function startServer() {
       process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
       refStatus.mode === 'read_only_reference';
     const referenceDbOk = refStatus.ok && (!manifestRequired || refStatus.checksumVerified);
-    const refRequiredForHealth =
-      process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
-      Boolean(process.env.CHURCHLY_REFERENCE_DB_PATH) ||
-      fs.existsSync(getReferenceDbPath());
-    const hyd = cloudActive ? getCloudHydrationState() : null;
     const cloudHealth = cloudActive ? await evaluateCloudSqlHealth() : null;
     const ok = cloudActive
-      ? Boolean(cloudHealth?.connected && cloudHealth?.canonicalComplete && hyd?.hydrated && hyd?.status === 'ready' && (!refRequiredForHealth || referenceDbOk))
-      : activeHealth.dbOk && activeHealth.activeDbComplete && (!refRequiredForHealth || referenceDbOk);
+      ? Boolean(cloudHealth?.connected && cloudHealth?.canonicalComplete && referenceDbOk)
+      : activeHealth.dbOk && activeHealth.activeDbComplete && referenceDbOk;
     const safeBootProtection = rawBoot
       ? {
           status: rawBoot.status,
@@ -1276,7 +1124,6 @@ async function startServer() {
       status: ok ? 'ready' : 'degraded',
       authoritativeStore: cloudActive ? 'cloud_sql_postgresql' : 'local_sqlite',
       cloudSql: cloudHealth,
-      cloudHydration: hyd,
       state: getState(),
       activeDb: activeHealth,
       bootProtection: safeBootProtection,
@@ -2988,76 +2835,20 @@ async function startServer() {
 
   // --- Presentation Engine API ---
   app.get('/api/presentation/state', (req, res) => {
-    const rawRoom = req.query.room !== undefined ? String(req.query.room) : undefined;
-    const requestedRoomCheck = rawRoom !== undefined ? validateRoomSocketParam(rawRoom) : null;
-    if (requestedRoomCheck && !requestedRoomCheck.ok) {
-      res.status(requestedRoomCheck.code === 'ROOM_NOT_FOUND' ? 404 : 400).json({
-        error: requestedRoomCheck.reason,
-        code: requestedRoomCheck.code,
-      });
-      return;
-    }
-    const requestedRoomSlug = requestedRoomCheck?.ok ? requestedRoomCheck.slug : MAIN_SANCTUARY_SLUG;
-
     if (req.query.role === 'projector') {
-      if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
-        const room = getChurchRoomByExactSlug(requestedRoomSlug);
-        if (!room) {
-          res.status(404).json({ error: 'Room not found', code: 'ROOM_NOT_FOUND' });
-          return;
-        }
-        if (room.sync_mode !== 'mirror_primary') {
-          res.status(403).json({
-            error: 'Room is in independent mode; query /api/rooms/:slug/state instead.',
-            code: 'ROOM_ISOLATED',
-          });
-          return;
-        }
-      }
       res.json(getProjectorSafeState());
       return;
     }
     const studioSession = getStudioSessionFromRequest(req);
     const pairingCode = String(req.headers['x-pairing-code'] || req.query.code || '').trim();
-    if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
-      const room = getChurchRoomByExactSlug(requestedRoomSlug);
-      if (!room) {
-        res.status(404).json({ error: 'Room not found', code: 'ROOM_NOT_FOUND' });
-        return;
-      }
-      if (room.sync_mode !== 'mirror_primary') {
-        res.status(403).json({
-          error: 'Room is in independent mode; query /api/rooms/:slug/state instead.',
-          code: 'ROOM_ISOLATED',
-        });
-        return;
-      }
-    }
-    if (studioSession && studioSession.role !== 'viewer') {
-      const st = getState();
-      res.json(requestedRoomSlug === MAIN_SANCTUARY_SLUG ? st : { ...st, pairingCode: '', connectedRemotes: [] });
-      return;
-    }
-    if (pairingCode && verifyPairingCode(pairingCode)) {
-      if (requestedRoomSlug !== MAIN_SANCTUARY_SLUG) {
-        res.status(403).json({ error: 'Main Sanctuary pairing code is isolated to Main Sanctuary', code: 'ROOM_ISOLATED' });
-        return;
-      }
+    if (studioSession || (pairingCode && verifyPairingCode(pairingCode))) {
       res.json(getState());
       return;
     }
     const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || '').trim();
     if (rawQr) {
       const check = validateQrAccessToken(rawQr, ['stage_worship', 'stage_speaker'], { trackUse: false });
-      if (check.valid && check.token) {
-        const tokenRoom = check.token.room_slug || MAIN_SANCTUARY_SLUG;
-        if (tokenRoom !== requestedRoomSlug) {
-          res.status(403).json({
-            error: 'Stage QR token is scoped to a different room',
-            code: 'STAGE_QR_ROOM_MISMATCH',
-          });
-          return;
-        }
+      if (check.valid) {
         const st = getState();
         res.json({ ...st, pairingCode: '', connectedRemotes: [] });
         return;
@@ -3066,10 +2857,6 @@ async function startServer() {
         error: 'Unauthorized Stage QR token',
         code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
       });
-      return;
-    }
-    if (studioSession && studioSession.role === 'viewer') {
-      res.status(403).json({ error: 'Read-only viewer session cannot access private presentation state', code: 'STUDIO_FORBIDDEN' });
       return;
     }
     res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
@@ -4193,8 +3980,7 @@ async function startServer() {
 
   app.post('/api/agent/v2/plan', async (req, res) => {
     try {
-      const studioSession = getStudioSessionFromRequest(req);
-      const { query, translation, sessionContext, allowOnlineHymnSearch } = req.body || {};
+      const { query, translation, sessionContext, roleKey, allowOnlineHymnSearch } = req.body || {};
       if (!query || !String(query).trim()) {
         res.status(400).json({ error: 'Query is required' });
         return;
@@ -4204,8 +3990,7 @@ async function startServer() {
         query: String(query),
         translation: tr,
         sessionContext: sessionContext && typeof sessionContext === 'object' ? sessionContext : undefined,
-        sessionId: studioSession?.idHash || undefined,
-        roleKey: studioSession?.role,
+        roleKey,
         allowOnlineHymnSearch: Boolean(allowOnlineHymnSearch),
       });
       res.json(plan);
@@ -4216,12 +4001,7 @@ async function startServer() {
 
   app.post('/api/agent/v2/execute', async (req, res) => {
     try {
-      const studioSession = getStudioSessionFromRequest(req);
-      if (!studioSession) {
-        res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
-        return;
-      }
-      const { action, trigger, confirmedDestructive } = req.body || {};
+      const { action, trigger, confirmedDestructive, roleKey } = req.body || {};
       if (!action || !action.id || !action.tool || !action.category) {
         res.status(400).json({ error: 'Valid action object (id, tool, category) is required' });
         return;
@@ -4230,8 +4010,7 @@ async function startServer() {
         action,
         trigger: trigger === 'auto' ? 'auto' : 'manual',
         confirmedDestructive: Boolean(confirmedDestructive),
-        roleKey: studioSession.role,
-        sessionId: studioSession.idHash,
+        roleKey,
       });
       res.status(result.success ? 200 : result.status === 'awaiting_approval' || result.status === 'cancelled' ? 403 : 422).json(result);
     } catch (err: any) {
@@ -4241,12 +4020,7 @@ async function startServer() {
 
   app.post('/api/agent/v2/execute-batch', async (req, res) => {
     try {
-      const studioSession = getStudioSessionFromRequest(req);
-      if (!studioSession) {
-        res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
-        return;
-      }
-      const { actions, trigger, confirmedDestructive } = req.body || {};
+      const { actions, trigger, confirmedDestructive, roleKey } = req.body || {};
       if (!Array.isArray(actions)) {
         res.status(400).json({ error: 'actions array is required' });
         return;
@@ -4255,8 +4029,7 @@ async function startServer() {
         actions,
         trigger: trigger === 'auto' ? 'auto' : 'manual',
         confirmedDestructive: Boolean(confirmedDestructive),
-        roleKey: studioSession.role,
-        sessionId: studioSession.idHash,
+        roleKey,
       });
       res.json(batchRes);
     } catch (err: any) {
@@ -4264,63 +4037,16 @@ async function startServer() {
     }
   });
 
-  app.get('/api/agent/v2/undo-history', (req, res) => {
-    const studioSession = getStudioSessionFromRequest(req);
-    if (!studioSession) {
-      res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
-      return;
-    }
-    if (studioSession.role === 'viewer') {
-      res.status(403).json({ error: 'Read-only viewer role cannot access undo history', code: 'UNDO_FORBIDDEN' });
-      return;
-    }
-    const items = listAgentUndoHistory(studioSession.idHash);
-    res.json({
-      items,
-      latestUndoId: items[0]?.id || null,
-    });
-  });
-
   app.post('/api/agent/v2/undo', (req, res) => {
     try {
-      const studioSession = getStudioSessionFromRequest(req);
-      if (!studioSession) {
-        res.status(401).json({ error: 'Studio session required', code: 'STUDIO_AUTH_REQUIRED' });
-        return;
-      }
-      if (studioSession.role === 'viewer') {
-        res.status(403).json({
-          success: false,
-          code: 'UNDO_FORBIDDEN',
-          status: 'forbidden',
-          error: 'Read-only viewer role cannot undo changes',
-        });
-        return;
-      }
       const undoId = String(req.body?.undoId || '').trim();
       if (!undoId) {
-        res.status(400).json({ success: false, code: 'UNDO_ID_REQUIRED', error: 'undoId is required' });
+        res.status(400).json({ error: 'undoId is required' });
         return;
       }
-      res.json(
-        undoAgentAction(undoId, {
-          sessionId: studioSession.idHash,
-          roleKey: studioSession.role,
-        })
-      );
+      res.json(undoAgentAction(undoId));
     } catch (err: any) {
-      if (err instanceof AgentUndoError) {
-        res.status(err.httpStatus).json({
-          success: false,
-          code: err.code,
-          status: err.status,
-          error: err.message,
-          summaryAr: err.messageAr,
-          summaryEn: err.messageEn,
-        });
-        return;
-      }
-      res.status(500).json({ success: false, code: 'UNDO_FAILED', status: 'failed', error: err?.message || 'Undo failed' });
+      res.status(404).json({ error: err?.message || 'Undo failed' });
     }
   });
 
@@ -4473,36 +4199,31 @@ async function startServer() {
 
   // --- Stage Display API (server-side protected: Studio session OR valid Stage QR token) ---
   app.get('/api/stage/state', (req, res) => {
-    const auth = authorizeLegacyStageEndpoint(req, res, ['stage_worship', 'stage_speaker']);
-    if (!auth) return;
-    if (auth.roomSlug !== MAIN_SANCTUARY_SLUG) {
-      const room = getChurchRoomByExactSlug(auth.roomSlug);
-      if (!room) {
-        res.status(404).json({ error: 'Room not found', code: 'ROOM_NOT_FOUND' });
-        return;
-      }
-      if (room.sync_mode === 'independent') {
-        res.json({
-          room: { slug: room.slug, name: room.name, syncMode: room.sync_mode, outputProfile: room.output_profile },
-          mirroredFromPrimary: false,
-          stageDisplay: null,
-          speakerHandoff: null,
-          currentSlide: room.state.slides[0] || null,
-          nextSlide: room.state.slides[1] || null,
-          currentSlideIndex: 0,
-          totalSlides: room.state.slides.length,
-          activeTitle: room.state.activeTitle,
-          isPresenting: room.state.isPresenting,
-          isBlackScreen: Boolean(room.state.isBlackScreen),
-          isBlankScreen: false,
+    const studioSession = getStudioSessionFromRequest(req);
+    if (!studioSession) {
+      const rawQr = String(req.headers['x-stage-qr-token'] || req.query.qr || req.query.token || '').trim();
+      if (rawQr) {
+        const check = validateQrAccessToken(rawQr, ['stage_worship', 'stage_speaker'], { trackUse: false });
+        if (!check.valid) {
+          res.status(check.reason === 'scope_mismatch' ? 403 : 401).json({
+            error:
+              check.reason === 'scope_mismatch'
+                ? 'Audience QR tokens cannot access private Stage state.'
+                : 'Invalid, expired, or revoked Stage QR link.',
+            code: `STAGE_QR_${String(check.reason || 'INVALID').toUpperCase()}`,
+          });
+          return;
+        }
+      } else {
+        res.status(401).json({
+          error: 'Stage access requires an authorized Studio session or a valid Stage QR link.',
+          code: 'STAGE_AUTH_REQUIRED',
         });
         return;
       }
     }
     const st = getState();
     res.json({
-      roomSlug: auth.roomSlug,
-      mirroredFromPrimary: auth.roomSlug !== MAIN_SANCTUARY_SLUG,
       stageDisplay: st.stageDisplay,
       speakerHandoff: st.speakerHandoff,
       currentSlide: st.slides[st.currentSlideIndex] || null,
@@ -5105,41 +4826,49 @@ async function startServer() {
   registerProductionOsRoutes(app);
   registerRoadmap52Routes(app);
   registerEcosystemRoutes(app, {
-    getConnectedClientsSummary: () => getConnectedSocketsSummary(),
+    getConnectedClientsSummary: () => {
+      const byRole: Record<string, number> = {};
+      const byRoom: Record<string, number> = {};
+      for (const [, info] of ecosystemSocketMeta) {
+        byRole[info.role] = (byRole[info.role] || 0) + 1;
+        byRoom[info.room] = (byRoom[info.room] || 0) + 1;
+      }
+      return { total: ecosystemSocketMeta.size, byRole, byRoom };
+    },
     broadcastRoomState: (slug, payload) => {
-      broadcastRoomIsolatedEvent(slug, 'room:state', payload);
-    },
-    onRoomSyncModeChanged: (slug, syncMode, roomState) => {
-      updateSocketRoomSyncMode(slug, syncMode, roomState);
-    },
-    onRoomDeleted: (slug) => {
-      evictSocketsByRoomSlug(slug, 'Room deleted');
+      const msg = JSON.stringify({ type: 'room:state', room: slug, state: payload });
+      for (const [sock, info] of ecosystemSocketMeta) {
+        if (info.room === slug && sock.readyState === sock.OPEN) {
+          try {
+            sock.send(msg);
+          } catch {
+            // ignore transient closed socket
+          }
+        }
+      }
     },
   });
 
   ensurePhase2Schema();
   registerPhase2Routes(app, {
-    getConnectedClientsSummary: () => getConnectedSocketsSummary(),
+    getConnectedClientsSummary: () => {
+      const byRole: Record<string, number> = {};
+      const byRoom: Record<string, number> = {};
+      for (const [, info] of ecosystemSocketMeta) {
+        byRole[info.role] = (byRole[info.role] || 0) + 1;
+        byRoom[info.room] = (byRoom[info.room] || 0) + 1;
+      }
+      return { total: ecosystemSocketMeta.size, byRole, byRoom };
+    },
   });
   registerPhase3Routes(app);
   checkpointDb();
   const refStatus = getReferenceDbStatus();
-  const explicitStrictRef =
-    process.env.CHURCHLY_STRICT_REFERENCE_DB === '1' ||
-    Boolean(process.env.CHURCHLY_REFERENCE_DB_PATH);
-  const refFileExists = fs.existsSync(refStatus.path);
   if (!refStatus.ok) {
     console.error(`[REFERENCE DB] Validation failed at startup: ${refStatus.error}`);
-    if (
-      process.env.NODE_ENV === 'production' &&
-      process.env.CHURCHLY_USE_REFERENCE_DB !== '0' &&
-      (explicitStrictRef || refFileExists)
-    ) {
+    if (process.env.NODE_ENV === 'production' && process.env.CHURCHLY_USE_REFERENCE_DB !== '0') {
       throw new Error(`Refusing to start in production without a valid immutable reference database: ${refStatus.error}`);
     }
-    console.warn(
-      '[REFERENCE DB] Continuing startup without optional read-only reference DB file; active database fallback is enabled.'
-    );
   } else if (refStatus.mode === 'read_only_reference' && !refStatus.audioFiles.ok) {
     console.error(
       `[REFERENCE AUDIO] Packaged hymn audio verification issues: missing=${refStatus.audioFiles.missing.join(',') || 'none'}, mismatched=${refStatus.audioFiles.mismatched.join(',') || 'none'}`
@@ -5203,17 +4932,6 @@ async function startServer() {
       : 3000;
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Churchly running on http://0.0.0.0:${PORT}`);
-    if (isCloudSqlActive()) {
-      void ensureCloudHydratedWithTheme({ forceRetry: true }).then((hyd) => {
-        if (hyd.hydrated && hyd.status === 'ready') {
-          console.log(`[CloudSQL] Hydrated ${hyd.tablesHydrated} tables (${hyd.rowsHydrated} rows) from PostgreSQL.`);
-        } else {
-          console.error(
-            `[CloudSQL] Startup hydration failed (${hyd.lastSyncError || 'unknown'}); returning 503 fail-closed until Cloud SQL recovers.`
-          );
-        }
-      });
-    }
   });
 
   const gracefulShutdown = () => {

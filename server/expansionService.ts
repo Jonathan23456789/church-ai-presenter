@@ -34,16 +34,10 @@ import type {
   WorshipSet,
 } from '../src/shared/types';
 
-export function getBackupsDir(): string {
-  const override = String(process.env.CHURCHLY_BACKUPS_DIR || '').trim();
-  if (override) {
-    return path.resolve(override);
-  }
-  return path.resolve(process.cwd(), 'data', 'backups');
-}
+const BACKUPS_DIR = path.resolve(process.cwd(), 'data', 'backups');
 
 export function ensureBackupsDir(): void {
-  fs.mkdirSync(getBackupsDir(), { recursive: true });
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
 }
 
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -1197,7 +1191,7 @@ export function createBackupSnapshot(backupType: 'manual' | 'auto' | 'pre_restor
   const jsonText = JSON.stringify(bundle, null, 2);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const filename = `churchly_${backupType}_${stamp}.churchly.json`;
-  const targetPath = path.join(getBackupsDir(), filename);
+  const targetPath = path.join(BACKUPS_DIR, filename);
   fs.writeFileSync(targetPath, jsonText, 'utf8');
   const sizeBytes = fs.statSync(targetPath).size;
 
@@ -1248,9 +1242,8 @@ export function getBackupSnapshotFilePath(filename: string): string | null {
   ensureBackupsDir();
   const clean = path.basename(filename || '');
   if (!clean || clean !== filename) return null;
-  const backupsDir = getBackupsDir();
-  const abs = path.resolve(backupsDir, clean);
-  if (!abs.startsWith(backupsDir + path.sep)) return null;
+  const abs = path.resolve(BACKUPS_DIR, clean);
+  if (!abs.startsWith(BACKUPS_DIR + path.sep)) return null;
   return fs.existsSync(abs) ? abs : null;
 }
 
@@ -1258,9 +1251,8 @@ export function deleteBackupSnapshot(filename: string): boolean {
   ensureBackupsDir();
   const clean = path.basename(filename || '');
   if (!clean || clean !== filename) return false;
-  const backupsDir = getBackupsDir();
-  const abs = path.resolve(backupsDir, clean);
-  if (!abs.startsWith(backupsDir + path.sep)) return false;
+  const abs = path.resolve(BACKUPS_DIR, clean);
+  if (!abs.startsWith(BACKUPS_DIR + path.sep)) return false;
   let removed = false;
   if (fs.existsSync(abs)) {
     fs.unlinkSync(abs);

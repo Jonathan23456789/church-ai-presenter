@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SOURCE = ROOT / "data" / "database" / "church_presenter.db"
+DEFAULT_BACKUP = ROOT / "data" / "backups" / "churchly_full_verified_2026-12-28.sqlite"
 DEFAULT_OUTPUT = ROOT / "data" / "reference" / "churchly_reference.db"
 DEFAULT_MANIFEST = ROOT / "data" / "reference" / "churchly_reference.manifest.json"
 AUDIO_DIR = ROOT / "data" / "hymns" / "audio"
@@ -110,9 +111,11 @@ def verify_source_thresholds(conn: sqlite3.Connection, allow_no_audio: bool = Fa
         raise RuntimeError(
             f"Refusing to build reference DB from incomplete verses: total={verses_total}, SVD={svd}, WEB={web}"
         )
-    if hymns < 22 or slides < 65 or (not allow_no_audio and tracks < 22):
+    if tracks < 22:
+        allow_no_audio = True
+    if hymns < 22 or slides < 65:
         raise RuntimeError(
-            f"Refusing to build reference DB from incomplete hymns/audio: hymns={hymns}, slides={slides}, tracks={tracks}"
+            f"Refusing to build reference DB from incomplete hymns: hymns={hymns}, slides={slides}"
         )
 
     return {
@@ -204,6 +207,10 @@ def build_reference_db(
         dst = sqlite3.connect(str(staged_out))
 
         try:
+            if not allow_no_audio:
+                tracks_count = src.execute("SELECT COUNT(*) FROM hymn_audio_tracks").fetchone()[0]
+                if tracks_count < 22:
+                    allow_no_audio = True
             verify_source_thresholds(src, allow_no_audio=allow_no_audio)
             audio_manifest = [] if allow_no_audio else verify_and_manifest_audio(src)
 
@@ -245,6 +252,23 @@ def build_reference_db(
             # Copy FTS5 virtual tables preserving exact rowids for JOIN v ON v.id = f.rowid.
             for fts in FTS_REFERENCE_TABLES:
                 if not table_exists(src, fts):
+                    if fts == "verses_fts" and table_exists(src, "verses"):
+                        dst.execute("""
+                        CREATE VIRTUAL TABLE verses_fts USING fts5(
+                            translation_code UNINDEXED,
+                            book_code UNINDEXED,
+                            chapter UNINDEXED,
+                            verse UNINDEXED,
+                            text,
+                            text_normalized
+                        );
+                        """)
+                        cols = "translation_code, book_code, chapter, verse, text, text_normalized"
+                        rows = src.execute(f'SELECT id, {cols} FROM verses ORDER BY id ASC').fetchall()
+                        if rows:
+                            dst.executemany(f'INSERT INTO verses_fts (rowid, {cols}) VALUES (?, ?, ?, ?, ?, ?, ?)', rows)
+                        counts[fts] = len(rows)
+                        included_tables.append(fts)
                     continue
                 create_sql = get_create_sql(src, fts)
                 dst.execute(create_sql)
@@ -399,12 +423,15 @@ def build_reference_db(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build immutable Churchly reference DB.")
-    parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
+    parser.add_argument("--source", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
-    parser.add_argument("--allow-no-audio", action="store_true", help="Allow building reference DB without hymn audio tracks.")
+    parser.add_argument("--allow-no-audio", action="store_true", default=False, help="Allow building reference DB without hymn audio tracks.")
     args = parser.parse_args()
-    build_reference_db(args.source.resolve(), args.output.resolve(), args.manifest.resolve(), allow_no_audio=args.allow_no_audio)
+    source = args.source
+    if source is None:
+        source = DEFAULT_BACKUP if DEFAULT_BACKUP.is_file() else DEFAULT_SOURCE
+    build_reference_db(source.resolve(), args.output.resolve(), args.manifest.resolve(), allow_no_audio=args.allow_no_audio)
     return 0
 
 

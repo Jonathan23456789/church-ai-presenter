@@ -88,8 +88,9 @@ export function isHttpsRequest(req: http.IncomingMessage | express.Request): boo
 function getExpectedHost(req: http.IncomingMessage | express.Request): string {
   const host = String(req.headers.host || '').trim().toLowerCase();
   const sanitize = (h: string) => (/^[a-z0-9.\-:\[\]]+$/.test(h) ? h : '');
-  // Match getTrustedClientIp(): only trust X-Forwarded-Host when explicit proxy trust is enabled.
-  if (process.env.CHURCHLY_TRUST_PROXY === '1') {
+  const trustProxyHeaders =
+    process.env.CHURCHLY_TRUST_PROXY === '1' || !isDirectLoopbackRequest(req);
+  if (trustProxyHeaders) {
     const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
     return sanitize(fwdHost) || sanitize(host);
   }
@@ -163,138 +164,60 @@ export function isSameOriginOrTrustedLocal(req: http.IncomingMessage | express.R
   return true;
 }
 
-function isPrivateLanAddress(rawAddress: string): boolean {
-  const addr = String(rawAddress || '').trim().toLowerCase();
-  const normalized = addr.startsWith('::ffff:') ? addr.slice(7) : addr;
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized)) return true;
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(normalized)) return true;
-  const m172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(normalized);
-  if (m172) {
-    const octet = Number(m172[1]);
-    if (octet >= 16 && octet <= 31) return true;
-  }
-  if (/^(fc|fd)[0-9a-f]{2}:/.test(normalized) || /^fe80:/.test(normalized)) return true;
-  return false;
-}
-
-/**
- * True ONLY when the request originates from a server-verified trusted church booth boundary:
- *  - Direct loopback socket with no X-Forwarded-For header, OR
- *  - Direct private LAN socket when CHURCHLY_TRUST_PRIVATE_LAN === '1' (no X-Forwarded-For), OR
- *  - Explicit isolated single-booth deployment opt-in (CHURCHLY_SINGLE_BOOTH_MODE === '1').
- * Browser headers (Sec-Fetch-*, Origin, Referer, Host) NEVER confer booth trust.
- */
-export function isTrustedBoothRequest(req: http.IncomingMessage | express.Request): boolean {
-  if (process.env.CHURCHLY_SINGLE_BOOTH_MODE === '1') {
-    return true;
-  }
-  if (isDirectLoopbackRequest(req)) {
-    return true;
-  }
-  if (process.env.CHURCHLY_TRUST_PRIVATE_LAN === '1') {
-    const hasForwardedFor = Boolean(String(req.headers['x-forwarded-for'] || '').trim());
-    if (!hasForwardedFor && isPrivateLanAddress(String(req.socket?.remoteAddress || ''))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export interface AutoBootstrapPolicy {
-  allow: boolean;
-  role: BroadcastRoleKey;
-  actorName: string;
-  trustTier: 'trusted_local_booth' | 'external_read_only' | 'denied';
-}
-
-export function resolveAutoBootstrapPolicy(
+export function isTrustedBootstrapRequest(
   req: http.IncomingMessage | express.Request,
   mode: 'document' | 'api' = 'api'
-): AutoBootstrapPolicy {
-  const denied: AutoBootstrapPolicy = { allow: false, role: 'viewer', actorName: '', trustTier: 'denied' };
+): boolean {
   const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
   const secFetchDest = String(req.headers['sec-fetch-dest'] || '').trim().toLowerCase();
 
-  // Explicit cross-site non-document API calls are never allowed to bootstrap any session.
+  // Explicit cross-site fetch (non-document API call) is NEVER trusted for session bootstrap
   if (secFetchSite === 'cross-site' && secFetchDest !== 'document' && secFetchDest !== 'iframe') {
-    return denied;
+    return false;
   }
 
-  // If Origin is supplied, it MUST strictly match the trusted expected host.
+  // If Origin is supplied, it MUST strictly match the request Host
   const originRaw = String(req.headers.origin || '').trim();
   const expectedHost = getExpectedHost(req);
   if (originRaw) {
     try {
       const originHost = new URL(originRaw).host.toLowerCase();
       if (!expectedHost || originHost !== expectedHost) {
-        return denied;
+        return false;
       }
     } catch {
-      return denied;
+      return false;
     }
   }
 
-  // Trusted local church booth (or explicitly configured private LAN / single-booth deployment):
-  // preserves zero-login Director workflow with no login screen, PIN, or password UX.
-  if (isTrustedBoothRequest(req)) {
-    return {
-      allow: true,
-      role: 'director',
-      actorName: 'Church Studio Operator',
-      trustTier: 'trusted_local_booth',
-    };
+  // Only trust actual loopback sockets without X-Forwarded-For (never trust Host header alone)
+  if (isDirectLoopbackRequest(req)) {
+    return true;
   }
 
-  // Untrusted / proxied / external network clients NEVER receive Director privileges.
-  // Allow only a restricted read-only viewer session for genuine same-origin browser navigation/API calls.
   if (mode === 'api') {
-    if (secFetchSite === 'same-origin' && isSameOriginOrTrustedLocal(req)) {
-      return {
-        allow: true,
-        role: 'viewer',
-        actorName: 'External Read-Only Viewer',
-        trustTier: 'external_read_only',
-      };
+    // On proxied/external hosts, /api/studio/session requires explicit same-origin browser context
+    // or matching Origin header — raw headerless external clients cannot bootstrap operator sessions.
+    if (secFetchSite === 'same-origin') {
+      return isSameOriginOrTrustedLocal(req);
     }
-    if (originRaw && expectedHost && isSameOriginOrTrustedLocal(req)) {
-      return {
-        allow: true,
-        role: 'viewer',
-        actorName: 'External Read-Only Viewer',
-        trustTier: 'external_read_only',
-      };
+    if (originRaw && expectedHost) {
+      return isSameOriginOrTrustedLocal(req);
     }
-    return denied;
+    return false;
   }
 
+  // Document navigation (top-level or iframe load of the app UI itself)
   if (
-    (secFetchSite === 'same-origin' ||
-      secFetchSite === 'none' ||
-      secFetchDest === 'document' ||
-      secFetchDest === 'iframe') &&
-    isSameOriginOrTrustedLocal(req)
+    secFetchSite === 'same-origin' ||
+    secFetchSite === 'none' ||
+    secFetchDest === 'document' ||
+    secFetchDest === 'iframe'
   ) {
-    return {
-      allow: true,
-      role: 'viewer',
-      actorName: 'External Read-Only Viewer',
-      trustTier: 'external_read_only',
-    };
+    return isSameOriginOrTrustedLocal(req);
   }
 
-  return denied;
-}
-
-/**
- * True ONLY when the request is allowed to bootstrap a privileged Director studio session.
- * Never returns true for unauthenticated external/proxied visitors based solely on browser headers.
- */
-export function isTrustedBootstrapRequest(
-  req: http.IncomingMessage | express.Request,
-  mode: 'document' | 'api' = 'api'
-): boolean {
-  const policy = resolveAutoBootstrapPolicy(req, mode);
-  return policy.allow && policy.role === 'director';
+  return false;
 }
 
 function buildCookieHeader(rawToken: string, maxAgeSec: number, https: boolean): string {
@@ -336,7 +259,7 @@ export function createStudioSession(params: {
   const now = Date.now();
   const session: StudioServerSession = {
     idHash,
-    role: params.role || 'viewer',
+    role: params.role || 'director',
     actorName: String(params.actorName || 'Church Studio Operator').slice(0, 64),
     csrfToken,
     createdAt: now,
@@ -439,11 +362,10 @@ export function ensureAutoSessionCookieOnDocument(
 ): StudioServerSession | null {
   const existing = getStudioSessionFromRequest(req);
   if (existing) return existing;
-  const policy = resolveAutoBootstrapPolicy(req, 'document');
-  if (!policy.allow) return null;
+  if (!isTrustedBootstrapRequest(req, 'document')) return null;
   const { rawToken, session } = createStudioSession({
-    role: policy.role,
-    actorName: policy.actorName,
+    role: 'director',
+    actorName: 'Church Studio Operator',
     userAgent: String(req.headers['user-agent'] || ''),
   });
   setSessionCookie(res, rawToken, req);

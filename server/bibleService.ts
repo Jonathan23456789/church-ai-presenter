@@ -405,7 +405,7 @@ export function getDatabaseStats() {
     const missing = readDb
       .prepare(
         `SELECT COUNT(*) as c FROM books b
-         WHERE NOT EXISTS (SELECT 1 FROM verses v WHERE v.translation_code = ? AND v.book_code = b.code)`
+         WHERE NOT EXISTS (SELECT 1 FROM verses v WHERE v.book_id = b.id AND v.translation_code = ?)`
       )
       .get(t.code) as { c: number };
     missingBooksByTranslation[t.code] = missing.c;

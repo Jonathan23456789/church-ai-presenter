@@ -121,15 +121,12 @@ test('Audit Regression 2: POST /api/database/restore & POST /api/backup/restore 
 
 test('Audit Regression 3: Portable .churchly.json backup round-trip preserves ecosystem tables and legacy v1 compatibility', async () => {
   const prevDbPath = process.env.CHURCHLY_DB_PATH;
-  const prevBackupsDir = process.env.CHURCHLY_BACKUPS_DIR;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'churchly-eco-backup-'));
   const tmpDb = path.join(tmpDir, 'test.db');
-  const tmpBackups = path.join(tmpDir, 'backups');
 
   try {
     closeDb();
     process.env.CHURCHLY_DB_PATH = tmpDb;
-    process.env.CHURCHLY_BACKUPS_DIR = tmpBackups;
     const db = getDb();
     ensureEcosystemSchema();
 
@@ -249,11 +246,6 @@ test('Audit Regression 3: Portable .churchly.json backup round-trip preserves ec
       delete process.env.CHURCHLY_DB_PATH;
     } else {
       process.env.CHURCHLY_DB_PATH = prevDbPath;
-    }
-    if (prevBackupsDir === undefined) {
-      delete process.env.CHURCHLY_BACKUPS_DIR;
-    } else {
-      process.env.CHURCHLY_BACKUPS_DIR = prevBackupsDir;
     }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

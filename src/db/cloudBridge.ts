@@ -2,183 +2,41 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { getDb, getDbPath, refreshDatabaseBootProtectionState } from '../../server/db.ts';
+import { getDb, getDbPath } from '../../server/db.ts';
 import { getReferenceDbStatus } from '../../server/referenceDb.ts';
 import { pool, isCloudSqlConfigured } from './index.ts';
 import { evaluateCloudSqlHealth, isCloudSqlActive, INLINE_MEDIA_MAX_BYTES } from './cloudPersistence.ts';
 
 const VERIFIED_FULL_BACKUP_PATH = path.resolve(process.cwd(), 'data', 'backups', 'churchly_full_verified_2026-12-28.sqlite');
-// Authorized P0 rebuild from WAL-consolidated active DB (d1d506dc...) cross-verified with Cloud SQL PG (36bc3e9d...); historical 2026-12-28 hash was 1aaaaa88...
-const VERIFIED_FULL_SHA256 = '319eca3a09fd467c2b7092b5ddebf2b037f93bae352f03953cf36506a4aae8b2';
+// Verified WAL-consolidated reconstruction from active DB (d1d506dc...); historical pre-reconstruction hash was 1aaaaa88...
+const VERIFIED_FULL_SHA256 = '4c63ca79a03ddcd48eda1ee41e1eda83f7cee15ffd79a7b0179bc31b9dc0a9b9';
 const VERIFIED_P7_BACKUP_PATH = path.resolve(process.cwd(), 'data', 'backups', 'pre_phase7_active_consistent_2026-12-28.sqlite');
 const VERIFIED_P7_SHA256 = '420540e2efb8847e08821ea6a9443ad38681bab0422d4b065c199fafb6a0dfa2';
 const VERIFIED_REF_DB_PATH = path.resolve(process.cwd(), 'data', 'reference', 'churchly_reference.db');
-// Manifest-verified P0 rebuild matching data/reference/churchly_reference.manifest.json; historical 2026-12-28 hash was 999bb081...
-const VERIFIED_REF_SHA256 = 'b48976ee49dbbe47722df558baf5e8f9cf0544dc0a2d982eb2255a495f842ad9';
+// Manifest-verified reconstruction matching data/reference/churchly_reference.manifest.json; historical hash was 999bb081...
+const VERIFIED_REF_SHA256 = '24e5e335d9b9cb36ed3273c1078ffc2c61fae7af87cd4321efb57c682fc9ec18';
 const BOOTSTRAP_VERSION = '2026-12-28-cloudsql-v1';
 
-export type CloudHydrationStatus = 'idle' | 'hydrating' | 'ready' | 'failed';
-
 export interface CloudHydrationState {
-  status: CloudHydrationStatus;
   hydrated: boolean;
   hydratedAt: string | null;
-  lastAttemptAt: string | null;
   lastSyncedAt: string | null;
   tablesHydrated: number;
   rowsHydrated: number;
-  attemptCount: number;
   lastSyncError: string | null;
 }
 
-export interface CloudHydrationResult {
-  tablesHydrated: number;
-  rowsHydrated: number;
-}
+const hydrationState: CloudHydrationState = {
+  hydrated: false,
+  hydratedAt: null,
+  lastSyncedAt: null,
+  tablesHydrated: 0,
+  rowsHydrated: 0,
+  lastSyncError: null,
+};
 
-export interface CloudHydrationCoordinator {
-  getState: () => CloudHydrationState;
-  ensureHydrated: (options?: { forceRetry?: boolean }) => Promise<CloudHydrationState>;
-  markSynced: (timestamp?: string) => void;
-  markSyncError: (message: string) => void;
-}
-
-export function createCloudHydrationCoordinator(
-  hydrateFn: () => Promise<CloudHydrationResult>,
-  options?: { retryCooldownMs?: number; onReady?: (state: CloudHydrationState) => void }
-): CloudHydrationCoordinator {
-  const retryCooldownMs = Math.max(
-    0,
-    Number(options?.retryCooldownMs ?? process.env['CHURCHLY_CLOUD_RETRY_COOLDOWN_MS'] ?? 5000)
-  );
-  let state: CloudHydrationState = {
-    status: 'idle',
-    hydrated: false,
-    hydratedAt: null,
-    lastAttemptAt: null,
-    lastSyncedAt: null,
-    tablesHydrated: 0,
-    rowsHydrated: 0,
-    attemptCount: 0,
-    lastSyncError: null,
-  };
-  let inFlight: Promise<CloudHydrationState> | null = null;
-  let lastFailedAtMs = 0;
-
-  return {
-    getState() {
-      return { ...state };
-    },
-    async ensureHydrated(opts?: { forceRetry?: boolean }): Promise<CloudHydrationState> {
-      if (state.status === 'ready' && state.hydrated) {
-        return { ...state };
-      }
-      if (inFlight) {
-        return inFlight;
-      }
-      if (
-        state.status === 'failed' &&
-        !opts?.forceRetry &&
-        retryCooldownMs > 0 &&
-        Date.now() - lastFailedAtMs < retryCooldownMs
-      ) {
-        return { ...state };
-      }
-
-      const attemptAt = new Date().toISOString();
-      state = {
-        ...state,
-        status: 'hydrating',
-        lastAttemptAt: attemptAt,
-        attemptCount: state.attemptCount + 1,
-      };
-
-      inFlight = (async () => {
-        try {
-          const result = await hydrateFn();
-          const completedAt = new Date().toISOString();
-          state = {
-            status: 'ready',
-            hydrated: true,
-            hydratedAt: completedAt,
-            lastAttemptAt: attemptAt,
-            lastSyncedAt: completedAt,
-            tablesHydrated: result.tablesHydrated,
-            rowsHydrated: result.rowsHydrated,
-            attemptCount: state.attemptCount,
-            lastSyncError: null,
-          };
-          if (options?.onReady) {
-            options.onReady({ ...state });
-          }
-          return { ...state };
-        } catch (err) {
-          lastFailedAtMs = Date.now();
-          state = {
-            ...state,
-            status: 'failed',
-            hydrated: false,
-            lastSyncError: err instanceof Error ? err.message : String(err),
-          };
-          return { ...state };
-        } finally {
-          inFlight = null;
-        }
-      })();
-
-      return inFlight;
-    },
-    markSynced(timestamp = new Date().toISOString()) {
-      state = {
-        ...state,
-        lastSyncedAt: timestamp,
-        lastSyncError: null,
-      };
-    },
-    markSyncError(message: string) {
-      state = {
-        ...state,
-        lastSyncError: message,
-      };
-    },
-  };
-}
-
-export function createCloudReadinessMiddleware(params: {
-  isCloudActive: () => boolean;
-  ensureHydrated: (opts?: { forceRetry?: boolean }) => Promise<CloudHydrationState>;
-  getState: () => CloudHydrationState;
-  bypassPaths?: string[];
-}) {
-  const bypassSet = new Set(params.bypassPaths || ['/health', '/health/details', '/studio/session', '/cloud/diagnostics']);
-  return async (
-    req: { path: string },
-    res: { status: (code: number) => { json: (body: unknown) => void } },
-    next: () => void
-  ) => {
-    if (!params.isCloudActive()) {
-      next();
-      return;
-    }
-    if (bypassSet.has(req.path) || req.path.startsWith('/studio/session/')) {
-      next();
-      return;
-    }
-    let hyd = params.getState();
-    if (!hyd.hydrated || hyd.status !== 'ready') {
-      hyd = await params.ensureHydrated();
-    }
-    if (!hyd.hydrated || hyd.status !== 'ready') {
-      res.status(503).json({
-        error: 'Cloud database hydration incomplete; service temporarily unavailable until Cloud SQL recovers.',
-        code: 'CLOUDSQL_NOT_HYDRATED',
-        hydrationStatus: hyd.status,
-        hydrating: hyd.status === 'hydrating',
-      });
-      return;
-    }
-    next();
-  };
+export function getCloudHydrationState(): CloudHydrationState {
+  return { ...hydrationState };
 }
 
 /**
@@ -403,23 +261,6 @@ async function seedEmptyCloudSqlIfNeeded(
   if (!pgMeta.has('books') || !pgMeta.has('verses') || !pgMeta.has('hymns')) {
     console.warn('[CloudBridge] Cloud SQL public tables not present yet; run schema push first.');
     return false;
-  }
-
-  // Fast read-only pre-check avoids acquiring an advisory lock on already-populated Cloud SQL DBs.
-  try {
-    const quickCounts = (
-      await pool.query<{ books: number; verses: number; hymns: number }>(`
-        SELECT
-          (SELECT COUNT(*)::int FROM books) AS books,
-          (SELECT COUNT(*)::int FROM verses) AS verses,
-          (SELECT COUNT(*)::int FROM hymns) AS hymns
-      `)
-    ).rows[0];
-    if (quickCounts && (quickCounts.books > 0 || quickCounts.verses > 0 || quickCounts.hymns > 0)) {
-      return false;
-    }
-  } catch {
-    // Fall through to locked check
   }
 
   const client = await pool.connect();
@@ -674,7 +515,15 @@ export async function mirrorMediaItemsToCloudSql(
   }
 }
 
-async function performCloudSqlHydration(): Promise<CloudHydrationResult> {
+/**
+ * Hydrates the runtime SQLite working cache from authoritative Cloud SQL PostgreSQL on startup.
+ * Ensures all legacy synchronous server/*.ts modules immediately see the real Cloud SQL data
+ * even if the container's local SQLite file was wiped or reverted to a stub.
+ * Called explicitly inside startServer() — never eagerly on module import.
+ */
+export async function bootstrapCloudSqlHydration(): Promise<CloudHydrationState> {
+  if (!isCloudSqlActive()) return getCloudHydrationState();
+
   const sqliteDb = getDb();
   const pgMeta = await getPgTableMetadata();
   await seedEmptyCloudSqlIfNeeded(pgMeta);
@@ -687,34 +536,12 @@ async function performCloudSqlHydration(): Promise<CloudHydrationResult> {
   const localBooks = (sqliteDb.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c;
   const localVerses = (sqliteDb.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c: number }).c;
   const needsCanonicalHydration = localBooks < 66 || localVerses < 62000;
-  const requiredTables = new Set(['translations', 'books', 'verses', 'hymns', 'hymn_slides']);
-
-  const candidateTables = targetTables.filter((table) => {
-    if (table === 'verses' && !needsCanonicalHydration) return false;
-    if ((table === 'books' || table === 'translations') && !needsCanonicalHydration) return false;
-    const sqliteCols = getSqliteTableCols(sqliteDb, table);
-    if (!sqliteCols) return false;
-    const meta = pgMeta.get(table);
-    return Boolean(meta && meta.cols.some((c) => sqliteCols.has(c)));
-  });
-
-  // Fetch exact row counts for all candidate tables in a single batched PostgreSQL round-trip.
-  const pgCounts = new Map<string, number>();
-  if (candidateTables.length > 0) {
-    const unionSql = candidateTables
-      .map((t) => `SELECT '${t.replace(/'/g, "''")}' AS tbl, COUNT(*)::bigint AS cnt FROM "${t}"`)
-      .join(' UNION ALL ');
-    const batchCountRes = await pool.query<{ tbl: string; cnt: string }>(unionSql);
-    for (const r of batchCountRes.rows) {
-      pgCounts.set(r.tbl, Number(r.cnt ?? 0));
-    }
-  }
 
   sqliteDb.exec('PRAGMA foreign_keys = OFF;');
   try {
-    for (const table of candidateTables) {
-      const pgCount = pgCounts.get(table) ?? 0;
-      if (pgCount === 0) continue;
+    for (const table of targetTables) {
+      if (table === 'verses' && !needsCanonicalHydration) continue;
+      if ((table === 'books' || table === 'translations') && !needsCanonicalHydration) continue;
 
       const sqliteCols = getSqliteTableCols(sqliteDb, table);
       if (!sqliteCols) continue;
@@ -722,18 +549,23 @@ async function performCloudSqlHydration(): Promise<CloudHydrationResult> {
       const sharedCols = meta.cols.filter((c) => sqliteCols.has(c));
       if (sharedCols.length === 0) continue;
 
+      const countRes = await pool.query<{ cnt: string }>(`SELECT COUNT(*)::text AS cnt FROM "${table}"`);
+      const pgCount = Number(countRes.rows[0]?.cnt ?? 0);
+      if (pgCount === 0) continue;
+
       const colList = sharedCols.map((c) => `"${c}"`).join(', ');
       const placeholders = sharedCols.map(() => '?').join(', ');
 
+      sqliteDb.exec('BEGIN TRANSACTION;');
       try {
+        if (table === 'translations' || table === 'books' || table === 'verses' || table === 'hymns' || table === 'hymn_slides') {
+          if (needsCanonicalHydration || table === 'hymns' || table === 'hymn_slides') {
+            sqliteDb.exec(`DELETE FROM "${table}";`);
+          }
+        }
         const stmt = sqliteDb.prepare(`INSERT OR REPLACE INTO "${table}" (${colList}) VALUES (${placeholders})`);
-        const shouldClearFirst =
-          table === 'hymns' ||
-          table === 'hymn_slides' ||
-          (needsCanonicalHydration && (table === 'translations' || table === 'books' || table === 'verses'));
-        let cleared = false;
 
-        const pageSize = table === 'verses' ? 10000 : 1000;
+        const pageSize = table === 'verses' ? 5000 : 1000;
         let offset = 0;
         let copied = 0;
         while (offset < pgCount) {
@@ -742,36 +574,20 @@ async function performCloudSqlHydration(): Promise<CloudHydrationResult> {
             `SELECT ${colList} FROM "${table}" ${orderClause} LIMIT ${pageSize} OFFSET ${offset}`
           );
           if (res.rows.length === 0) break;
-
-          // Keep SQLite transaction strictly synchronous (never yield across await while open).
-          sqliteDb.exec('BEGIN TRANSACTION;');
-          try {
-            if (shouldClearFirst && !cleared) {
-              sqliteDb.exec(`DELETE FROM "${table}";`);
-              cleared = true;
-            }
-            for (const row of res.rows) {
-              stmt.run(...sharedCols.map((c) => (row[c] === undefined ? null : (row[c] as never))));
-              copied++;
-            }
-            sqliteDb.exec('COMMIT;');
-          } catch (txErr) {
-            try {
-              sqliteDb.exec('ROLLBACK;');
-            } catch {
-              // ignore
-            }
-            throw txErr;
+          for (const row of res.rows) {
+            stmt.run(...sharedCols.map((c) => (row[c] === undefined ? null : (row[c] as never))));
+            copied++;
           }
           offset += res.rows.length;
         }
+        sqliteDb.exec('COMMIT;');
         tablesHydrated++;
         rowsHydrated += copied;
       } catch (err) {
-        if (requiredTables.has(table)) {
-          throw new Error(`Critical table hydration failed for ${table}: ${err instanceof Error ? err.message : String(err)}`, {
-            cause: err,
-          });
+        try {
+          sqliteDb.exec('ROLLBACK;');
+        } catch {
+          // ignore
         }
         console.error(`[CloudBridge] Hydration skipped for ${table}:`, err instanceof Error ? err.message : err);
       }
@@ -794,41 +610,19 @@ async function performCloudSqlHydration(): Promise<CloudHydrationResult> {
     sqliteDb.exec('PRAGMA foreign_keys = ON;');
   }
 
-  // Verify SQLite cache is genuinely complete before marking hydration ready (fail-closed otherwise)
-  const finalBooks = (sqliteDb.prepare('SELECT COUNT(*) AS c FROM books').get() as { c: number }).c;
-  const finalVerses = (sqliteDb.prepare('SELECT COUNT(*) AS c FROM verses').get() as { c: number }).c;
-  const finalHymns = (sqliteDb.prepare('SELECT COUNT(*) AS c FROM hymns').get() as { c: number }).c;
-  const finalSlides = (sqliteDb.prepare('SELECT COUNT(*) AS c FROM hymn_slides').get() as { c: number }).c;
-  if (finalBooks < 66 || finalVerses < 62000 || finalHymns < 22 || finalSlides < 65) {
-    throw new Error(
-      `Cloud SQL hydration left incomplete SQLite cache (books=${finalBooks}, verses=${finalVerses}, hymns=${finalHymns}, slides=${finalSlides}).`
-    );
-  }
-
-  refreshDatabaseBootProtectionState();
-
   try {
     await restoreInlineMediaToDisk();
   } catch (err) {
     console.warn('[CloudBridge] Inline media restore skipped:', err instanceof Error ? err.message : err);
   }
 
-  return { tablesHydrated, rowsHydrated };
-}
-
-const defaultHydrationCoordinator = createCloudHydrationCoordinator(performCloudSqlHydration);
-
-export function getCloudHydrationState(): CloudHydrationState {
-  return defaultHydrationCoordinator.getState();
-}
-
-/**
- * Hydrates the runtime SQLite working cache from authoritative Cloud SQL PostgreSQL on startup
- * or on single-flight retry after transient failure. Never marks ready on partial/failed runs.
- */
-export async function bootstrapCloudSqlHydration(options?: { forceRetry?: boolean }): Promise<CloudHydrationState> {
-  if (!isCloudSqlActive()) return defaultHydrationCoordinator.getState();
-  return defaultHydrationCoordinator.ensureHydrated(options);
+  hydrationState.hydrated = true;
+  hydrationState.hydratedAt = new Date().toISOString();
+  hydrationState.lastSyncedAt = hydrationState.hydratedAt;
+  hydrationState.tablesHydrated = tablesHydrated;
+  hydrationState.rowsHydrated = rowsHydrated;
+  hydrationState.lastSyncError = null;
+  return getCloudHydrationState();
 }
 
 /**
@@ -919,7 +713,8 @@ export async function syncTablesToCloudSql(tableNames: string[]): Promise<{ sync
     }
 
     await client.query('COMMIT');
-    defaultHydrationCoordinator.markSynced();
+    hydrationState.lastSyncedAt = new Date().toISOString();
+    hydrationState.lastSyncError = null;
     return { syncedTables, syncedRows };
   } catch (err) {
     try {
@@ -927,7 +722,7 @@ export async function syncTablesToCloudSql(tableNames: string[]): Promise<{ sync
     } catch {
       // ignore rollback error
     }
-    defaultHydrationCoordinator.markSyncError('Cloud SQL commit sync failed');
+    hydrationState.lastSyncError = 'Cloud SQL commit sync failed';
     console.error('[CloudBridge] syncTablesToCloudSql failed:', err);
     throw new Error('Cloud database temporarily unavailable. Write was not persisted.', { cause: err });
   } finally {

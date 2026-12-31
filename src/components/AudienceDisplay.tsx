@@ -28,19 +28,13 @@ interface ActiveAmbientBg {
 
 interface AudienceDisplayProps {
   channel?: 'primary' | 'secondary';
-  roomSlug?: string;
-  onRoomSyncMode?: (syncMode: 'independent' | 'mirror_primary') => void;
 }
 
 /**
  * Pure zero-chrome congregation / projector display component.
  * Never renders navigation, toolbars, buttons, mouse hints, notifications, or loading screens.
  */
-export const AudienceDisplay: React.FC<AudienceDisplayProps> = ({
-  channel = 'primary',
-  roomSlug,
-  onRoomSyncMode,
-}) => {
+export const AudienceDisplay: React.FC<AudienceDisplayProps> = ({ channel = 'primary' }) => {
   const frozenStateRef = useRef<PresentationState | null>(null);
   const [calibration, setCalibration] = useState<DisplayCalibration | null>(null);
   const [ambient, setAmbient] = useState<ActiveAmbientBg | null>(null);
@@ -88,10 +82,7 @@ export const AudienceDisplay: React.FC<AudienceDisplayProps> = ({
     'projector',
     undefined,
     channel === 'secondary' ? 'Secondary Projector' : 'Primary Projector',
-    handleProjectorCommand,
-    undefined,
-    roomSlug,
-    onRoomSyncMode
+    handleProjectorCommand
   );
 
   useEffect(() => {

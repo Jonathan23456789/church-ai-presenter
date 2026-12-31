@@ -326,50 +326,6 @@ export type AgentToolName =
   | 'generate_scripture_slides'
   | 'undo_last_action';
 
-export type AgentToolReversibility = 'read_only' | 'reversible' | 'conditional' | 'irreversible';
-
-export type AgentUndoStatus =
-  | 'available'
-  | 'undone'
-  | 'expired'
-  | 'conflict'
-  | 'forbidden'
-  | 'not_found'
-  | 'unavailable'
-  | 'failed';
-
-export interface AgentUndoStackItem {
-  id: string;
-  actionId: string;
-  tool: AgentToolName;
-  label: string;
-  reversibility: 'reversible' | 'conditional';
-  scopeLabelAr: string;
-  scopeLabelEn: string;
-  residualNoteAr?: string;
-  residualNoteEn?: string;
-  createdAt: string;
-  expiresAt: string;
-}
-
-export interface AgentUndoResult {
-  success: boolean;
-  undoId: string;
-  actionId?: string;
-  tool?: AgentToolName;
-  label: string;
-  status: AgentUndoStatus;
-  code: string;
-  summaryAr: string;
-  summaryEn: string;
-  partialReversal?: boolean;
-  residualNoteAr?: string;
-  residualNoteEn?: string;
-  nextUndoId?: string | null;
-  verifiedPostState: boolean;
-  state: PresentationState;
-}
-
 export interface AgentActionRegistryEntry {
   tool: AgentToolName;
   category: AgentPermissionCategory;
@@ -379,7 +335,6 @@ export interface AgentActionRegistryEntry {
   descriptionEn: string;
   riskLevel: 'safe' | 'moderate' | 'high';
   supportsUndo: boolean;
-  reversibility?: AgentToolReversibility;
   offline: boolean;
   payloadFields: string[];
   operatorCatalogVisible?: boolean;
@@ -428,11 +383,6 @@ export interface AgentAction {
   error?: string;
   undoId?: string;
   reversible?: boolean;
-  undoStatus?: AgentUndoStatus;
-  undoReversibility?: 'reversible' | 'conditional' | 'irreversible';
-  undoExpiresAt?: string;
-  undoScopeLabelAr?: string;
-  undoScopeLabelEn?: string;
   undoUnavailableReasonAr?: string;
   undoUnavailableReasonEn?: string;
   verifiedPostState?: boolean;
@@ -510,11 +460,6 @@ export interface AgentExecutionResult {
   error?: string;
   undoId?: string;
   reversible?: boolean;
-  undoStatus?: AgentUndoStatus;
-  undoReversibility?: 'reversible' | 'conditional' | 'irreversible';
-  undoExpiresAt?: string;
-  undoScopeLabelAr?: string;
-  undoScopeLabelEn?: string;
   undoUnavailableReasonAr?: string;
   undoUnavailableReasonEn?: string;
   verifiedPostState?: boolean;

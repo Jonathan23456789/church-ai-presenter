@@ -9,9 +9,9 @@ import AdmZip from 'adm-zip';
 const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data', 'database', 'church_presenter.db');
 const PACKAGE_ZIP_PATH = path.resolve(process.cwd(), 'dist-package', 'church-ai-presenter.zip');
 
-// Authorized P0 rebuild from WAL-consolidated active DB (d1d506dc...) verified against Cloud SQL PostgreSQL (36bc3e9d...); historical 2026-12-28 hash was 1aaaaa88...
+// Verified WAL-consolidated reconstruction from active DB (d1d506dc...); historical pre-reconstruction hash was 1aaaaa88...
 const PREFERRED_VERIFIED_BACKUP_SHA256 =
-  '319eca3a09fd467c2b7092b5ddebf2b037f93bae352f03953cf36506a4aae8b2';
+  '4c63ca79a03ddcd48eda1ee41e1eda83f7cee15ffd79a7b0179bc31b9dc0a9b9';
 
 export interface DatabaseBootProtectionState {
   status: 'HEALTHY' | 'SAFE_RECOVERY_INCOMPLETE_DB';
@@ -3103,14 +3103,6 @@ export function getDb(): DatabaseSync {
 
 export function getDbPath(): string {
   return getResolvedDbPath();
-}
-
-export function refreshDatabaseBootProtectionState(): DatabaseBootProtectionState | null {
-  if (!dbInstance || !activeDbPath) {
-    return bootProtectionState ? { ...bootProtectionState } : null;
-  }
-  bootProtectionState = evaluateBootProtection(dbInstance, activeDbPath, null, null);
-  return { ...bootProtectionState };
 }
 
 export function reopenDb(): DatabaseSync {

@@ -214,21 +214,10 @@ export interface SocketMeta {
   ws: WebSocket;
   role: 'operator' | 'projector' | 'remote' | 'stage' | 'audience';
   subRole?: 'operator' | 'worship_leader' | 'speaker' | 'audience';
-  roomSlug: string;
-  roomSyncMode: 'mirror_primary' | 'independent';
   qrTokenId?: string;
   studioSessionToken?: string;
   remoteId?: string;
   deviceName?: string;
-}
-
-const MAIN_SANCTUARY_ROOM_SLUG = 'main-sanctuary';
-
-function isPrimaryBroadcastRecipient(client: SocketMeta, targetRoomSlug?: string): boolean {
-  if (targetRoomSlug) {
-    return client.roomSlug === targetRoomSlug;
-  }
-  return client.roomSlug === MAIN_SANCTUARY_ROOM_SLUG || client.roomSyncMode === 'mirror_primary';
 }
 
 const sockets = new Set<SocketMeta>();
@@ -456,10 +445,10 @@ export function broadcastState() {
     },
   });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && isPrimaryBroadcastRecipient(client)) {
+    if (client.ws.readyState === 1) {
       if (client.role === 'projector' || client.role === 'audience') {
         client.ws.send(projectorPayload);
-      } else if (client.role === 'stage' && (client.subRole !== 'operator' || client.roomSlug !== MAIN_SANCTUARY_ROOM_SLUG)) {
+      } else if (client.role === 'stage' && client.subRole !== 'operator') {
         client.ws.send(stagePayload);
       } else {
         client.ws.send(fullPayload);
@@ -470,12 +459,11 @@ export function broadcastState() {
 
 export function broadcastProjectorCommand(
   command: 'fullscreen' | 'exit_fullscreen' | 'close',
-  payload?: unknown,
-  options?: { roomSlug?: string }
+  payload?: unknown
 ) {
   const msg = JSON.stringify({ type: 'projector:command', command, payload });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'projector' && isPrimaryBroadcastRecipient(client, options?.roomSlug)) {
+    if (client.ws.readyState === 1 && client.role === 'projector') {
       client.ws.send(msg);
     }
   }
@@ -499,17 +487,12 @@ export function clearProjectorQrOverlay(): PresentationState {
 export function broadcastScopedEvent(
   eventType: string,
   payload: unknown,
-  allowedRoles: Array<'operator' | 'projector' | 'remote' | 'stage' | 'audience'>,
-  options?: { roomSlug?: string }
+  allowedRoles: Array<'operator' | 'projector' | 'remote' | 'stage' | 'audience'>
 ) {
   const msg = JSON.stringify({ type: eventType, payload, timestamp: new Date().toISOString() });
   const roleSet = new Set(allowedRoles);
   for (const client of sockets) {
-    if (
-      client.ws.readyState === 1 &&
-      roleSet.has(client.role as 'operator' | 'projector' | 'remote' | 'stage' | 'audience') &&
-      isPrimaryBroadcastRecipient(client, options?.roomSlug)
-    ) {
+    if (client.ws.readyState === 1 && roleSet.has(client.role as 'operator' | 'projector' | 'remote' | 'stage' | 'audience')) {
       try {
         client.ws.send(msg);
       } catch {
@@ -522,7 +505,7 @@ export function broadcastScopedEvent(
 export function broadcastSearchProviderStatus(provider: ProviderStatusInfo) {
   const payload = JSON.stringify({ type: 'search:status', provider });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'operator' && isPrimaryBroadcastRecipient(client)) {
+    if (client.ws.readyState === 1 && client.role === 'operator') {
       client.ws.send(payload);
     }
   }
@@ -531,7 +514,7 @@ export function broadcastSearchProviderStatus(provider: ProviderStatusInfo) {
 export function broadcastSearchComplete(response: UniversalSearchResponse) {
   const payload = JSON.stringify({ type: 'search:complete', response });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'operator' && isPrimaryBroadcastRecipient(client)) {
+    if (client.ws.readyState === 1 && client.role === 'operator') {
       client.ws.send(payload);
     }
   }
@@ -540,111 +523,19 @@ export function broadcastSearchComplete(response: UniversalSearchResponse) {
 export function broadcastAiStatus(aiStatus: AiRequestStatus) {
   const payload = JSON.stringify({ type: 'ai:status', aiStatus });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.role === 'operator' && isPrimaryBroadcastRecipient(client)) {
+    if (client.ws.readyState === 1 && client.role === 'operator') {
       client.ws.send(payload);
     }
   }
 }
 
-export function broadcastVisualSync(
-  data: { ambientBackground?: unknown; calibration?: unknown; subtitleSettings?: unknown },
-  options?: { roomSlug?: string }
-) {
+export function broadcastVisualSync(data: { ambientBackground?: unknown; calibration?: unknown; subtitleSettings?: unknown }) {
   const payload = JSON.stringify({ type: 'visual:sync', ...data });
   for (const client of sockets) {
-    if (client.ws.readyState === 1 && isPrimaryBroadcastRecipient(client, options?.roomSlug)) {
+    if (client.ws.readyState === 1) {
       client.ws.send(payload);
     }
   }
-}
-
-export function broadcastRoomIsolatedEvent(roomSlug: string, eventType: string, payload: unknown): number {
-  const msg = JSON.stringify({ type: eventType, room: roomSlug, state: payload });
-  let sent = 0;
-  for (const client of sockets) {
-    if (client.ws.readyState === 1 && client.roomSlug === roomSlug) {
-      try {
-        client.ws.send(msg);
-        sent += 1;
-      } catch {
-        // ignore transient closed socket
-      }
-    }
-  }
-  return sent;
-}
-
-export function getConnectedSocketsSummary(): {
-  total: number;
-  byRole: Record<string, number>;
-  byRoom: Record<string, number>;
-} {
-  const byRole: Record<string, number> = {};
-  const byRoom: Record<string, number> = {};
-  for (const client of sockets) {
-    byRole[client.role] = (byRole[client.role] || 0) + 1;
-    byRoom[client.roomSlug] = (byRoom[client.roomSlug] || 0) + 1;
-  }
-  return { total: sockets.size, byRole, byRoom };
-}
-
-export function updateSocketRoomSyncMode(
-  roomSlug: string,
-  syncMode: 'mirror_primary' | 'independent',
-  independentRoomState?: unknown
-): number {
-  let updated = 0;
-  for (const client of sockets) {
-    if (client.roomSlug === roomSlug && client.roomSlug !== MAIN_SANCTUARY_ROOM_SLUG) {
-      const prevMode = client.roomSyncMode;
-      client.roomSyncMode = syncMode;
-      updated += 1;
-      if (client.ws.readyState === 1) {
-        try {
-          const modePayload: Record<string, unknown> = {
-            type: 'room:sync_mode',
-            room: roomSlug,
-            syncMode,
-          };
-          if (syncMode === 'independent' && independentRoomState !== undefined) {
-            modePayload.state = independentRoomState;
-          }
-          client.ws.send(JSON.stringify(modePayload));
-          if (prevMode !== 'mirror_primary' && syncMode === 'mirror_primary') {
-            const syncPayload =
-              client.role === 'projector' || client.role === 'audience'
-                ? getProjectorSafeState()
-                : client.role === 'stage'
-                ? { ...getState(), pairingCode: '', connectedRemotes: [] }
-                : getState();
-            client.ws.send(JSON.stringify({ type: 'state:sync', state: syncPayload }));
-          }
-        } catch {
-          // ignore transient closed socket
-        }
-      }
-    }
-  }
-  return updated;
-}
-
-export function evictSocketsByRoomSlug(roomSlug: string, reason = 'Room deleted'): number {
-  if (!roomSlug || roomSlug === MAIN_SANCTUARY_ROOM_SLUG) return 0;
-  let closed = 0;
-  for (const client of sockets) {
-    if (client.roomSlug === roomSlug) {
-      closed += 1;
-      try {
-        if (client.ws.readyState === 1) {
-          client.ws.send(JSON.stringify({ type: 'error', code: 'ROOM_NOT_FOUND', message: reason }));
-        }
-        client.ws.close(4004, reason);
-      } catch {
-        // ignore closed socket error
-      }
-    }
-  }
-  return closed;
 }
 
 export function setLastUniversalSearch(response: UniversalSearchResponse) {
@@ -670,25 +561,14 @@ export function registerSocket(
   deviceName?: string,
   authMeta?: {
     subRole?: 'operator' | 'worship_leader' | 'speaker' | 'audience';
-    roomSlug?: string;
-    roomSyncMode?: 'mirror_primary' | 'independent';
     qrTokenId?: string;
     studioSessionToken?: string;
   }
 ): SocketMeta {
-  const roomSlug = authMeta?.roomSlug || MAIN_SANCTUARY_ROOM_SLUG;
-  const roomSyncMode =
-    roomSlug === MAIN_SANCTUARY_ROOM_SLUG
-      ? 'mirror_primary'
-      : authMeta?.roomSyncMode === 'mirror_primary'
-      ? 'mirror_primary'
-      : 'independent';
   const meta: SocketMeta = {
     ws,
     role,
     subRole: authMeta?.subRole,
-    roomSlug,
-    roomSyncMode,
     qrTokenId: authMeta?.qrTokenId,
     studioSessionToken: authMeta?.studioSessionToken,
     remoteId: role === 'remote' ? crypto.randomUUID().slice(0, 8) : undefined,
@@ -697,24 +577,20 @@ export function registerSocket(
       (role === 'stage' ? 'Stage Display' : role === 'audience' ? 'Connect Audience' : 'Mobile Remote'),
   };
   sockets.add(meta);
-  if (isPrimaryBroadcastRecipient(meta)) {
-    const initialState =
-      role === 'projector' || role === 'audience'
-        ? getProjectorSafeState()
-        : role === 'stage' && (authMeta?.subRole !== 'operator' || roomSlug !== MAIN_SANCTUARY_ROOM_SLUG)
-        ? { ...getState(), pairingCode: '', connectedRemotes: [] }
-        : getState();
-    ws.send(JSON.stringify({ type: 'state:sync', state: initialState }));
-    broadcastState();
-  }
+  const initialState =
+    role === 'projector' || role === 'audience'
+      ? getProjectorSafeState()
+      : role === 'stage' && authMeta?.subRole !== 'operator'
+      ? { ...getState(), pairingCode: '', connectedRemotes: [] }
+      : getState();
+  ws.send(JSON.stringify({ type: 'state:sync', state: initialState }));
+  broadcastState();
   return meta;
 }
 
 export function unregisterSocket(meta: SocketMeta) {
   sockets.delete(meta);
-  if (isPrimaryBroadcastRecipient(meta)) {
-    broadcastState();
-  }
+  broadcastState();
 }
 
 export function evictSocketsByQrTokenId(tokenId: string, reason = 'QR token revoked or rotated'): number {
@@ -3091,204 +2967,6 @@ export function getLocalUILang(): UILanguage {
   return getSetting('ui_language', 'ar') === 'en' ? 'en' : 'ar';
 }
 
-export interface PresentationSnapshotFields {
-  slides: PresentationState['slides'];
-  currentSlideIndex: number;
-  activeTitle: string;
-  activeItemType: PresentationState['activeItemType'];
-  activeHymnId?: number;
-  activeMediaId?: number;
-  activeBibleContext?: PresentationState['activeBibleContext'];
-  isPresenting: boolean;
-  isBlackScreen: boolean;
-  isBlankScreen: boolean;
-  isFrozen: boolean;
-  preview: PresentationState['preview'];
-  servicePlaylist: PresentationState['servicePlaylist'];
-  theme: PresentationState['theme'];
-  videoControl: PresentationState['videoControl'];
-  stageDisplay?: PresentationState['stageDisplay'];
-}
-
-export type PresentationSnapshotKey = keyof PresentationSnapshotFields;
-
-function canonicalizeSnapshotValue(value: unknown): string {
-  if (value === undefined) return 'undefined';
-  if (value === null) return 'null';
-  if (typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalizeSnapshotValue(item)).join(',')}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => a.localeCompare(b));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalizeSnapshotValue(v)}`).join(',')}}`;
-}
-
-function cloneSnapshotField<K extends PresentationSnapshotKey>(
-  key: K,
-  source: PresentationState | PresentationSnapshotFields
-): PresentationSnapshotFields[K] {
-  const raw = source[key];
-  if (raw === undefined) return undefined as PresentationSnapshotFields[K];
-  if (raw === null) return null as PresentationSnapshotFields[K];
-  if (typeof raw === 'object') {
-    return JSON.parse(JSON.stringify(raw)) as PresentationSnapshotFields[K];
-  }
-  return raw as PresentationSnapshotFields[K];
-}
-
-export function capturePresentationSnapshot(
-  keys?: PresentationSnapshotKey[]
-): Partial<PresentationSnapshotFields> {
-  const targetKeys: PresentationSnapshotKey[] =
-    keys && keys.length > 0
-      ? keys
-      : [
-          'slides',
-          'currentSlideIndex',
-          'activeTitle',
-          'activeItemType',
-          'activeHymnId',
-          'activeMediaId',
-          'activeBibleContext',
-          'isPresenting',
-          'isBlackScreen',
-          'isBlankScreen',
-          'isFrozen',
-          'preview',
-          'servicePlaylist',
-          'theme',
-          'videoControl',
-          'stageDisplay',
-        ];
-  const out: Partial<PresentationSnapshotFields> = {};
-  for (const key of targetKeys) {
-    (out as Record<string, unknown>)[key] = cloneSnapshotField(key, state);
-  }
-  return out;
-}
-
-export function findPresentationSnapshotConflicts(
-  keys: PresentationSnapshotKey[],
-  expectedAfter: Partial<PresentationSnapshotFields>
-): PresentationSnapshotKey[] {
-  const conflicts: PresentationSnapshotKey[] = [];
-  for (const key of keys) {
-    if (!(key in expectedAfter)) continue;
-    const expectedFp = canonicalizeSnapshotValue(expectedAfter[key]);
-    const currentFp = canonicalizeSnapshotValue(state[key]);
-    if (expectedFp !== currentFp) {
-      conflicts.push(key);
-    }
-  }
-  return conflicts;
-}
-
-function applyPresentationSnapshotField<K extends PresentationSnapshotKey>(
-  key: K,
-  value: PresentationSnapshotFields[K]
-): void {
-  switch (key) {
-    case 'slides':
-      state.slides = Array.isArray(value) ? JSON.parse(JSON.stringify(value)) : [];
-      break;
-    case 'currentSlideIndex': {
-      const idx = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-      state.currentSlideIndex = Math.max(0, Math.min(Math.max(0, state.slides.length - 1), idx));
-      break;
-    }
-    case 'activeTitle':
-      state.activeTitle = typeof value === 'string' && value ? value : 'Churchly';
-      break;
-    case 'activeItemType':
-      state.activeItemType = (value as PresentationState['activeItemType']) || 'custom';
-      break;
-    case 'activeHymnId':
-      state.activeHymnId = typeof value === 'number' ? value : undefined;
-      break;
-    case 'activeMediaId':
-      state.activeMediaId = typeof value === 'number' ? value : undefined;
-      break;
-    case 'activeBibleContext':
-      state.activeBibleContext = value ? JSON.parse(JSON.stringify(value)) : undefined;
-      break;
-    case 'isPresenting':
-      state.isPresenting = Boolean(value);
-      break;
-    case 'isBlackScreen':
-      state.isBlackScreen = Boolean(value);
-      break;
-    case 'isBlankScreen':
-      state.isBlankScreen = Boolean(value);
-      break;
-    case 'isFrozen':
-      state.isFrozen = Boolean(value);
-      break;
-    case 'preview':
-      state.preview = value ? JSON.parse(JSON.stringify(value)) : null;
-      break;
-    case 'servicePlaylist':
-      state.servicePlaylist = Array.isArray(value) ? JSON.parse(JSON.stringify(value)) : [];
-      persistPlaylistCues(state.servicePlaylist);
-      break;
-    case 'theme':
-      if (value && typeof value === 'object') {
-        state.theme = { ...state.theme, ...(value as PresentationState['theme']) };
-        persistTheme(state.theme);
-      }
-      break;
-    case 'videoControl':
-      if (value && typeof value === 'object') {
-        state.videoControl = { ...(value as PresentationState['videoControl']) };
-      }
-      break;
-    case 'stageDisplay':
-      state.stageDisplay = value ? JSON.parse(JSON.stringify(value)) : undefined;
-      break;
-  }
-}
-
-export function restoreScopedPresentationSnapshot(params: {
-  keys: PresentationSnapshotKey[];
-  before: Partial<PresentationSnapshotFields>;
-  expectedAfter?: Partial<PresentationSnapshotFields>;
-}):
-  | { ok: true; state: PresentationState; restoredKeys: PresentationSnapshotKey[] }
-  | { ok: false; conflictFields: PresentationSnapshotKey[]; verificationFailed?: boolean } {
-  const keys = Array.from(new Set(params.keys));
-  if (params.expectedAfter) {
-    const conflictFields = findPresentationSnapshotConflicts(keys, params.expectedAfter);
-    if (conflictFields.length > 0) {
-      return { ok: false, conflictFields };
-    }
-  }
-
-  for (const key of keys) {
-    if (key in params.before) {
-      applyPresentationSnapshotField(
-        key,
-        params.before[key] as PresentationSnapshotFields[typeof key]
-      );
-    }
-  }
-
-  // Clamp index after both slides and currentSlideIndex are applied
-  if (keys.includes('slides') && !keys.includes('currentSlideIndex')) {
-    state.currentSlideIndex = Math.max(
-      0,
-      Math.min(Math.max(0, state.slides.length - 1), state.currentSlideIndex)
-    );
-  }
-
-  const mismatchFields = findPresentationSnapshotConflicts(keys, params.before);
-  broadcastState();
-  if (mismatchFields.length > 0) {
-    return { ok: false, conflictFields: mismatchFields, verificationFailed: true };
-  }
-  return { ok: true, state: getState(), restoredKeys: keys };
-}
-
 export function restoreFullSnapshot(snapshot: {
   slides: PresentationState['slides'];
   currentSlideIndex: number;
@@ -3305,7 +2983,6 @@ export function restoreFullSnapshot(snapshot: {
   servicePlaylist: PresentationState['servicePlaylist'];
   theme: PresentationState['theme'];
   videoControl: PresentationState['videoControl'];
-  stageDisplay?: PresentationState['stageDisplay'];
 }): PresentationState {
   state.slides = [...(snapshot.slides || [])];
   state.currentSlideIndex = Math.max(0, Math.min(Math.max(0, state.slides.length - 1), snapshot.currentSlideIndex || 0));
@@ -3328,11 +3005,6 @@ export function restoreFullSnapshot(snapshot: {
   }
   if (snapshot.videoControl) {
     state.videoControl = { ...snapshot.videoControl };
-  }
-  if ('stageDisplay' in snapshot) {
-    state.stageDisplay = snapshot.stageDisplay
-      ? JSON.parse(JSON.stringify(snapshot.stageDisplay))
-      : undefined;
   }
   persistPlaylistCues(state.servicePlaylist);
   broadcastState();

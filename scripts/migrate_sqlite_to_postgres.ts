@@ -7,13 +7,13 @@ import { Pool } from 'pg';
 import 'dotenv/config';
 
 const FULL_BACKUP_PATH = path.resolve('data/backups/churchly_full_verified_2026-12-28.sqlite');
-const EXPECTED_FULL_SHA256 = '319eca3a09fd467c2b7092b5ddebf2b037f93bae352f03953cf36506a4aae8b2';
+const EXPECTED_FULL_SHA256 = '1aaaaa88de1b6bc93ea3c5caf056530be0070e85b01a46d3739d469495928871';
 
 const P7_BACKUP_PATH = path.resolve('data/backups/pre_phase7_active_consistent_2026-12-28.sqlite');
 const EXPECTED_P7_SHA256 = '420540e2efb8847e08821ea6a9443ad38681bab0422d4b065c199fafb6a0dfa2';
 
 const REFERENCE_DB_PATH = path.resolve('data/reference/churchly_reference.db');
-const EXPECTED_REF_SHA256 = 'b48976ee49dbbe47722df558baf5e8f9cf0544dc0a2d982eb2255a495f842ad9';
+const EXPECTED_REF_SHA256 = '999bb081d82012c1a233ba903a658af5c106fb54b524a8ea6a33bc249c0f3fbe';
 
 const MIGRATION_VERSION = '2026-12-28-cloudsql-v1';
 

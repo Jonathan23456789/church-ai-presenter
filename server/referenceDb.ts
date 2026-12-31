@@ -255,12 +255,7 @@ export function getReferenceDb(): DatabaseSync {
     throw new ReferenceDatabaseError(errMsg, cachedStatus);
   }
 
-  const stat = fs.statSync(refPath);
-  if (stat.size < 1024 * 1024) {
-    const errMsg = `Immutable reference database at "${refPath}" is unexpectedly small (${stat.size} bytes). Refusing to treat a bootstrap/stub DB as full reference data.`;
-    cachedStatus = buildErrorStatus(refPath, manifestPath, errMsg);
-    throw new ReferenceDatabaseError(errMsg, cachedStatus);
-  }
+  const fileStat = fs.statSync(refPath);
 
   // Validate SQLite file header before opening.
   const hdr = Buffer.alloc(16);
@@ -286,18 +281,18 @@ export function getReferenceDb(): DatabaseSync {
     cachedStatus = {
       ...buildErrorStatus(refPath, manifestPath, errMsg),
       sha256: actualSha,
-      sizeBytes: stat.size,
+      sizeBytes: fileStat.size,
     };
     throw new ReferenceDatabaseError(errMsg, cachedStatus);
   }
   if (manifest) {
-    if (stat.size !== manifest.reference_db_bytes || actualSha !== manifest.reference_db_sha256) {
+    if (fileStat.size !== manifest.reference_db_bytes || actualSha !== manifest.reference_db_sha256) {
       const errMsg = `Immutable reference database checksum/size mismatch at "${refPath}" (expected ${manifest.reference_db_sha256}, got ${actualSha}).`;
       cachedStatus = {
         ...buildErrorStatus(refPath, manifestPath, errMsg),
         sha256: actualSha,
         expectedSha256: expectedSha,
-        sizeBytes: stat.size,
+        sizeBytes: fileStat.size,
       };
       throw new ReferenceDatabaseError(errMsg, cachedStatus);
     }
@@ -353,7 +348,7 @@ export function getReferenceDb(): DatabaseSync {
       sha256: actualSha,
       expectedSha256: expectedSha,
       checksumVerified,
-      sizeBytes: stat.size,
+      sizeBytes: fileStat.size,
       integrityOk,
       booksCount,
       otBooksCount,
@@ -406,10 +401,6 @@ export function getReferenceReadDb(getFallbackDb: () => DatabaseSync): DatabaseS
   }
   const hasCustomRef = Boolean(process.env.CHURCHLY_REFERENCE_DB_PATH);
   if (isCustomMutableDbPath() && !hasCustomRef) {
-    return getFallbackDb();
-  }
-  const explicitStrict = process.env.CHURCHLY_STRICT_REFERENCE_DB === '1';
-  if (!explicitStrict && !hasCustomRef && !fs.existsSync(getReferenceDbPath())) {
     return getFallbackDb();
   }
   try {

@@ -2,38 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ensureStudioServerSession } from '../utils/studioApi';
 import type {
   AiRequestStatus,
-  PresentationSlide,
   PresentationState,
   ProviderStatusInfo,
   UniversalSearchResponse,
 } from '../shared/types';
-
-export const MAIN_SANCTUARY_SLUG = 'main-sanctuary';
-export const ROOM_SLUG_REGEX =
-  /^[a-z0-9\u0600-\u06ff](?:[a-z0-9\u0600-\u06ff-]{0,46}[a-z0-9\u0600-\u06ff])?$/;
-
-export interface IsolatedRoomInfo {
-  slug: string;
-  name: string;
-  syncMode: 'independent' | 'mirror_primary';
-  outputProfile: string;
-}
-
-export interface IsolatedRoomState {
-  slides: PresentationSlide[];
-  activeTitle: string;
-  isPresenting: boolean;
-  isBlackScreen?: boolean;
-  updatedAt?: string;
-}
-
-export type RoomConnectionStatus =
-  | 'idle'
-  | 'loading'
-  | 'ready'
-  | 'not_found'
-  | 'invalid'
-  | 'offline';
 
 const BROADCAST_CHANNEL_NAME = 'church-presenter-live';
 
@@ -232,14 +204,8 @@ export function requestProjectorFullscreen(
 export function openStageWindow(options?: {
   display?: DetectedDisplayInfo | null;
   mode?: 'speaker' | 'musician';
-  roomSlug?: string;
 }): Window | null {
-  const qs = new URLSearchParams();
-  if (options?.mode === 'musician') qs.set('mode', 'musician');
-  if (options?.roomSlug && options.roomSlug !== MAIN_SANCTUARY_SLUG) {
-    qs.set('room', options.roomSlug);
-  }
-  const targetPath = qs.toString() ? `/stage?${qs.toString()}` : '/stage';
+  const targetPath = options?.mode === 'musician' ? '/stage?mode=musician' : '/stage';
   const existing = projectorWindows.stage;
   if (existing && !existing.closed) {
     try {
@@ -281,28 +247,9 @@ export function usePresentationSync(
   pairingCode?: string,
   deviceName?: string,
   onProjectorCommand?: (cmd: ProjectorRemoteCommand['command']) => void,
-  qrToken?: string,
-  roomSlug?: string,
-  onRoomSyncMode?: (syncMode: 'independent' | 'mirror_primary') => void
+  qrToken?: string
 ) {
-  const hasExplicitRoom = roomSlug !== undefined;
-  const isPrimaryRoom = !hasExplicitRoom || roomSlug === MAIN_SANCTUARY_SLUG;
-  const isMalformedRoom =
-    hasExplicitRoom &&
-    !isPrimaryRoom &&
-    (roomSlug.length === 0 ||
-      roomSlug.length > 48 ||
-      roomSlug !== roomSlug.trim() ||
-      roomSlug !== roomSlug.toLowerCase() ||
-      !ROOM_SLUG_REGEX.test(roomSlug));
-  const isSecondaryRoom = hasExplicitRoom && !isPrimaryRoom && !isMalformedRoom;
-
   const [state, setState] = useState<PresentationState | null>(null);
-  const [roomState, setRoomState] = useState<IsolatedRoomState | null>(null);
-  const [roomInfo, setRoomInfo] = useState<IsolatedRoomInfo | null>(null);
-  const [roomStatus, setRoomStatus] = useState<RoomConnectionStatus>(() =>
-    isMalformedRoom ? 'invalid' : isSecondaryRoom ? 'loading' : 'idle'
-  );
   const [connected, setConnected] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [providerStatuses, setProviderStatuses] = useState<Record<string, ProviderStatusInfo>>({});
@@ -316,20 +263,13 @@ export function usePresentationSync(
   const wsRef = useRef<WebSocket | null>(null);
   const bcRef = useRef<BroadcastChannel | null>(null);
   const reconnectTimer = useRef<number | null>(null);
-  const reconnectAttemptRef = useRef<number>(0);
-  const generationRef = useRef<number>(0);
-  const roomSyncModeRef = useRef<'independent' | 'mirror_primary' | null>(null);
-  const roomRejectedRef = useRef<boolean>(false);
   const lastVersionRef = useRef<number>(0);
   const commandHandlerRef = useRef(onProjectorCommand);
   commandHandlerRef.current = onProjectorCommand;
-  const syncModeHandlerRef = useRef(onRoomSyncMode);
-  syncModeHandlerRef.current = onRoomSyncMode;
 
   const applyIncomingState = useCallback(
-    (incoming: PresentationState, source: 'ws' | 'http' | 'bc', expectedGen?: number) => {
+    (incoming: PresentationState, source: 'ws' | 'http' | 'bc') => {
       if (!incoming) return;
-      if (expectedGen !== undefined && expectedGen !== generationRef.current) return;
       const incomingVer = Number(incoming.syncVersion || 0);
       setState((prev) => {
         if (!prev) {
@@ -343,7 +283,7 @@ export function usePresentationSync(
         return incoming;
       });
 
-      if (source !== 'bc' && role === 'operator' && isPrimaryRoom && bcRef.current) {
+      if (source !== 'bc' && role === 'operator' && bcRef.current) {
         try {
           bcRef.current.postMessage({ type: 'state:sync', state: incoming });
         } catch {
@@ -351,155 +291,56 @@ export function usePresentationSync(
         }
       }
     },
-    [role, isPrimaryRoom]
+    [role]
   );
 
-  const fetchSnapshot = useCallback(
-    async (expectedGen?: number) => {
-      const gen = expectedGen ?? generationRef.current;
-      if (isMalformedRoom) {
-        setRoomStatus('invalid');
-        setRoomInfo(null);
-        setRoomState(null);
-        setState(null);
-        setAuthError('Invalid room parameter');
-        return null;
+  const fetchSnapshot = useCallback(async () => {
+    try {
+      const headers: Record<string, string> = {};
+      let url = '/api/presentation/state';
+      if (role === 'projector') {
+        url = '/api/presentation/state?role=projector';
+      } else if (role === 'stage' && qrToken) {
+        url = `/api/presentation/state?qr=${encodeURIComponent(qrToken)}`;
+        headers['x-stage-qr-token'] = qrToken;
+      } else if (role === 'remote' && pairingCode) {
+        headers['x-pairing-code'] = pairingCode;
+      } else if (role === 'operator' || role === 'stage') {
+        await ensureStudioServerSession();
       }
-
-      if (isSecondaryRoom && roomSlug) {
-        try {
-          const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/state`, {
-            credentials: 'same-origin',
-          });
-          if (gen !== generationRef.current) return null;
-          if (res.status === 404) {
-            roomRejectedRef.current = true;
-            setRoomStatus('not_found');
-            setRoomInfo(null);
-            setRoomState(null);
-            setState(null);
-            lastVersionRef.current = 0;
-            setAuthError('Room not found');
-            return null;
-          }
-          if (res.status === 400) {
-            roomRejectedRef.current = true;
-            setRoomStatus('invalid');
-            setRoomInfo(null);
-            setRoomState(null);
-            setState(null);
-            lastVersionRef.current = 0;
-            setAuthError('Invalid room parameter');
-            return null;
-          }
-          if (!res.ok) {
-            setRoomStatus('offline');
-            return null;
-          }
-          const payload = (await res.json()) as {
-            mirroredFromPrimary?: boolean;
-            room?: IsolatedRoomInfo;
-            state?: IsolatedRoomState | PresentationState;
-          };
-          if (gen !== generationRef.current) return null;
-          if (payload.room) {
-            setRoomInfo(payload.room);
-            roomSyncModeRef.current = payload.room.syncMode;
-          }
-          if (payload.mirroredFromPrimary) {
-            setRoomState(null);
-            if (payload.state) {
-              applyIncomingState(payload.state as PresentationState, 'http', gen);
-            }
-          } else {
-            // Strictly clear any Main Sanctuary state when room is in independent mode.
-            setState(null);
-            lastVersionRef.current = 0;
-            setRoomState((payload.state as IsolatedRoomState) || null);
-          }
-          setRoomStatus((prev) => (prev === 'offline' && !wsRef.current ? 'offline' : 'ready'));
-          setAuthError(null);
-          return payload.state || null;
-        } catch {
-          if (gen === generationRef.current) setRoomStatus('offline');
-          return null;
-        }
-      }
-
-      try {
-        const headers: Record<string, string> = {};
-        let url = '/api/presentation/state';
-        if (role === 'projector') {
-          url = '/api/presentation/state?role=projector';
-        } else if (role === 'stage' && qrToken) {
-          url = `/api/presentation/state?qr=${encodeURIComponent(qrToken)}`;
-          headers['x-stage-qr-token'] = qrToken;
-        } else if (role === 'remote' && pairingCode) {
-          headers['x-pairing-code'] = pairingCode;
-        } else if (role === 'operator' || role === 'stage') {
-          await ensureStudioServerSession();
-          if (gen !== generationRef.current) return null;
-        }
-        const res = await fetch(url, { credentials: 'same-origin', headers });
-        if (gen !== generationRef.current) return null;
-        if (res.status === 401 && !qrToken && (role === 'operator' || role === 'stage')) {
-          await ensureStudioServerSession(true);
-          if (gen !== generationRef.current) return null;
-          const retry = await fetch(url, { credentials: 'same-origin', headers });
-          if (gen !== generationRef.current) return null;
-          if (retry.ok) {
-            const data = (await retry.json()) as PresentationState;
-            applyIncomingState(data, 'http', gen);
-            return data;
-          }
-          return null;
-        }
-        if (res.ok) {
-          const data = (await res.json()) as PresentationState;
-          applyIncomingState(data, 'http', gen);
+      const res = await fetch(url, { credentials: 'same-origin', headers });
+      if (res.status === 401 && !qrToken && (role === 'operator' || role === 'stage')) {
+        await ensureStudioServerSession(true);
+        const retry = await fetch(url, { credentials: 'same-origin', headers });
+        if (retry.ok) {
+          const data = (await retry.json()) as PresentationState;
+          applyIncomingState(data, 'http');
           return data;
         }
-      } catch {
-        // ignore transient network errors
+        return null;
       }
-      return null;
-    },
-    [applyIncomingState, role, pairingCode, qrToken, roomSlug, isSecondaryRoom, isMalformedRoom]
-  );
+      if (res.ok) {
+        const data = (await res.json()) as PresentationState;
+        applyIncomingState(data, 'http');
+        return data;
+      }
+    } catch {
+      // ignore transient network errors
+    }
+    return null;
+  }, [applyIncomingState, role, pairingCode, qrToken]);
 
   useEffect(() => {
-    const gen = generationRef.current + 1;
-    generationRef.current = gen;
     let active = true;
-    let stopped = false;
-    reconnectAttemptRef.current = 0;
-    roomSyncModeRef.current = null;
-    roomRejectedRef.current = false;
-    lastVersionRef.current = 0;
 
-    setState(null);
-    setRoomState(null);
-    setRoomInfo(null);
-    setConnected(false);
-    setAuthError(isMalformedRoom ? 'Invalid room parameter' : null);
-    setRoomStatus(isMalformedRoom ? 'invalid' : isSecondaryRoom ? 'loading' : 'idle');
-
-    if (isMalformedRoom) {
-      return () => {
-        active = false;
-        stopped = true;
-      };
-    }
-
-    // Secondary rooms must NEVER subscribe to Main Sanctuary BroadcastChannel updates.
-    if (typeof BroadcastChannel !== 'undefined' && role !== 'remote' && isPrimaryRoom) {
+    if (typeof BroadcastChannel !== 'undefined' && role !== 'remote') {
       try {
         const bc = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
         bcRef.current = bc;
         bc.onmessage = (ev) => {
-          if (!active || gen !== generationRef.current || !ev.data) return;
+          if (!active || !ev.data) return;
           if (ev.data.type === 'state:sync' && ev.data.state) {
-            applyIncomingState(ev.data.state as PresentationState, 'bc', gen);
+            applyIncomingState(ev.data.state as PresentationState, 'bc');
           } else if (ev.data.type === 'visual:sync') {
             setVisualSync({
               ambientBackground: ev.data.ambientBackground,
@@ -515,11 +356,11 @@ export function usePresentationSync(
     }
 
     const connect = async () => {
-      if (!active || stopped || gen !== generationRef.current) return;
+      if (!active) return;
       if (role === 'remote' && !pairingCode) return;
       if (role === 'operator' || (role === 'stage' && !qrToken)) {
         await ensureStudioServerSession();
-        if (!active || stopped || gen !== generationRef.current) return;
+        if (!active) return;
       }
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -527,62 +368,22 @@ export function usePresentationSync(
       if (pairingCode) params.set('code', pairingCode);
       if (deviceName) params.set('device', deviceName);
       if (qrToken) params.set('qr', qrToken);
-      if (isSecondaryRoom && roomSlug) params.set('room', roomSlug);
 
       const ws = new WebSocket(`${proto}//${window.location.host}/ws?${params.toString()}`);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (!active || gen !== generationRef.current) {
-          ws.close();
-          return;
-        }
-        reconnectAttemptRef.current = 0;
+        if (!active) return;
         setConnected(true);
         setAuthError(null);
-        if (isSecondaryRoom) {
-          setRoomStatus('ready');
-        }
       };
 
       ws.onmessage = (event) => {
-        if (!active || gen !== generationRef.current) return;
+        if (!active) return;
         try {
           const msg = JSON.parse(event.data);
-          if (msg.type === 'room:state' && isSecondaryRoom && msg.room === roomSlug && msg.state) {
-            setRoomState(msg.state as IsolatedRoomState);
-            setRoomStatus('ready');
-            setAuthError(null);
-          } else if (
-            msg.type === 'room:sync_mode' &&
-            (msg.syncMode === 'independent' || msg.syncMode === 'mirror_primary')
-          ) {
-            if (!isSecondaryRoom || msg.room === roomSlug) {
-              const nextMode: 'independent' | 'mirror_primary' = msg.syncMode;
-              roomSyncModeRef.current = nextMode;
-              setRoomInfo((prev) => (prev ? { ...prev, syncMode: nextMode } : prev));
-              if (isSecondaryRoom) {
-                if (nextMode === 'independent') {
-                  // Immediately drop any Main Sanctuary mirrored state on switch to independent.
-                  setState(null);
-                  lastVersionRef.current = 0;
-                  if (msg.state) {
-                    setRoomState(msg.state as IsolatedRoomState);
-                  } else {
-                    fetchSnapshot(gen);
-                  }
-                } else {
-                  setRoomState(null);
-                  fetchSnapshot(gen);
-                }
-              }
-              syncModeHandlerRef.current?.(nextMode);
-            }
-          } else if (msg.type === 'state:sync' && msg.state) {
-            if (isSecondaryRoom && roomSyncModeRef.current === 'independent') {
-              return;
-            }
-            applyIncomingState(msg.state as PresentationState, 'ws', gen);
+          if (msg.type === 'state:sync' && msg.state) {
+            applyIncomingState(msg.state as PresentationState, 'ws');
           } else if (msg.type === 'projector:command' && role === 'projector') {
             commandHandlerRef.current?.(msg.command);
           } else if (msg.type === 'search:status' && msg.provider) {
@@ -606,31 +407,9 @@ export function usePresentationSync(
       };
 
       ws.onclose = (ev) => {
-        if (!active || gen !== generationRef.current) return;
-        if (wsRef.current === ws) wsRef.current = null;
+        if (!active) return;
         setConnected(false);
-        if (ev.code === 4000) {
-          stopped = true;
-          setRoomStatus('invalid');
-          setRoomInfo(null);
-          setRoomState(null);
-          setState(null);
-          lastVersionRef.current = 0;
-          setAuthError('Invalid room parameter');
-          return;
-        }
-        if (ev.code === 4004) {
-          stopped = true;
-          setRoomStatus('not_found');
-          setRoomInfo(null);
-          setRoomState(null);
-          setState(null);
-          lastVersionRef.current = 0;
-          setAuthError('Room not found');
-          return;
-        }
         if (ev.code === 4001) {
-          stopped = true;
           setAuthError(
             role === 'stage'
               ? 'Stage authorization required or QR token invalid'
@@ -639,100 +418,49 @@ export function usePresentationSync(
           return;
         }
         if (ev.code === 4003) {
-          stopped = true;
           setAuthError('Access revoked or forbidden for this role');
           return;
         }
-        if (isSecondaryRoom) {
-          setRoomStatus('offline');
-        }
-        const attempt = reconnectAttemptRef.current;
-        reconnectAttemptRef.current = attempt + 1;
-        const delayMs = Math.min(10000, Math.round(1800 * Math.pow(1.5, attempt)));
-        reconnectTimer.current = window.setTimeout(connect, delayMs);
+        reconnectTimer.current = window.setTimeout(connect, 1800);
       };
     };
 
     const handleVisibilityOrOnline = () => {
-      if (document.visibilityState === 'visible' && active && gen === generationRef.current) {
-        fetchSnapshot(gen);
+      if (document.visibilityState === 'visible') {
+        fetchSnapshot();
       }
     };
 
-    const init = async () => {
-      if (isSecondaryRoom) {
-        await fetchSnapshot(gen);
-        if (!active || stopped || gen !== generationRef.current) return;
-        // Do not open a WS socket if authoritative HTTP lookup already rejected the room.
-        if (roomRejectedRef.current) {
-          stopped = true;
-          return;
-        }
-        connect();
-      } else {
-        fetchSnapshot(gen);
-        connect();
-      }
-    };
-
-    init();
+    fetchSnapshot();
+    connect();
     window.addEventListener('online', handleVisibilityOrOnline);
     document.addEventListener('visibilitychange', handleVisibilityOrOnline);
 
     return () => {
       active = false;
-      stopped = true;
       window.removeEventListener('online', handleVisibilityOrOnline);
       document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
-      if (reconnectTimer.current) {
-        clearTimeout(reconnectTimer.current);
-        reconnectTimer.current = null;
-      }
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-      if (bcRef.current) {
-        bcRef.current.close();
-        bcRef.current = null;
-      }
+      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+      if (wsRef.current) wsRef.current.close();
+      if (bcRef.current) bcRef.current.close();
     };
-  }, [
-    role,
-    pairingCode,
-    deviceName,
-    qrToken,
-    roomSlug,
-    isPrimaryRoom,
-    isSecondaryRoom,
-    isMalformedRoom,
-    fetchSnapshot,
-    applyIncomingState,
-  ]);
+  }, [role, pairingCode, deviceName, qrToken, fetchSnapshot, applyIncomingState]);
 
-  const sendWs = useCallback(
-    (type: string, payload?: unknown) => {
-      // Secondary room sockets are strictly isolated from Main Sanctuary mutations.
-      if (isSecondaryRoom || isMalformedRoom) {
-        return;
+  const sendWs = useCallback((type: string, payload?: unknown) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type, payload }));
+    }
+    if (type === 'projector:command' && bcRef.current) {
+      try {
+        bcRef.current.postMessage({ type: 'projector:command', ...(payload as Record<string, unknown>) });
+      } catch {
+        // ignore
       }
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type, payload }));
-      }
-      if (type === 'projector:command' && isPrimaryRoom && bcRef.current) {
-        try {
-          bcRef.current.postMessage({ type: 'projector:command', ...(payload as Record<string, unknown>) });
-        } catch {
-          // ignore
-        }
-      }
-    },
-    [isPrimaryRoom, isSecondaryRoom, isMalformedRoom]
-  );
+    }
+  }, []);
 
   const sendProjectorCommand = useCallback(
     async (command: 'fullscreen' | 'exit_fullscreen' | 'close') => {
-      if (isSecondaryRoom || isMalformedRoom) return;
       sendWs('projector:command', { command });
       try {
         await fetch('/api/presentation/projector-command', {
@@ -744,20 +472,17 @@ export function usePresentationSync(
         // ignore
       }
     },
-    [sendWs, isSecondaryRoom, isMalformedRoom]
+    [sendWs]
   );
 
   return {
     state,
     setState,
-    roomState,
-    roomInfo,
-    roomStatus,
     connected,
     authError,
     sendWs,
     sendProjectorCommand,
-    refresh: () => fetchSnapshot(generationRef.current),
+    refresh: fetchSnapshot,
     providerStatuses,
     liveUniversalSearch,
     aiStatus,

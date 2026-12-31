@@ -1125,9 +1125,6 @@ export interface ChurchRoomRecord {
   updated_at: string;
 }
 
-export const MAIN_SANCTUARY_SLUG = 'main-sanctuary';
-export const ROOM_SLUG_REGEX = /^[a-z0-9\u0600-\u06ff](?:[a-z0-9\u0600-\u06ff-]{0,46}[a-z0-9\u0600-\u06ff])?$/;
-
 function normalizeRoomSlug(raw: string): string {
   return String(raw || '')
     .trim()
@@ -1135,69 +1132,6 @@ function normalizeRoomSlug(raw: string): string {
     .replace(/[^a-z0-9\u0600-\u06ff-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-}
-
-export function getChurchRoomByExactSlug(rawSlug: string): ChurchRoomRecord | null {
-  ensureEcosystemSchema();
-  if (typeof rawSlug !== 'string' || rawSlug.length === 0 || rawSlug.length > 48) return null;
-  if (rawSlug !== rawSlug.trim() || rawSlug !== rawSlug.toLowerCase()) return null;
-  if (!ROOM_SLUG_REGEX.test(rawSlug)) return null;
-  const row = getDb().prepare('SELECT * FROM church_rooms WHERE slug = ?').get(rawSlug) as Record<string, unknown> | undefined;
-  return row ? parseRoomRow(row) : null;
-}
-
-export type RoomSocketValidationResult =
-  | {
-      ok: true;
-      slug: string;
-      syncMode: 'mirror_primary' | 'independent';
-      isPrimary: boolean;
-      state?: ChurchRoomState;
-    }
-  | {
-      ok: false;
-      code: 'INVALID_ROOM_SLUG' | 'ROOM_NOT_FOUND';
-      reason: string;
-    };
-
-export function validateRoomSocketParam(rawRoomParam: string | null): RoomSocketValidationResult {
-  if (rawRoomParam === null) {
-    return {
-      ok: true,
-      slug: MAIN_SANCTUARY_SLUG,
-      syncMode: 'mirror_primary',
-      isPrimary: true,
-    };
-  }
-  if (rawRoomParam.length === 0 || rawRoomParam.length > 48 || rawRoomParam !== rawRoomParam.trim() || rawRoomParam !== rawRoomParam.toLowerCase()) {
-    return {
-      ok: false,
-      code: 'INVALID_ROOM_SLUG',
-      reason: 'Malformed room parameter',
-    };
-  }
-  if (!ROOM_SLUG_REGEX.test(rawRoomParam)) {
-    return {
-      ok: false,
-      code: 'INVALID_ROOM_SLUG',
-      reason: 'Invalid room slug format',
-    };
-  }
-  const room = getChurchRoomByExactSlug(rawRoomParam);
-  if (!room) {
-    return {
-      ok: false,
-      code: 'ROOM_NOT_FOUND',
-      reason: 'Room not found',
-    };
-  }
-  return {
-    ok: true,
-    slug: room.slug,
-    syncMode: room.sync_mode,
-    isPrimary: room.is_primary === 1,
-    state: room.state,
-  };
 }
 
 function parseRoomRow(row: Record<string, unknown>): ChurchRoomRecord {
